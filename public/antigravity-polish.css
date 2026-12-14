@@ -1982,6 +1982,7 @@ html[data-theme="dark"] input[type="date"] {
         flex: 1 1 0 !important;
         min-height: 0 !important;
         overflow-y: auto !important;
+        overflow-x: hidden !important;
         padding: 12px 0 24px !important;
     }
 
@@ -1990,6 +1991,7 @@ html[data-theme="dark"] input[type="date"] {
         max-width: 100% !important;
         margin: 0 auto !important;
         padding: 0 !important;
+        box-sizing: border-box !important;
     }
 
     .message {
@@ -1998,10 +2000,13 @@ html[data-theme="dark"] input[type="date"] {
         align-items: stretch !important;
         gap: 6px !important;
         width: 100% !important;
+        max-width: 100% !important;
         margin: 0 0 18px !important;
+        box-sizing: border-box !important;
     }
 
-    .message.assistant > .avatar {
+    .message.assistant > .avatar,
+    .message.user > .avatar {
         display: none !important;
     }
 
@@ -2009,13 +2014,32 @@ html[data-theme="dark"] input[type="date"] {
         align-items: flex-end !important;
     }
 
-    .message.user > .avatar {
-        display: none !important;
-    }
-
     .message-content {
         width: 100% !important;
+        max-width: 100% !important;
         min-width: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        box-sizing: border-box !important;
+    }
+
+    .message.assistant .message-content {
+        align-items: stretch !important;
+    }
+
+    .message.user .message-content {
+        align-items: flex-end !important;
+    }
+
+    .message-meta {
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    .message.user .message-meta {
+        text-align: right !important;
+        align-self: flex-end !important;
+        padding-right: 2px !important;
     }
 
     .message.assistant .message-text {
@@ -2023,11 +2047,24 @@ html[data-theme="dark"] input[type="date"] {
         max-width: 100% !important;
         padding: 14px !important;
         box-sizing: border-box !important;
+        overflow-x: hidden !important;
     }
 
     .message.user .message-text {
         width: auto !important;
         max-width: 88% !important;
+        margin-left: auto !important;
+        box-sizing: border-box !important;
+    }
+
+    .message-text .code-card {
+        max-width: 100% !important;
+        overflow: hidden !important;
+    }
+
+    .message-text .code-card pre {
+        max-width: 100% !important;
+        overflow-x: auto !important;
     }
 
     .rich-table-wrap {
@@ -2075,11 +2112,16 @@ html[data-theme="dark"] input[type="date"] {
         white-space: nowrap !important;
     }
 
+    .composer .ag-dropdown-menu {
+        width: min(320px, calc(100vw - 24px)) !important;
+        max-width: calc(100vw - 24px) !important;
+    }
+
     .scroll-to-bottom-btn {
         right: 16px !important;
         left: auto !important;
         transform: none !important;
-        bottom: 136px !important;
+        bottom: 158px !important;
     }
 
     .ag-welcome-hero {
@@ -2089,6 +2131,32 @@ html[data-theme="dark"] input[type="date"] {
 
     .welcome-copy h1 {
         font-size: 26px !important;
+    }
+
+    .settings-dialog,
+    .memory-dialog,
+    .rename-dialog,
+    .account-dialog,
+    .attachment-viewer {
+        width: calc(100vw - 16px) !important;
+        max-width: calc(100vw - 16px) !important;
+        max-height: calc(100dvh - 16px) !important;
+    }
+
+    .settings-nav {
+        flex-direction: row !important;
+        overflow-x: auto !important;
+        white-space: nowrap !important;
+        gap: 6px !important;
+        padding: 10px !important;
+    }
+
+    .settings-content {
+        padding: 14px !important;
+    }
+
+    .settings-theme-grid {
+        grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)) !important;
     }
 
     .ag-workspace-dd {
