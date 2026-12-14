@@ -350,9 +350,15 @@ import * as THREE from "/vendor/three/three.module.js";
         worldPos.project(camera);
         const x = (worldPos.x * 0.5 + 0.5) * stage.clientWidth;
         const y = (-worldPos.y * 0.5 + 0.5) * stage.clientHeight;
-        tooltip.innerHTML = `<strong></strong><small></small>`;
-        tooltip.querySelector("strong").textContent = entry.label;
-        tooltip.querySelector("small").textContent = entry.detail;
+        const tr = window.formaT || ((s) => s);
+        const lang = window.formaGetLang?.() || "ru";
+        const key = `${entry.label}\n${entry.detail}\n${lang}`;
+        if (tooltip.dataset.lastKey !== key) {
+            tooltip.dataset.lastKey = key;
+            tooltip.innerHTML = `<strong></strong><small></small>`;
+            tooltip.querySelector("strong").textContent = tr(entry.label);
+            tooltip.querySelector("small").textContent = tr(entry.detail);
+        }
         tooltip.style.left = `${Math.max(56, Math.min(stage.clientWidth - 56, x))}px`;
         tooltip.style.top = `${Math.max(36, Math.min(stage.clientHeight - 16, y - 12))}px`;
         tooltip.style.opacity = "1";
