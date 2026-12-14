@@ -4866,36 +4866,45 @@ html[data-theme="dark"] .neural-hud-btn {
 
 .neural-tooltip {
     position: absolute;
-    pointer-events: none;
+    left: auto !important;
+    top: auto !important;
+    right: 12px !important;
+    bottom: 48px !important;
+    pointer-events: auto;
     z-index: 6;
-    max-width: 220px;
-    padding: 8px 11px;
+    width: min(320px, calc(100% - 24px)) !important;
+    max-width: calc(100% - 24px) !important;
+    max-height: 52%;
+    overflow-y: auto;
+    padding: 10px 13px;
     border: 1px solid var(--line);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--white) 92%, transparent);
-    backdrop-filter: blur(12px);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--white) 94%, transparent);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
     opacity: 0;
-    transform: translate(-50%, -100%);
-    transition: opacity 0.15s ease;
+    transform: none !important;
+    transition: opacity 0.16s ease;
 }
 
 html[data-theme="dark"] .neural-tooltip {
-    background: rgba(15, 20, 30, 0.92);
+    background: rgba(15, 20, 30, 0.94);
 }
 
 .neural-tooltip strong {
     display: block;
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--ink);
 }
 
 .neural-tooltip small {
     display: block;
-    margin-top: 2px;
+    margin-top: 5px;
     font-size: 11px;
     color: var(--muted);
-    line-height: 1.35;
+    line-height: 1.42;
+    white-space: pre-line;
+    word-break: break-word;
 }
 
 /* Redesigned Settings Cards & Verified Models Grid */

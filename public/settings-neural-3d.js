@@ -86,7 +86,6 @@ import * as THREE from "/vendor/three/three.module.js";
 
     function collectMemoryItems() {
         const keyFn = (k) => (window.formaStorageKey ? window.formaStorageKey(k) : `${k}:signed-out`);
-        const note = localStorage.getItem(keyFn("forma-ai-user-memory-v1")) || "";
         let storedChats = [];
         try {
             storedChats = JSON.parse(localStorage.getItem(keyFn("forma-ai-chats-v1")) || "[]");
@@ -94,16 +93,19 @@ import * as THREE from "/vendor/three/three.module.js";
             storedChats = [];
         }
         const items = [];
-        if (note.trim()) {
-            items.push({ label: "Постоянная память", detail: note.trim().slice(0, 110), kind: "memory" });
-        }
+        const cleanText = (s) => String(s || "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim();
         if (Array.isArray(storedChats)) {
             storedChats.forEach((chat, i) => {
-                const msg = chat.messages?.[0]?.text || chat.title || "Диалог";
+                const msgs = Array.isArray(chat.messages) ? chat.messages : [];
+                if (!msgs.length) return;
+                const firstUser = msgs.find((m) => m.role === "user" && m.text)?.text || "";
+                const lastAi = [...msgs].reverse().find((m) => m.role === "assistant" && m.text)?.text || "";
                 items.push({
                     label: chat.title || `Диалог ${i + 1}`,
-                    detail: String(msg).slice(0, 140),
-                    kind: i % 2 === 0 ? "chat" : "topic"
+                    firstUser: cleanText(firstUser).slice(0, 180),
+                    lastAi: cleanText(lastAi).slice(0, 220),
+                    msgCount: msgs.length,
+                    kind: "chat"
                 });
             });
         }
@@ -163,9 +165,8 @@ import * as THREE from "/vendor/three/three.module.js";
 
             const m = memItems[i];
             const label = m.label;
-            const detail = m.detail;
             const kind = m.kind;
-            const baseScale = m.kind === "memory" ? 0.095 : 0.078;
+            const baseScale = 0.082;
 
             const mat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
@@ -189,7 +190,7 @@ import * as THREE from "/vendor/three/three.module.js";
                 baseScale,
                 kind,
                 label,
-                detail,
+                meta: m,
                 phase: i * 0.65
             };
             mesh.userData.neuron = entry;
@@ -214,19 +215,7 @@ import * as THREE from "/vendor/three/three.module.js";
         const origin = new THREE.Vector3(0, 0, 0);
         for (let i = 0; i < neuronEntries.length; i++) {
             const a = neuronEntries[i];
-            if (a.kind === "memory" || a.kind === "chat" || i % 3 === 0) {
-                addCurvedSynapse(origin, a.pos, (i % 2 === 0 ? 1 : -1) * 0.18);
-            }
-            const dists = [];
-            for (let j = i + 1; j < neuronEntries.length; j++) {
-                dists.push({ j, d: a.pos.distanceTo(neuronEntries[j].pos) });
-            }
-            dists.sort((u, v) => u.d - v.d);
-            for (let k = 0; k < Math.min(2, dists.length); k++) {
-                if (dists[k].d < 1.88) {
-                    addCurvedSynapse(a.pos, neuronEntries[dists[k].j].pos, 0.08);
-                }
-            }
+            addCurvedSynapse(origin, a.pos, (i % 2 === 0 ? 1 : -1) * 0.18);
         }
 
         if (segPositions.length > 0) {
@@ -328,24 +317,28 @@ import * as THREE from "/vendor/three/three.module.js";
         camera.updateProjectionMatrix();
     }
 
+    function formatEntryDetail(entry, tr) {
+        const m = entry.meta;
+        if (!m) return "";
+        const lines = [];
+        if (m.firstUser) lines.push(`${tr("Запрос")}: ${m.firstUser}`);
+        if (m.lastAi) lines.push(`${tr("Ответ")}: ${m.lastAi}`);
+        lines.push(`${tr("Сообщений")}: ${m.msgCount}`);
+        return lines.join("\n");
+    }
+
     function updateTooltipPosition(entry) {
         if (!tooltip || !camera || !entry) return;
-        const worldPos = new THREE.Vector3();
-        entry.mesh.getWorldPosition(worldPos);
-        worldPos.project(camera);
-        const x = (worldPos.x * 0.5 + 0.5) * stage.clientWidth;
-        const y = (-worldPos.y * 0.5 + 0.5) * stage.clientHeight;
         const tr = window.formaT || ((s) => s);
         const lang = window.formaGetLang?.() || "ru";
-        const key = `${entry.label}\n${entry.detail}\n${lang}`;
+        const detailText = formatEntryDetail(entry, tr);
+        const key = `${entry.label}\n${detailText}\n${lang}`;
         if (tooltip.dataset.lastKey !== key) {
             tooltip.dataset.lastKey = key;
             tooltip.innerHTML = `<strong></strong><small></small>`;
             tooltip.querySelector("strong").textContent = tr(entry.label);
-            tooltip.querySelector("small").textContent = tr(entry.detail);
+            tooltip.querySelector("small").textContent = detailText;
         }
-        tooltip.style.left = `${Math.max(56, Math.min(stage.clientWidth - 56, x))}px`;
-        tooltip.style.top = `${Math.max(36, Math.min(stage.clientHeight - 16, y - 12))}px`;
         tooltip.style.opacity = "1";
     }
 
