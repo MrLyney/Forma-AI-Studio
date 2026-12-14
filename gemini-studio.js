@@ -1272,7 +1272,7 @@ async function persistUploadedImages(attachments) {
 async function loadChats(userId) {
     try {
         const content = await readFile(chatHistoryFile(userId), "utf8");
-        const chats = JSON.parse(content);
+        const chats = JSON.parse(content.replace(/^\uFEFF/, ""));
         return Array.isArray(chats) ? chats : [];
     } catch (error) {
         if (error.code === "ENOENT") return [];
