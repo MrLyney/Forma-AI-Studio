@@ -2019,15 +2019,17 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .topbar {
-        height: 54px !important;
-        flex: 0 0 54px !important;
-        padding: 0 12px !important;
+        height: 48px !important;
+        flex: 0 0 48px !important;
+        padding: 0 10px !important;
         gap: 8px !important;
     }
 
     .ag-heading-pill {
         display: inline-flex !important;
-        max-width: calc(100vw - 136px) !important;
+        max-width: calc(100vw - 116px) !important;
+        font-size: 12px !important;
+        padding: 4px 10px !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
         white-space: nowrap !important;
@@ -2036,10 +2038,10 @@ html[data-theme="dark"] input[type="date"] {
     .mobile-menu-button,
     #agQuickSettings {
         display: grid;
-        min-width: 44px !important;
-        min-height: 44px !important;
-        width: 44px !important;
-        height: 44px !important;
+        min-width: 36px !important;
+        min-height: 36px !important;
+        width: 36px !important;
+        height: 36px !important;
     }
 
     .chat-area {
@@ -2129,7 +2131,9 @@ html[data-theme="dark"] input[type="date"] {
     .message.assistant .message-text {
         width: 100% !important;
         max-width: 100% !important;
-        padding: 6px 14px 4px !important;
+        padding: 4px 12px 2px !important;
+        font-size: 13.5px !important;
+        line-height: 1.52 !important;
         border: 0 !important;
         border-radius: 0 !important;
         background: transparent !important;
@@ -2141,6 +2145,9 @@ html[data-theme="dark"] input[type="date"] {
     .message.user .message-text {
         width: auto !important;
         max-width: calc(100% - 24px) !important;
+        padding: 9px 12px !important;
+        font-size: 13.5px !important;
+        line-height: 1.48 !important;
         margin-left: auto !important;
         margin-right: 4px !important;
         box-sizing: border-box !important;
@@ -2251,12 +2258,12 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .composer {
-        border-radius: 14px !important;
-        padding: 10px 12px !important;
+        border-radius: 12px !important;
+        padding: 8px 10px !important;
     }
 
     .composer textarea {
-        font-size: 15px !important;
+        font-size: 14px !important;
     }
 
     .composer-tools {
@@ -2265,32 +2272,31 @@ html[data-theme="dark"] input[type="date"] {
 
     .composer-left-tools {
         flex-wrap: wrap !important;
-        gap: 6px !important;
+        gap: 5px !important;
         min-width: 0 !important;
     }
 
     .ag-tool-pill,
-    .ag-pill-btn,
-    .settings-tab,
-    .ag-context-item,
-    .ag-menu-item {
-        min-height: 44px !important;
-    }
-
-    .ag-tool-pill,
     .ag-pill-btn {
-        height: auto !important;
-        padding: 0 12px !important;
-        font-size: 12.5px !important;
+        min-height: 30px !important;
+        height: 30px !important;
+        padding: 0 8px !important;
+        font-size: 11.5px !important;
         white-space: nowrap !important;
         max-width: 100% !important;
     }
 
+    .settings-tab,
+    .ag-context-item,
+    .ag-menu-item {
+        min-height: 36px !important;
+    }
+
     .composer-left-tools .attach-button,
     #sendButton {
-        width: 44px !important;
-        height: 44px !important;
-        flex: 0 0 44px !important;
+        width: 32px !important;
+        height: 32px !important;
+        flex: 0 0 32px !important;
     }
 
     #agModelLabel {
@@ -2352,7 +2358,9 @@ html[data-theme="dark"] input[type="date"] {
         right: 16px !important;
         left: auto !important;
         transform: none !important;
-        bottom: 158px !important;
+        bottom: 136px !important;
+        width: 32px !important;
+        height: 32px !important;
     }
 
     .welcome {
@@ -2362,18 +2370,23 @@ html[data-theme="dark"] input[type="date"] {
 
     .ag-welcome-hero {
         grid-template-columns: 1fr !important;
-        gap: 10px !important;
+        gap: 8px !important;
     }
 
     .welcome-copy h1 {
-        font-size: clamp(1.35rem, 5.2vw, 1.75rem) !important;
+        font-size: clamp(1.25rem, 4.5vw, 1.55rem) !important;
+    }
+
+    .intro {
+        font-size: 12.5px !important;
+        line-height: 1.45 !important;
     }
 
     .forma-3d-stage {
         width: 100% !important;
-        max-width: 240px !important;
+        max-width: 200px !important;
         margin: 0 auto !important;
-        height: 150px !important;
+        height: 130px !important;
     }
 
     .ag-suggestions-viewport {
@@ -2394,8 +2407,8 @@ html[data-theme="dark"] input[type="date"] {
         height: auto !important;
         min-height: 0 !important;
         max-height: none !important;
-        padding: 13px 14px !important;
-        gap: 5px !important;
+        padding: 10px 12px !important;
+        gap: 4px !important;
     }
 
     .settings-dialog,
@@ -2522,7 +2535,7 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .composer textarea {
-        font-size: 16px !important;
+        font-size: 14px !important;
     }
 }
 
