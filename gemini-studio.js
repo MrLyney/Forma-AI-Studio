@@ -34,6 +34,11 @@ app.disable("x-powered-by");
 const PORT = Number(process.env.FORMA_PORT) || 4000;
 const HOST = process.env.FORMA_HOST || "127.0.0.1";
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+const ENABLE_LOCAL_CODE_EXEC = process.env.FORMA_ENABLE_LOCAL_EXEC === "true"
+    ? true
+    : process.env.FORMA_ENABLE_LOCAL_EXEC === "false"
+        ? false
+        : process.env.NODE_ENV !== "production";
 const MODEL_NAME_PATTERN = /^(?:gemini|gemma|learnlm)-[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const USER_ID_PATTERN = /^(?:guest-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -1381,7 +1386,7 @@ async function generateTitle(message, model = MODEL) {
 }
 
 app.get("/api/health", (req, res) => {
-    res.json({ status: "ok", mode: gemini ? "gemini" : "demo", model: gemini ? MODEL : null });
+    res.json({ status: "ok", mode: gemini ? "gemini" : "demo", model: gemini ? MODEL : null, localCodeExec: ENABLE_LOCAL_CODE_EXEC });
 });
 
 let verifiedModelsCache = { models: [], checkedAt: 0, totalProbed: 0 };
@@ -1471,6 +1476,13 @@ app.get("/api/models", requireAuth, async (req, res) => {
         console.error("Gemini model verification failed:", error.message);
         res.status(502).json({ error: "Не удалось проверить доступные модели Gemini. Проверьте доступ API и попробуйте снова." });
     }
+});
+
+app.use("/api/code", (req, res, next) => {
+    if (!ENABLE_LOCAL_CODE_EXEC) {
+        return res.status(403).json({ error: "Локальное выполнение кода отключено в SaaS/production режиме." });
+    }
+    next();
 });
 
 app.post("/api/code/run", async (req, res) => {
