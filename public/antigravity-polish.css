@@ -2323,8 +2323,15 @@ html[data-theme="dark"] input[type="date"] {
 
     .composer-left-tools .attach-button,
     #sendButton {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
         width: 26px !important;
         height: 26px !important;
+        min-width: 26px !important;
+        min-height: 26px !important;
+        padding: 0 !important;
+        line-height: 1 !important;
         flex: 0 0 26px !important;
     }
 
@@ -2357,8 +2364,11 @@ html[data-theme="dark"] input[type="date"] {
 
     #sendButton svg,
     .composer-left-tools .attach-button svg {
+        display: block !important;
         width: 14px !important;
         height: 14px !important;
+        margin: 0 !important;
+        flex: 0 0 auto !important;
     }
 
     .ag-model-menu,
