@@ -1,6 +1,6 @@
 {
   "name": "forma-ai",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Forma AI Studio (Gemini local server on port 4000)",
   "main": "gemini-studio.js",
   "scripts": {
