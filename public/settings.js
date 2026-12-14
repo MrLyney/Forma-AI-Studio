@@ -270,10 +270,7 @@ window.addEventListener("forma:account-ready", (event) => {
 
 document.getElementById("openMemoryFromSettings")?.addEventListener("click", () => {
     settingsDialog.close();
-    const memKey = window.formaStorageKey ? window.formaStorageKey("forma-ai-user-memory-v1") : "forma-ai-user-memory-v1:signed-out";
-    const memInput = document.getElementById("memoryInput");
-    if (memInput) memInput.value = localStorage.getItem(memKey) || "";
-    document.getElementById("memoryDialog").showModal();
+    window.dispatchEvent(new CustomEvent("forma:open-memory"));
 });
 
 const accentGrid = document.getElementById("settingsAccentGrid");

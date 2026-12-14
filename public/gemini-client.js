@@ -222,6 +222,8 @@ function cacheChats() {
     }
 }
 
+let startupMemorySyncKey = "";
+
 async function loadChats() {
     if (!window.formaUser) return;
     const localChats = readLocalChats();
@@ -253,6 +255,11 @@ async function loadChats() {
         renderHistory();
         if (activeId) openChat(activeId, false);
         else showWelcome();
+        const userSyncToken = window.formaUser?.id || "";
+        if (!window.formaUser?.isGuest && chats.length > 0 && userSyncToken && startupMemorySyncKey !== userSyncToken) {
+            startupMemorySyncKey = userSyncToken;
+            rebuildMemoryFromAllChats({ silent: true });
+        }
     } catch (error) {
         chats = localChats.filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0);
         activeId = chats.some((chat) => chat.id === activeId) ? activeId : chats[0]?.id || null;
@@ -2226,6 +2233,7 @@ window.addEventListener("forma:account-ready", () => {
     loadChats();
 });
 window.addEventListener("forma:account-logout", () => {
+    startupMemorySyncKey = "";
     chats = [];
     activeId = null;
     isSending = false;
@@ -2521,9 +2529,11 @@ async function rebuildMemoryFromAllChats({ silent = false } = {}) {
         });
         const data = res.ok ? await res.json() : null;
         if (data && typeof data.memory === "string" && data.memory.trim()) {
-            localStorage.setItem(scopedStorageKey(memoryKey), data.memory.trim());
+            const nextMemory = data.memory.trim();
+            localStorage.setItem(scopedStorageKey(memoryKey), nextMemory);
             localStorage.setItem(scopedStorageKey("forma-ai-memory-all-synced"), "1");
-            if (inputEl) inputEl.value = data.memory.trim();
+            if (inputEl) inputEl.value = nextMemory;
+            window.dispatchEvent(new CustomEvent("forma:memory-updated", { detail: { memory: nextMemory } }));
             if (!silent) showToast(`Память собрана из всех диалогов (${data.totalChats || chats.length}).`);
         } else if (!silent) {
             showToast("Не удалось обновить память из диалогов.");

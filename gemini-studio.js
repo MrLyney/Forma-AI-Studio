@@ -1195,14 +1195,18 @@ app.post("/api/memory/rebuild", requireAuth, aiRateLimit, async (req, res) => {
 
         const blocks = [];
         let charCount = 0;
-        const maxChars = 75000;
+        const maxChars = 120000;
+        const perChatBudget = Math.max(260, Math.floor(maxChars / Math.max(1, ordered.length)));
         for (const chat of ordered) {
             const userLines = (chat.messages || [])
                 .filter((m) => m.role === "user" && typeof m.text === "string" && m.text.trim())
-                .map((m) => `- ${m.text.trim().slice(0, 700)}`);
+                .map((m) => `- ${m.text.trim().slice(0, 500)}`);
             if (!userLines.length) continue;
-            const block = `Диалог «${chat.title || "Без названия"}»:\n${userLines.join("\n")}`;
-            if (charCount + block.length > maxChars) break;
+            let block = `Диалог «${chat.title || "Без названия"}»:\n${userLines.join("\n")}`;
+            if (block.length > perChatBudget) {
+                block = block.slice(0, perChatBudget - 1) + "…";
+            }
+            if (charCount + block.length > maxChars) continue;
             blocks.push(block);
             charCount += block.length;
         }
@@ -2968,10 +2972,10 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
     setTimeout(() => toast.remove(), 2800);
 });
 </script>
-<script src="/static/settings.js?v=14" defer></script>
+<script src="/static/settings.js?v=15" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
-<script src="/static/gemini-client.js?v=30" defer></script>
+<script src="/static/gemini-client.js?v=31" defer></script>
 <script src="/static/ag-ui.js?v=7" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
