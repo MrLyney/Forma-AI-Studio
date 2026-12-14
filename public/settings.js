@@ -69,8 +69,9 @@ let modelCatalogLoading = false;
 let verifiedModelsList = [];
 
 function closeSettingsModelDropdown() {
-    if (!modelDropdown || !modelDropdownBtn) return;
+    if (!modelDropdown || !modelDropdownBtn || !modelDropdownMenu) return;
     modelDropdown.classList.remove("open");
+    modelDropdownMenu.classList.remove("open");
     modelDropdownBtn.setAttribute("aria-expanded", "false");
 }
 
@@ -108,9 +109,10 @@ function syncSettingsModelDropdown() {
 
 modelDropdownBtn?.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (modelDropdownBtn.disabled || !modelDropdown) return;
-    const nextOpen = !modelDropdown.classList.contains("open");
+    if (modelDropdownBtn.disabled || !modelDropdown || !modelDropdownMenu) return;
+    const nextOpen = !modelDropdownMenu.classList.contains("open");
     modelDropdown.classList.toggle("open", nextOpen);
+    modelDropdownMenu.classList.toggle("open", nextOpen);
     modelDropdownBtn.setAttribute("aria-expanded", String(nextOpen));
 });
 
