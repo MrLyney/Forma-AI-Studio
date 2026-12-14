@@ -1917,12 +1917,12 @@ html[data-theme="dark"] input[type="date"] {
         left: 0 !important;
         right: auto !important;
         z-index: 80 !important;
-        width: min(300px, 86vw) !important;
+        width: min(240px, 78vw) !important;
         height: 100dvh !important;
         flex-direction: column !important;
         align-items: stretch !important;
         justify-content: flex-start !important;
-        padding: 18px 14px 14px !important;
+        padding: 12px 10px 10px !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         animation: none !important;
@@ -2019,17 +2019,17 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .topbar {
-        height: 48px !important;
-        flex: 0 0 48px !important;
-        padding: 0 10px !important;
-        gap: 8px !important;
+        height: 40px !important;
+        flex: 0 0 40px !important;
+        padding: 0 8px !important;
+        gap: 6px !important;
     }
 
     .ag-heading-pill {
         display: inline-flex !important;
-        max-width: calc(100vw - 116px) !important;
-        font-size: 12px !important;
-        padding: 4px 10px !important;
+        max-width: calc(100vw - 96px) !important;
+        font-size: 11px !important;
+        padding: 3px 8px !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
         white-space: nowrap !important;
@@ -2038,10 +2038,16 @@ html[data-theme="dark"] input[type="date"] {
     .mobile-menu-button,
     #agQuickSettings {
         display: grid;
-        min-width: 36px !important;
-        min-height: 36px !important;
-        width: 36px !important;
-        height: 36px !important;
+        min-width: 30px !important;
+        min-height: 30px !important;
+        width: 30px !important;
+        height: 30px !important;
+    }
+
+    .mobile-menu-button svg,
+    #agQuickSettings svg {
+        width: 15px !important;
+        height: 15px !important;
     }
 
     .chat-area {
@@ -2050,7 +2056,7 @@ html[data-theme="dark"] input[type="date"] {
         flex: 1 1 0 !important;
         min-height: 0 !important;
         height: auto !important;
-        padding: 0 12px !important;
+        padding: 0 8px !important;
     }
 
     .conversation {
@@ -2058,12 +2064,12 @@ html[data-theme="dark"] input[type="date"] {
         min-height: 0 !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
-        padding: 12px 0 172px !important;
+        padding: 8px 0 132px !important;
     }
 
     .conversation:has(.messages:empty) {
         justify-content: flex-start !important;
-        padding: 14px 0 20px !important;
+        padding: 10px 0 14px !important;
     }
 
     .messages {
@@ -2078,10 +2084,10 @@ html[data-theme="dark"] input[type="date"] {
         display: flex !important;
         flex-direction: column !important;
         align-items: stretch !important;
-        gap: 6px !important;
+        gap: 4px !important;
         width: 100% !important;
         max-width: 100% !important;
-        margin: 0 0 16px !important;
+        margin: 0 0 10px !important;
         box-sizing: border-box !important;
     }
 
@@ -2113,17 +2119,18 @@ html[data-theme="dark"] input[type="date"] {
 
     .message-meta {
         max-width: 100% !important;
+        font-size: 10px !important;
         box-sizing: border-box !important;
     }
 
     .message.assistant .message-meta {
-        padding: 0 14px !important;
+        padding: 0 8px !important;
     }
 
     .message.user .message-meta {
         text-align: right !important;
         align-self: flex-end !important;
-        padding: 0 6px !important;
+        padding: 0 4px !important;
     }
 
     html[data-theme="light"] .message.assistant .message-text,
@@ -2131,9 +2138,9 @@ html[data-theme="dark"] input[type="date"] {
     .message.assistant .message-text {
         width: 100% !important;
         max-width: 100% !important;
-        padding: 4px 12px 2px !important;
-        font-size: 13.5px !important;
-        line-height: 1.52 !important;
+        padding: 2px 8px !important;
+        font-size: 12px !important;
+        line-height: 1.44 !important;
         border: 0 !important;
         border-radius: 0 !important;
         background: transparent !important;
@@ -2144,13 +2151,31 @@ html[data-theme="dark"] input[type="date"] {
 
     .message.user .message-text {
         width: auto !important;
-        max-width: calc(100% - 24px) !important;
-        padding: 9px 12px !important;
-        font-size: 13.5px !important;
-        line-height: 1.48 !important;
+        max-width: calc(100% - 20px) !important;
+        padding: 6px 10px !important;
+        font-size: 12px !important;
+        line-height: 1.4 !important;
+        border-radius: 12px !important;
         margin-left: auto !important;
         margin-right: 4px !important;
         box-sizing: border-box !important;
+    }
+
+    .message-text h1 {
+        font-size: 15px !important;
+    }
+
+    .message-text h2 {
+        font-size: 13.5px !important;
+    }
+
+    .message-text h3 {
+        font-size: 12.5px !important;
+    }
+
+    .message-text pre,
+    .message-text code {
+        font-size: 11px !important;
     }
 
     .message-text .code-card,
@@ -2167,13 +2192,13 @@ html[data-theme="dark"] input[type="date"] {
 
     .message-text .code-head {
         flex-wrap: wrap !important;
-        gap: 6px !important;
-        padding: 8px 10px !important;
+        gap: 4px !important;
+        padding: 5px 8px !important;
     }
 
     .message-text .code-head button {
-        padding: 4px 8px !important;
-        font-size: 11px !important;
+        padding: 3px 6px !important;
+        font-size: 10px !important;
     }
 
     .message-text {
@@ -2239,8 +2264,8 @@ html[data-theme="dark"] input[type="date"] {
     .message-text td {
         word-break: normal !important;
         overflow-wrap: normal !important;
-        font-size: 12px !important;
-        padding: 8px 10px !important;
+        font-size: 11px !important;
+        padding: 5px 7px !important;
     }
 
     .chat-area .composer-wrap,
@@ -2251,37 +2276,40 @@ html[data-theme="dark"] input[type="date"] {
         left: 0 !important;
         right: 0 !important;
         width: 100% !important;
-        padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
         background: linear-gradient(to bottom, transparent, var(--ag-paper-sync) 34%) !important;
         z-index: 6 !important;
         box-sizing: border-box !important;
     }
 
     .composer {
-        border-radius: 12px !important;
-        padding: 8px 10px !important;
+        border-radius: 10px !important;
+        padding: 6px 8px !important;
     }
 
     .composer textarea {
-        font-size: 14px !important;
+        font-size: 12.5px !important;
+        min-height: 20px !important;
+        line-height: 1.35 !important;
     }
 
     .composer-tools {
-        gap: 6px !important;
+        gap: 4px !important;
+        margin-top: 4px !important;
     }
 
     .composer-left-tools {
         flex-wrap: wrap !important;
-        gap: 5px !important;
+        gap: 4px !important;
         min-width: 0 !important;
     }
 
     .ag-tool-pill,
     .ag-pill-btn {
-        min-height: 30px !important;
-        height: 30px !important;
-        padding: 0 8px !important;
-        font-size: 11.5px !important;
+        min-height: 24px !important;
+        height: 24px !important;
+        padding: 0 7px !important;
+        font-size: 10.5px !important;
         white-space: nowrap !important;
         max-width: 100% !important;
     }
@@ -2289,14 +2317,15 @@ html[data-theme="dark"] input[type="date"] {
     .settings-tab,
     .ag-context-item,
     .ag-menu-item {
-        min-height: 36px !important;
+        min-height: 30px !important;
+        font-size: 12px !important;
     }
 
     .composer-left-tools .attach-button,
     #sendButton {
-        width: 32px !important;
-        height: 32px !important;
-        flex: 0 0 32px !important;
+        width: 26px !important;
+        height: 26px !important;
+        flex: 0 0 26px !important;
     }
 
     #agModelLabel {
@@ -2326,10 +2355,10 @@ html[data-theme="dark"] input[type="date"] {
         gap: 8px !important;
     }
 
-    #sendButton {
-        width: 34px !important;
-        height: 34px !important;
-        flex: 0 0 34px !important;
+    #sendButton svg,
+    .composer-left-tools .attach-button svg {
+        width: 14px !important;
+        height: 14px !important;
     }
 
     .ag-model-menu,
@@ -2355,12 +2384,12 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .scroll-to-bottom-btn {
-        right: 16px !important;
+        right: 12px !important;
         left: auto !important;
         transform: none !important;
-        bottom: 136px !important;
-        width: 32px !important;
-        height: 32px !important;
+        bottom: 108px !important;
+        width: 26px !important;
+        height: 26px !important;
     }
 
     .welcome {
@@ -2370,34 +2399,40 @@ html[data-theme="dark"] input[type="date"] {
 
     .ag-welcome-hero {
         grid-template-columns: 1fr !important;
-        gap: 8px !important;
+        gap: 6px !important;
     }
 
     .welcome-copy h1 {
-        font-size: clamp(1.25rem, 4.5vw, 1.55rem) !important;
+        font-size: clamp(1.05rem, 3.8vw, 1.25rem) !important;
     }
 
     .intro {
-        font-size: 12.5px !important;
-        line-height: 1.45 !important;
+        font-size: 11px !important;
+        line-height: 1.38 !important;
     }
 
     .forma-3d-stage {
         width: 100% !important;
-        max-width: 200px !important;
+        max-width: 145px !important;
         margin: 0 auto !important;
-        height: 130px !important;
+        height: 96px !important;
     }
 
     .ag-suggestions-viewport {
         margin: 0 !important;
-        padding: 4px 0 14px !important;
+        padding: 4px 0 10px !important;
         overflow: visible !important;
+    }
+
+    .ag-chip {
+        padding: 4px 8px !important;
+        font-size: 10.5px !important;
+        height: 26px !important;
     }
 
     html .suggestions {
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-        gap: 10px !important;
+        gap: 6px !important;
     }
 
     html .suggestions .suggestion {
@@ -2407,8 +2442,18 @@ html[data-theme="dark"] input[type="date"] {
         height: auto !important;
         min-height: 0 !important;
         max-height: none !important;
-        padding: 10px 12px !important;
-        gap: 4px !important;
+        padding: 7px 9px !important;
+        gap: 2px !important;
+        border-radius: 10px !important;
+    }
+
+    html .suggestions .suggestion strong {
+        font-size: 11.5px !important;
+    }
+
+    html .suggestions .suggestion span {
+        font-size: 10.5px !important;
+        line-height: 1.3 !important;
     }
 
     .settings-dialog,
@@ -2453,7 +2498,7 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .settings-content {
-        padding: 14px !important;
+        padding: 10px !important;
         overflow-y: auto !important;
     }
 
@@ -2468,7 +2513,7 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .settings-neural-stage {
-        height: 200px !important;
+        height: 145px !important;
     }
 
     .settings-theme-grid {
@@ -2535,13 +2580,13 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .composer textarea {
-        font-size: 14px !important;
+        font-size: 12px !important;
     }
 }
 
 @media (max-width: 420px) {
     .welcome-copy h1 {
-        font-size: 23px !important;
+        font-size: 18px !important;
     }
 
     .ag-strength-tick {
