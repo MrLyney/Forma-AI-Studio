@@ -488,8 +488,8 @@ html[data-theme="dark"] .sidebar-tab.active {
     overflow-x: hidden !important;
     overflow-y: auto !important;
     direction: rtl;
-    margin-left: -10px;
-    padding-left: 4px;
+    margin-left: -14px;
+    padding-left: 14px;
     scrollbar-width: thin;
 }
 
@@ -1950,8 +1950,8 @@ html[data-theme="dark"] input[type="date"] {
 
     .sidebar .history,
     .sidebar .sidebar-files {
-        margin-left: 0 !important;
-        padding-left: 0 !important;
+        margin-left: -12px !important;
+        padding-left: 12px !important;
     }
 
     body.mobile-nav-open .sidebar {
