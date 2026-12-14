@@ -1,0 +1,285 @@
+const settingsDialog = document.getElementById("settingsDialog");
+const settingsClose = document.getElementById("settingsClose");
+const settingsSubtitle = document.getElementById("settingsSubtitle");
+const verifiedGrid = document.getElementById("settingsVerifiedGrid");
+const lightBtn = document.getElementById("settingsLightBtn");
+const darkBtn = document.getElementById("settingsDarkBtn");
+
+function openSettings(tab = "neural") {
+    settingsDialog.showModal();
+    selectSettingsTab(tab);
+    syncThemeCards();
+    renderAccentGrid();
+}
+
+function selectSettingsTab(tabName) {
+    document.querySelectorAll(".settings-tab").forEach((tab) => {
+        tab.classList.toggle("active", tab.dataset.tab === tabName);
+    });
+    document.querySelectorAll(".settings-view").forEach((view) => {
+        view.classList.toggle("active", view.dataset.view === tabName);
+    });
+    const titles = {
+        neural: ["Нейросвязь", "Интерактивная 3D-топология активной модели и памяти"],
+        ai: ["Модели и API", "Живая проверка рабочих моделей на вашем API-ключе"],
+        memory: ["Память", "Контекст диалогов и постоянные предпочтения"],
+        appearance: ["Внешний вид", "Тема оформления и цветовой акцент студии"]
+    };
+    const [title, subtitle] = titles[tabName] || titles.neural;
+    document.getElementById("settingsTitle").textContent = title;
+    if (settingsSubtitle) settingsSubtitle.textContent = subtitle;
+
+    if (tabName === "neural") {
+        window.dispatchEvent(new CustomEvent("forma:neural-start"));
+    } else {
+        window.dispatchEvent(new CustomEvent("forma:neural-stop"));
+    }
+    if (tabName === "ai") loadModelCatalog(false);
+}
+
+window.addEventListener("forma:open-settings", () => {
+    if (window.formaUser?.isGuest) {
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    openSettings("neural");
+});
+settingsClose?.addEventListener("click", () => settingsDialog.close());
+settingsDialog?.addEventListener("click", (event) => {
+    if (event.target === settingsDialog) settingsDialog.close();
+});
+settingsDialog?.addEventListener("close", () => {
+    window.dispatchEvent(new CustomEvent("forma:neural-stop"));
+});
+document.querySelectorAll(".settings-tab").forEach((tab) => {
+    tab.addEventListener("click", () => selectSettingsTab(tab.dataset.tab));
+});
+
+const crossMemorySetting = document.getElementById("settingsCrossMemory");
+const modelSetting = document.getElementById("settingsModelSelect");
+const modelStatus = document.getElementById("settingsModelStatus");
+const modelRetry = document.getElementById("settingsModelsRetry");
+const webSearchSetting = document.getElementById("settingsWebSearch");
+let modelCatalogLoaded = false;
+let modelCatalogLoading = false;
+let verifiedModelsList = [];
+
+function syncAiSettings(user = window.formaUser) {
+    if (!user || user.isGuest) return;
+    const preferences = user.preferences || {};
+    const modelLabel = document.getElementById("modelName");
+    if (modelLabel && preferences.model) modelLabel.textContent = "Модель " + preferences.model;
+    if (modelSetting && preferences.model) {
+        if ([...modelSetting.options].some((o) => o.value === preferences.model)) {
+            modelSetting.value = preferences.model;
+        }
+    }
+    if (webSearchSetting) webSearchSetting.checked = preferences.webSearchEnabled !== false;
+    renderVerifiedCards(preferences.model);
+}
+
+async function selectVerifiedModel(requestedModel) {
+    if (!requestedModel || !modelSetting) return;
+    const previousModel = window.formaUser?.preferences?.model || modelSetting.value;
+    modelSetting.disabled = true;
+    modelStatus.textContent = `Переключаю на ${requestedModel}…`;
+    try {
+        const user = await window.formaUpdatePreferences({ model: requestedModel });
+        modelSetting.value = user.preferences.model;
+        modelStatus.textContent = `Активная модель: ${user.preferences.model} (проверено API)`;
+        renderVerifiedCards(user.preferences.model);
+    } catch (error) {
+        modelSetting.value = previousModel;
+        modelStatus.textContent = "Не удалось сохранить модель: " + error.message;
+    } finally {
+        modelSetting.disabled = false;
+    }
+}
+
+function renderVerifiedCards(activeModelId = window.formaUser?.preferences?.model || "") {
+    if (!verifiedGrid) return;
+    verifiedGrid.replaceChildren();
+    verifiedModelsList.forEach((m) => {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "settings-model-card" + (m.id === activeModelId ? " active" : "");
+        const latency = m.latencyMs ? `${m.latencyMs} мс` : "OK";
+        card.innerHTML = `
+            <div class="settings-model-card-top">
+                <span class="settings-model-dot"></span>
+                <strong></strong>
+                <span class="settings-model-ms"></span>
+            </div>
+            <small></small>
+        `;
+        card.querySelector("strong").textContent = m.name;
+        card.querySelector(".settings-model-ms").textContent = latency;
+        card.querySelector("small").textContent = m.id;
+        card.addEventListener("click", () => selectVerifiedModel(m.id));
+        verifiedGrid.appendChild(card);
+    });
+}
+
+async function loadModelCatalog(force = false) {
+    if (!modelSetting || modelCatalogLoading || !window.formaUser || window.formaUser.isGuest) return;
+    if (modelCatalogLoaded && !force) return;
+    modelCatalogLoading = true;
+    modelSetting.disabled = true;
+    if (modelRetry) modelRetry.classList.add("is-spinning");
+    modelStatus.textContent = "Проверяю доступность моделей на вашем API-ключе…";
+    try {
+        const response = await fetch(force ? "/api/models?force=1" : "/api/models");
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Не удалось проверить модели.");
+        if (!Array.isArray(data.models) || !data.models.length) {
+            throw new Error("На этом API-ключе не найдено доступных рабочих моделей.");
+        }
+        verifiedModelsList = data.models;
+        modelSetting.replaceChildren(...data.models.map((m) => new Option(`${m.name} (${m.id})`, m.id)));
+        modelCatalogLoaded = true;
+        const savedModel = window.formaUser?.preferences?.model || "";
+        if (savedModel && !data.models.some((m) => m.id === savedModel) && data.models[0]) {
+            await selectVerifiedModel(data.models[0].id);
+        } else {
+            syncAiSettings();
+        }
+        const total = data.totalProbed ? ` из ${data.totalProbed}` : "";
+        modelStatus.textContent = `Доступно и проверено: ${data.models.length}${total} рабочих моделей.`;
+        window.dispatchEvent(new CustomEvent("forma:models-verified", { detail: { models: data.models } }));
+    } catch (error) {
+        modelStatus.textContent = error.message;
+    } finally {
+        modelCatalogLoading = false;
+        if (modelRetry) modelRetry.classList.remove("is-spinning");
+        modelSetting.disabled = !modelCatalogLoaded;
+    }
+}
+
+modelRetry?.addEventListener("click", () => loadModelCatalog(true));
+modelSetting?.addEventListener("change", () => selectVerifiedModel(modelSetting.value));
+
+webSearchSetting?.addEventListener("change", async () => {
+    const requestedValue = webSearchSetting.checked;
+    webSearchSetting.disabled = true;
+    try {
+        await window.formaUpdatePreferences({ webSearchEnabled: requestedValue });
+    } catch (error) {
+        webSearchSetting.checked = !requestedValue;
+        modelStatus.textContent = "Не удалось сохранить настройку веб-поиска: " + error.message;
+    } finally {
+        webSearchSetting.disabled = false;
+    }
+});
+
+window.addEventListener("forma:profile-updated", (event) => syncAiSettings(event.detail.user));
+window.addEventListener("forma:account-ready", (event) => {
+    syncAiSettings(event.detail.user);
+    loadModelCatalog(false);
+});
+
+if (crossMemorySetting) {
+    crossMemorySetting.checked = window.formaUser?.preferences?.shareRecentChats !== false;
+    crossMemorySetting.addEventListener("change", async () => {
+        const requestedValue = crossMemorySetting.checked;
+        crossMemorySetting.disabled = true;
+        try {
+            await window.formaUpdatePreferences({ shareRecentChats: requestedValue });
+        } catch (error) {
+            crossMemorySetting.checked = !requestedValue;
+            window.formaShowError?.("Не удалось сохранить настройку памяти: " + error.message);
+        } finally {
+            crossMemorySetting.disabled = false;
+        }
+    });
+}
+window.addEventListener("forma:profile-updated", (event) => {
+    if (crossMemorySetting) crossMemorySetting.checked = event.detail.user.preferences.shareRecentChats !== false;
+});
+window.addEventListener("forma:account-ready", (event) => {
+    if (crossMemorySetting) crossMemorySetting.checked = event.detail.user.preferences.shareRecentChats !== false;
+});
+
+document.getElementById("openMemoryFromSettings")?.addEventListener("click", () => {
+    settingsDialog.close();
+    const memKey = window.formaStorageKey ? window.formaStorageKey("forma-ai-user-memory-v1") : "forma-ai-user-memory-v1:signed-out";
+    const memInput = document.getElementById("memoryInput");
+    if (memInput) memInput.value = localStorage.getItem(memKey) || "";
+    document.getElementById("memoryDialog").showModal();
+});
+
+const accentGrid = document.getElementById("settingsAccentGrid");
+
+function renderAccentGrid() {
+    if (!accentGrid) return;
+    const list = window.formaAccentThemes || [];
+    if (!list.length) return;
+    const active = window.formaGetActiveAccent?.() || list[0];
+    const isDark = document.documentElement.dataset.theme === "dark";
+
+    accentGrid.replaceChildren();
+    list.forEach((theme) => {
+        const isThemeDark = theme.isDefault ? isDark : theme.mode === "dark";
+        const surf = (isThemeDark ? theme.dark : theme.light) || { paper: "#0a0a0a", white: "#141414", ink: "#f5f5f5", sidebar: "#0e0e0e" };
+        const limeColor = !isThemeDark && theme.lightLime ? theme.lightLime : theme.lime;
+        const coralColor = !isThemeDark && theme.lightCoral ? theme.lightCoral : theme.coral;
+        const mintColor = !isThemeDark && theme.lightMint ? theme.lightMint : theme.mint;
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "settings-choice-card" + (theme.name === active.name ? " active" : "");
+        card.innerHTML = `
+            <div class="settings-theme-preview is-accent-custom" style="--tw-bg:${surf.paper};--tw-side:${surf.sidebar};--tw-card:${surf.white};--tw-ink:${surf.ink};" aria-hidden="true">
+                <div class="theme-win-side">
+                    <span class="theme-win-logo"></span>
+                    <span class="theme-win-pill" style="background:${limeColor};"></span>
+                    <span class="theme-win-line"></span>
+                    <span class="theme-win-line short"></span>
+                </div>
+                <div class="theme-win-main">
+                    <span class="theme-win-top"></span>
+                    <span class="theme-win-bubble user" style="border-color:${limeColor}66;"></span>
+                    <span class="theme-win-bubble ai" style="background:${mintColor}33;"></span>
+                    <span class="theme-win-composer" style="border-color:${limeColor}88;"><span style="background:${coralColor};"></span></span>
+                </div>
+            </div>
+            <div class="accent-option-foot" style="width:100%;">
+                <div class="accent-option-info">
+                    <strong></strong>
+                    <span class="settings-accent-dots">
+                        <span style="background:${limeColor}"></span>
+                        <span style="background:${coralColor}"></span>
+                        <span style="background:${mintColor}"></span>
+                    </span>
+                </div>
+                <i class="fa-solid fa-check accent-option-check"></i>
+            </div>
+        `;
+        card.querySelector("strong").textContent = theme.name;
+        card.addEventListener("click", () => {
+            window.formaSelectAccent?.(theme.name);
+            syncThemeCards();
+            renderAccentGrid();
+        });
+        accentGrid.appendChild(card);
+    });
+}
+
+window.addEventListener("DOMContentLoaded", renderAccentGrid);
+renderAccentGrid();
+
+function syncThemeCards() {
+    const activeAccent = window.formaGetActiveAccent?.();
+    const isDefault = !activeAccent || Boolean(activeAccent.isDefault);
+    const current = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    lightBtn?.classList.toggle("active", isDefault && current === "light");
+    darkBtn?.classList.toggle("active", isDefault && current === "dark");
+}
+
+function setThemeMode(targetTheme) {
+    window.formaSetColorMode?.(targetTheme);
+    syncThemeCards();
+    renderAccentGrid();
+}
+
+lightBtn?.addEventListener("click", () => setThemeMode("light"));
+darkBtn?.addEventListener("click", () => setThemeMode("dark"));
+syncThemeCards();

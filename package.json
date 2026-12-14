@@ -1,0 +1,33 @@
+{
+  "name": "forma-ai",
+  "version": "1.0.0",
+  "description": "Forma AI Studio (Gemini local server on port 4000)",
+  "main": "gemini-studio.js",
+  "scripts": {
+    "start": "node gemini-studio.js",
+    "dev": "concurrently -k \"nodemon --ignore data/** --ignore public/** gemini-studio.js\" \"browser-sync start --proxy http://127.0.0.1:4000 --listen 127.0.0.1 --files public/**/*.js,public/**/*.css,gemini-studio.js --port 4001 --ui-port 4002 --no-open --reload-delay 500\"",
+    "ai": "npm run dev",
+    "test": "node --test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fortawesome/fontawesome-free": "^7.3.1",
+    "@google/genai": "^3.7.0",
+    "@highlightjs/cdn-assets": "^11.12.0",
+    "dompurify": "^3.5.1",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "highlight.js": "^11.12.0",
+    "katex": "^0.19.1",
+    "marked": "^18.4.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "browser-sync": "^3.0.4",
+    "concurrently": "^10.1.0",
+    "nodemon": "^3.1.14"
+  }
+}

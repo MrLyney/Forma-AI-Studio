@@ -1,0 +1,2628 @@
+const chatsKey = "forma-ai-chats-v1";
+const activeChatKey = "forma-ai-active-chat-v1";
+const memoryKey = "forma-ai-user-memory-v1";
+const conversation = document.getElementById("conversation");
+const messages = document.getElementById("messages");
+const welcome = document.getElementById("welcome");
+const input = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+const attachmentInput = document.getElementById("attachmentInput");
+const attachmentList = document.getElementById("attachmentList");
+const attachButton = document.getElementById("attachButton");
+const attachmentMenu = document.getElementById("attachmentMenu");
+const attachmentViewer = document.getElementById("attachmentViewer");
+const viewerTitle = document.getElementById("attachmentViewerTitle");
+const viewerImage = document.getElementById("attachmentViewerImage");
+const viewerCode = document.getElementById("attachmentViewerCode");
+const viewerImageViewport = document.getElementById("attachmentViewerImageViewport");
+const viewerCodePanel = document.getElementById("attachmentViewerCodePanel");
+const viewerZoomLabel = document.getElementById("attachmentZoomLabel");
+const historyList = document.getElementById("history");
+const heading = document.getElementById("chatHeading");
+const renameDialog = document.getElementById("renameDialog");
+const renameInput = document.getElementById("renameInput");
+const deleteDialog = document.getElementById("deleteDialog");
+const deleteCopy = document.getElementById("deleteCopy");
+const scrollToBottomButton = document.getElementById("scrollToBottomButton");
+const themes = [
+    {
+        name: "Дефолт",
+        id: "default",
+        isDefault: true,
+        lime: "#ffffff",
+        coral: "#d4d4d4",
+        mint: "#e5e5e5",
+        lightLime: "#171717",
+        lightCoral: "#525252",
+        lightMint: "#404040",
+        dark: { paper: "#0a0a0a", white: "#141414", ink: "#f5f5f5", muted: "#a3a3a3", sidebar: "#0e0e0e", line: "rgba(255, 255, 255, 0.1)" },
+        light: { paper: "#f5f5f5", white: "#ffffff", ink: "#0a0a0a", muted: "#525252", sidebar: "#ebebeb", line: "rgba(10, 10, 10, 0.1)" }
+    },
+    {
+        name: "Лайм · Тёмная",
+        id: "lime-dark",
+        mode: "dark",
+        lime: "#c8f542",
+        coral: "#f27455",
+        mint: "#8ce0b8",
+        dark: { paper: "#112213", white: "#19311c", ink: "#f2fce9", muted: "#98c49a", sidebar: "#0c190e", line: "rgba(200, 245, 66, 0.18)" }
+    },
+    {
+        name: "Лайм · Светлая",
+        id: "lime-light",
+        mode: "light",
+        lime: "#3f6e08",
+        coral: "#c2410c",
+        mint: "#047857",
+        light: { paper: "#dcf7a1", white: "#eefcd0", ink: "#122607", muted: "#3a5c18", sidebar: "#cbf07d", line: "rgba(18, 38, 7, 0.14)" }
+    },
+    {
+        name: "Мята · Тёмная",
+        id: "mint-dark",
+        mode: "dark",
+        lime: "#4ce6c8",
+        coral: "#f08365",
+        mint: "#c8f542",
+        dark: { paper: "#0b2422", white: "#123532", ink: "#e8fffb", muted: "#7ec4bc", sidebar: "#081b19", line: "rgba(76, 230, 200, 0.18)" }
+    },
+    {
+        name: "Мята · Светлая",
+        id: "mint-light",
+        mode: "light",
+        lime: "#047857",
+        coral: "#c2410c",
+        mint: "#3f6e08",
+        light: { paper: "#b8f5dc", white: "#dafbed", ink: "#05291f", muted: "#115e49", sidebar: "#96edd0", line: "rgba(5, 41, 31, 0.14)" }
+    },
+    {
+        name: "Янтарь · Тёмная",
+        id: "amber-dark",
+        mode: "dark",
+        lime: "#fbbf24",
+        coral: "#e86a87",
+        mint: "#6ee7b7",
+        dark: { paper: "#24180a", white: "#33220f", ink: "#fff8eb", muted: "#d9b47a", sidebar: "#1b1207", line: "rgba(251, 191, 36, 0.18)" }
+    },
+    {
+        name: "Янтарь · Светлая",
+        id: "amber-light",
+        mode: "light",
+        lime: "#b45309",
+        coral: "#be185d",
+        mint: "#0f766e",
+        light: { paper: "#fde8a6", white: "#fef4d1", ink: "#2b1704", muted: "#783c0b", sidebar: "#fbd978", line: "rgba(43, 23, 4, 0.14)" }
+    },
+    {
+        name: "Лаванда · Тёмная",
+        id: "lavender-dark",
+        mode: "dark",
+        lime: "#c084fc",
+        coral: "#f472b6",
+        mint: "#6ee7b7",
+        dark: { paper: "#191230", white: "#241a45", ink: "#f5f2ff", muted: "#b4a3e6", sidebar: "#120d24", line: "rgba(192, 132, 252, 0.18)" }
+    },
+    {
+        name: "Лаванда · Светлая",
+        id: "lavender-light",
+        mode: "light",
+        lime: "#6d28d9",
+        coral: "#be123c",
+        mint: "#0f766e",
+        light: { paper: "#e0d8fe", white: "#efeafe", ink: "#1b0e36", muted: "#4c2889", sidebar: "#cbbefc", line: "rgba(27, 14, 54, 0.14)" }
+    },
+    {
+        name: "Кобальт · Тёмная",
+        id: "cobalt-dark",
+        mode: "dark",
+        lime: "#60a5fa",
+        coral: "#fb7185",
+        mint: "#34d399",
+        dark: { paper: "#0d1b38", white: "#15284f", ink: "#eff6ff", muted: "#8eb4f0", sidebar: "#09142b", line: "rgba(96, 165, 250, 0.18)" }
+    },
+    {
+        name: "Кобальт · Светлая",
+        id: "cobalt-light",
+        mode: "light",
+        lime: "#1d4ed8",
+        coral: "#be123c",
+        mint: "#047857",
+        light: { paper: "#c9e0fe", white: "#e3effe", ink: "#0b1b3b", muted: "#1e40af", sidebar: "#aecffd", line: "rgba(11, 27, 59, 0.14)" }
+    },
+    {
+        name: "Коралл · Тёмная",
+        id: "coral-dark",
+        mode: "dark",
+        lime: "#fb7185",
+        coral: "#f59e0b",
+        mint: "#6ee7b7",
+        dark: { paper: "#281018", white: "#381722", ink: "#fff1f3", muted: "#e09aa8", sidebar: "#1e0b11", line: "rgba(251, 113, 133, 0.18)" }
+    },
+    {
+        name: "Коралл · Светлая",
+        id: "coral-light",
+        mode: "light",
+        lime: "#be123c",
+        coral: "#b45309",
+        mint: "#047857",
+        light: { paper: "#fecfd6", white: "#ffe5e9", ink: "#360c15", muted: "#881337", sidebar: "#fdb3bf", line: "rgba(54, 12, 21, 0.14)" }
+    }
+];
+window.formaAccentThemes = themes;
+let chats = [];
+let activeId = null;
+let themeIndex = 0;
+let toastTimer;
+let isSending = false;
+let pendingAttachments = [];
+let attachmentImageZoom = 1;
+
+function scopedStorageKey(key) {
+    return window.formaStorageKey ? window.formaStorageKey(key) : `${key}:signed-out`;
+}
+window.formaShowError = showToast;
+
+window.addEventListener("message", (event) => {
+    if (event.data?.type !== "forma-code-output") return;
+    const frame = [...document.querySelectorAll(".code-preview")]
+        .find((candidate) => candidate.contentWindow === event.source);
+    if (!frame) return;
+    const output = frame.closest(".code-runner")?.querySelector(".code-output");
+    if (!output || typeof event.data.text !== "string") return;
+    output.textContent = (output.textContent + event.data.text.slice(0, 4000) + "\n").slice(-24_000);
+    output.scrollTop = output.scrollHeight;
+});
+
+document.addEventListener("fullscreenchange", () => {
+    document.querySelectorAll(".code-runner").forEach((panel) => {
+        const button = panel.querySelector(".code-terminal-expand");
+        if (!button) return;
+        const expanded = Boolean(document.fullscreenElement && panel.contains(document.fullscreenElement));
+        button.innerHTML = expanded
+            ? '<i class="fa-solid fa-compress"></i>'
+            : '<i class="fa-solid fa-expand"></i>';
+        button.setAttribute("aria-label", expanded ? "Выйти из полноэкранного режима" : "Развернуть окно теста на весь экран");
+        button.title = expanded ? "Выйти из полного экрана" : "На весь экран";
+    });
+});
+
+async function api(path, options = {}) {
+    const response = await fetch(path, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...options.headers }
+    });
+    if (response.status === 204) return null;
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Запрос не выполнен.");
+    return data;
+}
+
+function readLocalChats() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(scopedStorageKey(chatsKey)) || "[]");
+        return Array.isArray(saved) ? saved : [];
+    } catch {
+        return [];
+    }
+}
+
+function cacheChats() {
+    try {
+        const lightweightChats = chats.map((chat) => ({
+            ...chat,
+            messages: chat.messages.map((message) => ({
+                ...message,
+                attachments: message.attachments?.map(({ previewData, ...attachment }) => attachment)
+            }))
+        }));
+        localStorage.setItem(scopedStorageKey(chatsKey), JSON.stringify(lightweightChats));
+        if (activeId) localStorage.setItem(scopedStorageKey(activeChatKey), activeId);
+        else localStorage.removeItem(scopedStorageKey(activeChatKey));
+    } catch {
+        showToast("Не удалось обновить локальный кэш истории.");
+    }
+}
+
+async function loadChats() {
+    if (!window.formaUser) return;
+    const localChats = readLocalChats();
+    try {
+        let serverChats = await api("/api/chats");
+        const serverIds = new Set(serverChats.map((chat) => chat.id));
+        const chatsToImport = localChats.filter((chat) => !serverIds.has(chat.id));
+        if (chatsToImport.length) {
+            await api("/api/chats/import", {
+                method: "POST",
+                body: JSON.stringify({ chats: chatsToImport })
+            });
+            serverChats = await api("/api/chats");
+        }
+        const merged = new Map();
+        for (const chat of [...serverChats, ...localChats]) {
+            if (chat?.id && !merged.has(chat.id)) merged.set(chat.id, chat);
+        }
+        chats = [...merged.values()]
+            .filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0)
+            .sort((first, second) =>
+                Number(second.pinned) - Number(first.pinned) ||
+                Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
+            );
+        activeId = chats.some((chat) => chat.id === activeId)
+            ? activeId
+            : chats[0]?.id || null;
+        cacheChats();
+        renderHistory();
+        if (activeId) openChat(activeId, false);
+        else showWelcome();
+    } catch (error) {
+        chats = localChats.filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0);
+        activeId = chats.some((chat) => chat.id === activeId) ? activeId : chats[0]?.id || null;
+        renderHistory();
+        if (activeId) openChat(activeId, false);
+        else showWelcome();
+        showToast("Не удалось загрузить серверную историю: " + error.message);
+    }
+}
+
+function currentChat() {
+    return chats.find((chat) => chat.id === activeId);
+}
+
+function updateHeading() {
+    heading.textContent = currentChat()?.title || "Новый диалог";
+}
+
+function formatStrengthBadge(strength) {
+    const map = { auto: "Авто", eco: "Eco", low: "Low", medium: "Medium", high: "High", extra_high: "Extra high", ultra: "Ultra" };
+    return map[strength] || String(strength || "");
+}
+
+function renderHistory() {
+    historyList.replaceChildren();
+    const uniqueChats = [...new Map(chats.filter((chat) => chat?.id).map((chat) => [chat.id, chat])).values()];
+    const sortedChats = uniqueChats.sort((first, second) =>
+        Number(second.pinned) - Number(first.pinned) ||
+        Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
+    );
+    const historyCountEl = document.getElementById("historyCount");
+    if (historyCountEl) historyCountEl.textContent = String(sortedChats.length);
+    window.dispatchEvent(new CustomEvent("forma:chats-updated", { detail: { chats } }));
+
+    if (!sortedChats.length) {
+        const empty = document.createElement("p");
+        empty.className = "history-empty";
+        empty.textContent = "Сохранённых диалогов пока нет.";
+        historyList.appendChild(empty);
+        return;
+    }
+
+    const pinnedChats = sortedChats.filter((chat) => chat.pinned);
+    const regularChats = sortedChats.filter((chat) => !chat.pinned);
+
+    if (pinnedChats.length) {
+        const pinnedLabel = document.createElement("div");
+        pinnedLabel.className = "history-section-label";
+        pinnedLabel.innerHTML = '<i class="fa-solid fa-thumbtack"></i><span>Закреплённые</span>';
+        historyList.appendChild(pinnedLabel);
+        pinnedChats.forEach(createChatRow);
+    }
+
+    if (regularChats.length) {
+        if (pinnedChats.length) {
+            const divider = document.createElement("div");
+            divider.className = "history-section-divider";
+            divider.setAttribute("aria-hidden", "true");
+            historyList.appendChild(divider);
+            const regularLabel = document.createElement("div");
+            regularLabel.className = "history-section-label regular";
+            regularLabel.innerHTML = '<i class="fa-solid fa-message" aria-hidden="true"></i><span>Чаты</span>';
+            historyList.appendChild(regularLabel);
+        }
+        regularChats.forEach(createChatRow);
+    }
+
+    function createChatRow(chat) {
+        const row = document.createElement("div");
+        row.className = "chat-row" + (chat.id === activeId ? " active" : "");
+        const openButton = document.createElement("button");
+        openButton.type = "button";
+        openButton.className = "chat-item";
+        openButton.dataset.action = "open";
+        openButton.dataset.id = chat.id;
+        openButton.title = chat.title;
+        const icon = document.createElement("i");
+        icon.className = "fa-regular fa-message";
+        const title = document.createElement("span");
+        title.className = "chat-title";
+        title.textContent = chat.title;
+        openButton.append(icon, title);
+
+        const actions = document.createElement("span");
+        actions.className = "chat-actions";
+        const pinButton = document.createElement("button");
+        pinButton.type = "button";
+        pinButton.className = "chat-action";
+        pinButton.dataset.action = "pin";
+        pinButton.dataset.id = chat.id;
+        pinButton.title = chat.pinned ? "Открепить диалог" : "Закрепить диалог";
+        pinButton.setAttribute("aria-label", chat.pinned ? "Открепить диалог" : "Закрепить диалог");
+        pinButton.innerHTML = chat.pinned ? '<i class="fa-solid fa-thumbtack-slash"></i>' : '<i class="fa-solid fa-thumbtack"></i>';
+
+        const renameButton = document.createElement("button");
+        renameButton.type = "button";
+        renameButton.className = "chat-action";
+        renameButton.dataset.action = "rename";
+        renameButton.dataset.id = chat.id;
+        renameButton.title = "Переименовать диалог";
+        renameButton.setAttribute("aria-label", "Переименовать диалог");
+        renameButton.innerHTML = '<i class="fa-solid fa-pencil"></i>';
+        const deleteButton = document.createElement("button");
+        deleteButton.type = "button";
+        deleteButton.className = "chat-action";
+        deleteButton.dataset.action = "delete";
+        deleteButton.dataset.id = chat.id;
+        deleteButton.title = "Удалить диалог";
+        deleteButton.setAttribute("aria-label", "Удалить диалог");
+        deleteButton.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
+        actions.append(pinButton, renameButton, deleteButton);
+        row.append(openButton, actions);
+        historyList.appendChild(row);
+    }
+
+    updateHeading();
+}
+
+function showWelcome() {
+    activeId = null;
+    messages.replaceChildren();
+    welcome.hidden = false;
+    input.value = "";
+    input.style.height = "auto";
+    conversation.scrollTop = 0;
+    updateHeading();
+    cacheChats();
+}
+
+function showToast(text) {
+    document.querySelector(".toast")?.remove();
+    const toast = document.createElement("div");
+    toast.className = "toast error-toast";
+    toast.setAttribute("role", "alert");
+    toast.setAttribute("aria-live", "assertive");
+    const icon = document.createElement("i");
+    icon.className = "fa-solid fa-circle-exclamation";
+    icon.setAttribute("aria-hidden", "true");
+    const message = document.createElement("span");
+    message.textContent = text;
+    toast.append(icon, message);
+    document.body.appendChild(toast);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.remove(), 3000);
+}
+
+function collectInlineFigures(root, pool = new Map()) {
+    if (!root) return pool;
+    root.querySelectorAll(".inline-response-figure[data-image-src]").forEach((figure) => {
+        const src = figure.dataset.imageSrc;
+        if (!src) return;
+        const list = pool.get(src) || [];
+        list.push(figure);
+        pool.set(src, list);
+    });
+    return pool;
+}
+
+function takeInlineFigure(pool, src, alt) {
+    const list = pool?.get(src);
+    if (!list?.length) return null;
+    const figure = list.shift();
+    figure.classList.add("is-settled");
+    const btn = figure.querySelector(".inline-response-image-btn");
+    const img = figure.querySelector("img");
+    if (btn) btn.setAttribute("aria-label", alt ? `Увеличить: ${alt}` : "Увеличить изображение");
+    if (img) img.alt = alt;
+    let caption = figure.querySelector("figcaption");
+    if (alt) {
+        if (!caption) {
+            caption = document.createElement("figcaption");
+            figure.appendChild(caption);
+        }
+        caption.textContent = alt;
+    } else if (caption) {
+        caption.remove();
+    }
+    return figure;
+}
+
+function safeGeneratedImageUrl(value) {
+    if (typeof value !== "string") return "";
+    const trimmed = value.trim();
+    if (/^\/uploads\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif)$/i.test(trimmed)) return trimmed;
+    if (/^blob:/i.test(trimmed)) {
+        try {
+            const parsed = new URL(trimmed);
+            if (parsed.protocol === "blob:" && parsed.origin === window.location.origin) return trimmed;
+        } catch {}
+    }
+    return "";
+}
+
+function buildInlineFigure(img, safeSrc) {
+    const alt = (img.getAttribute("alt") || "").trim();
+    img.src = safeSrc;
+    img.loading = "eager";
+    img.decoding = "async";
+    img.referrerPolicy = "no-referrer";
+    img.className = "inline-response-image";
+    const figure = document.createElement("figure");
+    figure.className = "inline-response-figure";
+    figure.dataset.imageSrc = safeSrc;
+    figure.addEventListener("animationend", () => figure.classList.add("is-settled"), { once: true });
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "inline-response-image-btn";
+    btn.setAttribute("aria-label", alt ? `Увеличить: ${alt}` : "Увеличить изображение");
+    img.replaceWith(figure);
+    btn.appendChild(img);
+    figure.appendChild(btn);
+    if (alt) {
+        const caption = document.createElement("figcaption");
+        caption.textContent = alt;
+        figure.appendChild(caption);
+    }
+    btn.addEventListener("click", () => {
+        openAttachmentViewer({ name: alt || "Изображение", kind: "image", url: safeSrc });
+    });
+    img.addEventListener("error", () => figure.remove());
+    return figure;
+}
+
+function createExternalLink(href, label, className = "message-link", title = "") {
+    const link = document.createElement("a");
+    link.href = href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.className = className;
+    if (title) link.title = title;
+    link.textContent = label;
+    return link;
+}
+
+function linkifyPlainUrlsAndCitations(block, sources = []) {
+    const sourceList = Array.isArray(sources) ? sources : [];
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const parentEl = node.parentElement;
+        if (!parentEl) continue;
+        if (parentEl.closest("a, code, pre, button, .code-card, .citation-link")) continue;
+        if (/https:\/\/\S+|\[\s*\d+(?:\s*,\s*\d+)*\s*\]/.test(node.textContent || "")) {
+            textNodes.push(node);
+        }
+    }
+
+    textNodes.forEach((node) => {
+        const text = node.textContent || "";
+        const tokenRe = /(https:\/\/[^\s<>)"'.,;!?]+(?:[.,;!?]+[^\s<>)"']+)*)|\[(\s*\d+(?:\s*,\s*\d+)*\s*)\]/g;
+        let lastIndex = 0;
+        let changed = false;
+        const frag = document.createDocumentFragment();
+        let match;
+
+        while ((match = tokenRe.exec(text)) !== null) {
+            if (match.index > lastIndex) {
+                frag.appendChild(document.createTextNode(text.slice(lastIndex, match.index)));
+            }
+            if (match[1]) {
+                const rawUrl = match[1].replace(/[.,;!?)]+$/, "");
+                const trailing = match[1].slice(rawUrl.length);
+                const safeHref = safeExternalUrl(rawUrl);
+                if (safeHref) {
+                    frag.appendChild(createExternalLink(safeHref, rawUrl));
+                    if (trailing) frag.appendChild(document.createTextNode(trailing));
+                    changed = true;
+                } else {
+                    frag.appendChild(document.createTextNode(match[0]));
+                }
+            } else if (match[2] && sourceList.length) {
+                const nums = match[2].split(",").map((s) => Number(s.trim()));
+                const resolved = nums.map((n) => (Number.isInteger(n) && n >= 1 ? sourceList[n - 1] : null));
+                if (resolved.some((src) => safeExternalUrl(src?.url))) {
+                    const group = document.createElement("span");
+                    group.className = "citation-group";
+                    nums.forEach((n, idx) => {
+                        if (idx > 0) group.appendChild(document.createTextNode(" "));
+                        const src = Number.isInteger(n) && n >= 1 ? sourceList[n - 1] : null;
+                        const safeHref = safeExternalUrl(src?.url || "");
+                        if (safeHref) {
+                            const labelTitle = [src.title, src.domain].filter(Boolean).join(" — ");
+                            group.appendChild(createExternalLink(safeHref, String(n), "citation-link", labelTitle));
+                        } else {
+                            group.appendChild(document.createTextNode(String(n)));
+                        }
+                    });
+                    frag.appendChild(group);
+                    changed = true;
+                } else {
+                    frag.appendChild(document.createTextNode(match[0]));
+                }
+            } else {
+                frag.appendChild(document.createTextNode(match[0]));
+            }
+            lastIndex = tokenRe.lastIndex;
+        }
+
+        if (!changed) return;
+        if (lastIndex < text.length) frag.appendChild(document.createTextNode(text.slice(lastIndex)));
+        node.replaceWith(frag);
+    });
+}
+
+function findClosingMath(src, start, delimiter) {
+    let j = start;
+    while (j < src.length) {
+        if (src[j] === "\\") {
+            if (delimiter !== "\\]" && delimiter !== "\\)") {
+                j += 2;
+                continue;
+            }
+        }
+        if (src.startsWith(delimiter, j)) return j;
+        j++;
+    }
+    return -1;
+}
+
+function findClosingInlineDollar(src, start) {
+    let j = start;
+    while (j < src.length) {
+        const ch = src[j];
+        if (ch === "\n") return -1;
+        if (ch === "\\") {
+            j += 2;
+            continue;
+        }
+        if (ch === "`") return -1;
+        if (ch === "$" && src[j + 1] !== "$" && j > start && !/\s/.test(src[j - 1])) {
+            return j;
+        }
+        j++;
+    }
+    return -1;
+}
+
+function extractMathSegments(markdown) {
+    const src = String(markdown || "");
+    const segments = [];
+    let out = "";
+    let i = 0;
+
+    while (i < src.length) {
+        if ((i === 0 || src[i - 1] === "\n") && (src.startsWith("```", i) || src.startsWith("~~~", i))) {
+            const fence = src.slice(i, i + 3);
+            const closeIdx = src.indexOf(`\n${fence}`, i + 3);
+            const end = closeIdx >= 0 ? closeIdx + 4 : src.length;
+            out += src.slice(i, end);
+            i = end;
+            continue;
+        }
+        if (src[i] === "`") {
+            let tickLen = 1;
+            while (src[i + tickLen] === "`") tickLen++;
+            const closeFence = "`".repeat(tickLen);
+            const closeIdx = src.indexOf(closeFence, i + tickLen);
+            if (closeIdx >= 0) {
+                const end = closeIdx + tickLen;
+                out += src.slice(i, end);
+                i = end;
+                continue;
+            }
+        }
+        if (src[i] === "\\" && i + 1 < src.length) {
+            const next = src[i + 1];
+            if (next === "[" || next === "(") {
+                const display = next === "[";
+                const closeDelimiter = display ? "\\]" : "\\)";
+                const closeIdx = findClosingMath(src, i + 2, closeDelimiter);
+                if (closeIdx >= 0) {
+                    const expr = src.slice(i + 2, closeIdx).trim();
+                    if (expr) {
+                        const idx = segments.length;
+                        segments.push({ expr, display });
+                        out += `<span class="forma-math-slot" data-math-idx="${idx}"></span>`;
+                        i = closeIdx + 2;
+                        continue;
+                    }
+                }
+            }
+            out += src.slice(i, i + 2);
+            i += 2;
+            continue;
+        }
+        if (src.startsWith("$$", i)) {
+            const closeIdx = findClosingMath(src, i + 2, "$$");
+            if (closeIdx >= 0) {
+                const expr = src.slice(i + 2, closeIdx).trim();
+                if (expr) {
+                    const idx = segments.length;
+                    segments.push({ expr, display: true });
+                    out += `<span class="forma-math-slot" data-math-idx="${idx}"></span>`;
+                    i = closeIdx + 2;
+                    continue;
+                }
+            }
+        }
+        if (src[i] === "$" && src[i + 1] !== "$") {
+            const afterOpen = src[i + 1];
+            if (afterOpen && !/\s/.test(afterOpen)) {
+                const closeIdx = findClosingInlineDollar(src, i + 1);
+                if (closeIdx >= 0) {
+                    const expr = src.slice(i + 1, closeIdx);
+                    const prev = i > 0 ? src[i - 1] : "";
+                    const nextAfterClose = src[closeIdx + 1] || "";
+                    const looksLikeCurrency = /\d/.test(nextAfterClose);
+                    const attachedToWord = /[A-Za-zА-Яа-яЁё0-9]/.test(prev) && !/[(\s.,:;!?—–-]/.test(prev);
+                    if (!looksLikeCurrency && !attachedToWord && expr.length <= 420) {
+                        const idx = segments.length;
+                        segments.push({ expr: expr.trim(), display: false });
+                        out += `<span class="forma-math-slot" data-math-idx="${idx}"></span>`;
+                        i = closeIdx + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out += src[i];
+        i++;
+    }
+    return { text: out, segments };
+}
+
+function renderMathElement(seg) {
+    const wrapper = document.createElement("span");
+    wrapper.className = seg.display ? "forma-math forma-math-display" : "forma-math forma-math-inline";
+    if (window.katex?.renderToString) {
+        wrapper.innerHTML = window.katex.renderToString(seg.expr, {
+            displayMode: Boolean(seg.display),
+            throwOnError: false,
+            strict: false
+        });
+    } else {
+        wrapper.textContent = seg.display ? `$$${seg.expr}$$` : `$${seg.expr}$`;
+    }
+    return wrapper;
+}
+
+function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments = []) {
+    let root = block;
+    const mathSlots = [
+        ...(root.matches?.(".forma-math-slot") ? [root] : []),
+        ...root.querySelectorAll(".forma-math-slot")
+    ];
+    mathSlots.forEach((slot) => {
+        const idx = Number(slot.dataset.mathIdx);
+        const seg = Number.isInteger(idx) ? mathSegments[idx] : null;
+        if (!seg) {
+            slot.remove();
+            return;
+        }
+        const rendered = renderMathElement(seg);
+        if (slot === root) root = rendered;
+        slot.replaceWith(rendered);
+    });
+    const imgs = [...root.querySelectorAll("img")];
+    imgs.forEach((img) => {
+        if (img.closest(".web-results")) return;
+        const safeSrc = safeExternalUrl(img.getAttribute("src") || "") || safeGeneratedImageUrl(img.getAttribute("src") || "");
+        if (!safeSrc) {
+            img.remove();
+            return;
+        }
+        const alt = (img.getAttribute("alt") || "").trim();
+        const reused = takeInlineFigure(reusableFigures, safeSrc, alt);
+        if (reused) {
+            img.replaceWith(reused);
+        } else {
+            buildInlineFigure(img, safeSrc);
+        }
+    });
+
+    const tables = block.tagName === "TABLE" ? [block] : [...block.querySelectorAll("table")];
+    tables.forEach((table) => {
+        if (table.closest(".rich-table-wrap")) return;
+        const wrap = document.createElement("div");
+        wrap.className = "rich-table-wrap";
+        if (table === root) root = wrap;
+        table.replaceWith(wrap);
+        wrap.appendChild(table);
+    });
+
+    const pres = block.tagName === "PRE" ? [block] : [...block.querySelectorAll("pre")];
+    pres.forEach((pre) => {
+        const code = pre.querySelector("code");
+        if (!code) return;
+        if (!code.textContent.trim()) {
+            pre.remove();
+            return;
+        }
+        const match = code.className.match(/language-([\w#+.-]+)/);
+        const language = match ? match[1] : "code";
+        if (!match || hljs.getLanguage(language)) hljs.highlightElement(code);
+
+        const rich = renderRichBlock(language, code.textContent);
+        if (rich) {
+            if (pre === root) root = rich;
+            pre.replaceWith(rich);
+            return;
+        }
+
+        const card = document.createElement("section");
+        card.className = "code-card";
+        const header = document.createElement("div");
+        header.className = "code-head";
+        const label = document.createElement("span");
+        label.textContent = language.toUpperCase();
+        const runner = createRunnerElements(language, code.textContent);
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "copy-code";
+        copy.title = "Копировать код";
+        copy.setAttribute("aria-label", "Копировать код");
+        copy.innerHTML = '<i class="fa-regular fa-copy"></i> Копировать';
+        copy.addEventListener("click", async () => {
+            try {
+                await navigator.clipboard.writeText(code.textContent);
+                copy.innerHTML = '<i class="fa-solid fa-check"></i> Скопировано';
+                setTimeout(() => { copy.innerHTML = '<i class="fa-regular fa-copy"></i> Копировать'; }, 1400);
+            } catch {
+                showToast("Браузер не разрешил копирование.");
+            }
+        });
+        header.append(label, document.createElement("span"));
+        const actions = header.lastElementChild;
+        actions.className = "code-actions";
+        actions.appendChild(copy);
+        const run = document.createElement("button");
+        run.type = "button";
+        run.className = "run-code";
+        run.innerHTML = '<i class="fa-solid fa-play"></i> Запустить';
+        const stop = document.createElement("button");
+        stop.type = "button";
+        stop.className = "stop-code";
+        stop.innerHTML = '<i class="fa-solid fa-stop"></i> Остановить';
+        stop.hidden = true;
+        stop.addEventListener("click", async () => {
+            stop.disabled = true;
+            try {
+                await runner.stop();
+            } catch (error) {
+                runner.output.textContent += `\n${error.message}`;
+            } finally {
+                stop.disabled = false;
+            }
+        });
+        runner.panel.addEventListener("runnerstatechange", (event) => {
+            const isRunning = Boolean(event.detail.active);
+            card.classList.toggle("is-running", isRunning);
+            stop.hidden = !isRunning;
+        });
+        run.addEventListener("click", async () => {
+            runner.panel.hidden = false;
+            runner.panel.classList.remove("is-opening");
+            void runner.panel.offsetWidth;
+            runner.panel.classList.add("is-opening");
+            run.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Перезапустить';
+            run.disabled = true;
+            try {
+                runner.panel.setActive(true);
+                await runner.run();
+            } catch (error) {
+                runner.output.textContent = error.message;
+                runner.panel.setActive(false);
+            } finally {
+                run.disabled = false;
+            }
+        });
+        actions.append(run, stop);
+        if (pre === root) root = card;
+        pre.replaceWith(card);
+        card.append(header, pre);
+        card.appendChild(runner.panel);
+    });
+
+    [...root.querySelectorAll("a")].forEach((anchor) => {
+        if (anchor.closest("pre, code, .code-card")) return;
+        const rawHref = anchor.getAttribute("href") || anchor.href || "";
+        const safeHref = safeExternalUrl(rawHref);
+        if (!safeHref) {
+            anchor.replaceWith(document.createTextNode(anchor.textContent || ""));
+            return;
+        }
+        anchor.href = safeHref;
+        anchor.target = "_blank";
+        anchor.rel = "noopener noreferrer";
+        anchor.classList.add("message-link");
+    });
+    linkifyPlainUrlsAndCitations(root, sources);
+
+    return root;
+}
+
+function renderMarkdown(target, text, { preservedFigures = null, sources = [] } = {}) {
+    const extracted = extractMathSegments(text);
+    const staging = document.createElement("div");
+    staging.innerHTML = DOMPurify.sanitize(marked.parse(extracted.text));
+
+    [...staging.childNodes].forEach((node) => {
+        if (node.nodeType === Node.COMMENT_NODE) {
+            node.remove();
+        } else if (node.nodeType === Node.TEXT_NODE) {
+            if (!node.textContent.trim()) node.remove();
+            else {
+                const span = document.createElement("span");
+                span.textContent = node.textContent;
+                node.replaceWith(span);
+            }
+        }
+    });
+
+    const sourceSignature = Array.isArray(sources) ? sources.length : 0;
+    const nextBlocks = [...staging.children];
+    const nextHtmls = nextBlocks.map((el) => {
+        const slotExprs = [
+            ...(el.matches?.(".forma-math-slot") ? [el] : []),
+            ...el.querySelectorAll(".forma-math-slot")
+        ].map((slot) => extracted.segments[Number(slot.dataset.mathIdx)]?.expr || "").join("|");
+        return `${sourceSignature}:${slotExprs}:${el.outerHTML}`;
+    });
+    const existingChildren = [...target.children];
+
+    let matchedPrefix = 0;
+    while (
+        matchedPrefix < existingChildren.length &&
+        matchedPrefix < nextHtmls.length &&
+        existingChildren[matchedPrefix].dataset.rawBlockHtml === nextHtmls[matchedPrefix]
+    ) {
+        matchedPrefix++;
+    }
+
+    const reusableFigures = new Map();
+    if (preservedFigures) {
+        preservedFigures.forEach((list, src) => reusableFigures.set(src, [...list]));
+    }
+    for (let i = matchedPrefix; i < existingChildren.length; i++) {
+        collectInlineFigures(existingChildren[i], reusableFigures);
+    }
+
+    for (let i = matchedPrefix; i < nextBlocks.length; i++) {
+        const upgraded = upgradeMarkdownBlock(nextBlocks[i], reusableFigures, sources, extracted.segments);
+        upgraded.dataset.rawBlockHtml = nextHtmls[i];
+        if (i < existingChildren.length) {
+            target.replaceChild(upgraded, existingChildren[i]);
+        } else {
+            target.appendChild(upgraded);
+        }
+    }
+
+    for (let i = existingChildren.length - 1; i >= nextBlocks.length; i--) {
+        existingChildren[i].remove();
+    }
+}
+
+function createRunnerElements(language, source) {
+    const panel = document.createElement("section");
+    panel.className = "code-runner";
+    panel.hidden = true;
+    const frame = document.createElement("iframe");
+    frame.className = "code-preview";
+    frame.title = "Результат выполнения кода";
+    frame.setAttribute("sandbox", "allow-scripts");
+    frame.allowFullscreen = true;
+    frame.hidden = !["html", "javascript", "js", "css"].includes(language.toLowerCase());
+    const notice = document.createElement("p");
+    notice.className = "code-runner-notice";
+    notice.hidden = false;
+    notice.textContent = frame.hidden
+        ? "Запуск с правами текущего пользователя. Вводите ответы в консоль, когда программа их запросит."
+        : "Предпросмотр изолирован от сети и DOM приложения.";
+    const terminal = document.createElement("div");
+    terminal.className = "code-terminal";
+    const terminalHeader = document.createElement("div");
+    terminalHeader.className = "code-terminal-head";
+    const terminalLabel = document.createElement("span");
+    terminalLabel.className = "code-terminal-label";
+    terminalLabel.textContent = "КОНСОЛЬ";
+    const status = document.createElement("span");
+    status.className = "code-terminal-status";
+    status.textContent = "Готово к запуску";
+    const expand = document.createElement("button");
+    expand.type = "button";
+    expand.className = "code-terminal-expand";
+    expand.setAttribute("aria-label", "Развернуть окно теста на весь экран");
+    expand.title = "На весь экран";
+    expand.innerHTML = '<i class="fa-solid fa-expand"></i>';
+    const output = document.createElement("pre");
+    output.className = "code-output";
+    output.setAttribute("aria-live", "polite");
+    const inputForm = document.createElement("form");
+    inputForm.className = "code-terminal-input";
+    const inputField = document.createElement("input");
+    inputField.type = "text";
+    inputField.autocomplete = "off";
+    inputField.maxLength = 4000;
+    inputField.setAttribute("aria-label", "Строка ввода для программы");
+    inputField.placeholder = frame.hidden ? "Введите значение и нажмите Enter…" : "Ввод доступен для локальных программ";
+    inputField.disabled = true;
+    const inputButton = document.createElement("button");
+    inputButton.type = "submit";
+    inputButton.setAttribute("aria-label", "Отправить ввод программе");
+    inputButton.title = "Отправить ввод";
+    inputButton.innerHTML = '<i class="fa-solid fa-arrow-up"></i>';
+    inputButton.disabled = true;
+    inputForm.append(inputField, inputButton);
+    terminalHeader.append(terminalLabel, status, expand);
+    terminal.append(terminalHeader, output, inputForm);
+    panel.append(frame, notice, terminal);
+
+    let sessionId = null;
+    let eventSource = null;
+    let active = false;
+    const appendOutput = (text) => {
+        output.textContent = (output.textContent + text).slice(-24_000);
+        output.scrollTop = output.scrollHeight;
+    };
+    const setInputEnabled = (enabled) => {
+        inputField.disabled = !enabled;
+        inputButton.disabled = !enabled;
+    };
+    const setActive = (nextActive) => {
+        active = nextActive;
+        panel.dispatchEvent(new CustomEvent("runnerstatechange", { detail: { active } }));
+    };
+    panel.setActive = setActive;
+    expand.addEventListener("click", async () => {
+        if (document.fullscreenElement === panel) {
+            try {
+                await document.exitFullscreen();
+            } catch (error) {
+                status.textContent = `Не удалось закрыть полный экран: ${error.message}`;
+            }
+            return;
+        }
+        try {
+            await panel.requestFullscreen();
+        } catch (error) {
+            status.textContent = `Не удалось развернуть окно: ${error.message}`;
+        }
+    });
+    inputForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!sessionId) return;
+        const line = inputField.value;
+        inputField.value = "";
+        appendOutput(`${line}\n`);
+        try {
+            const response = await fetch(`/api/code/sessions/${sessionId}/input`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ line })
+            });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result.error || "Не удалось передать ввод программе.");
+            inputField.focus();
+        } catch (error) {
+            appendOutput(`${error.message}\n`);
+        }
+    });
+    panel.stop = async () => {
+        if (!active && !sessionId && frame.hidden) return;
+        setInputEnabled(false);
+        if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+        }
+        if (sessionId) {
+            const response = await fetch(`/api/code/sessions/${sessionId}`, { method: "DELETE" });
+            if (!response.ok) {
+                const result = await response.json().catch(() => ({}));
+                throw new Error(result.error || "Не удалось остановить программу.");
+            }
+            sessionId = null;
+        }
+        if (!frame.hidden) frame.srcdoc = "about:blank";
+        setActive(false);
+        status.textContent = "Тест остановлен";
+    };
+    panel.run = async () => {
+        output.textContent = "";
+        status.textContent = "Подготовка…";
+        setInputEnabled(false);
+        if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+        }
+        if (sessionId) {
+            await fetch(`/api/code/sessions/${sessionId}`, { method: "DELETE" });
+            sessionId = null;
+        }
+        if (!frame.hidden) {
+            setActive(true);
+            frame.srcdoc = buildRunnerDocument(language, source);
+            status.textContent = "Предпросмотр запущен";
+            return;
+        }
+        status.textContent = "Компиляция…";
+        const response = await fetch("/api/code/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ language, source })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Не удалось выполнить локальный тест.");
+        if (typeof result.sessionId !== "string") throw new Error("Сервер не вернул идентификатор консоли.");
+        sessionId = result.sessionId;
+        const stream = new EventSource(`/api/code/sessions/${sessionId}/events`);
+        eventSource = stream;
+        stream.onmessage = (event) => {
+            if (eventSource !== stream) return;
+            const update = JSON.parse(event.data);
+            if (update.type === "output") {
+                appendOutput(update.text || "");
+            } else if (update.type === "status") {
+                status.textContent = update.status === "running" ? "Программа запущена" : "Компиляция…";
+                setActive(true);
+                setInputEnabled(update.status === "running");
+            } else if (update.type === "done") {
+                setActive(false);
+                setInputEnabled(false);
+                if (update.cancelled) {
+                    status.textContent = "Выполнение остановлено";
+                } else if (update.phase === "compile") {
+                    status.textContent = update.error || (update.timedOut ? "Компиляция: превышено время ожидания." : `Ошибка компиляции (код ${update.exitCode ?? "—"}).`);
+                    if (update.output || update.error) appendOutput(`${update.output || update.error}\n`);
+                } else if (update.error) {
+                    status.textContent = update.error;
+                    appendOutput(`${update.output || update.error}\n`);
+                } else if (update.timedOut) {
+                    status.textContent = update.timeoutKind === "idle"
+                        ? "Программа остановлена после 2 минут без активности."
+                        : "Программа остановлена: превышен общий лимит в 5 минут.";
+                } else if (update.outputLimitReached) {
+                    status.textContent = "Вывод ограничен: достигнут лимит 24 КБ.";
+                } else {
+                    status.textContent = update.exitCode === 0
+                        ? "Программа завершилась (код 0)"
+                        : `Программа завершилась с ошибкой (код ${update.exitCode ?? "—"})`;
+                }
+                stream.close();
+                eventSource = null;
+            }
+        };
+        stream.onerror = () => {
+            if (eventSource !== stream) return;
+            stream.close();
+            eventSource = null;
+            setInputEnabled(false);
+            status.textContent = "Соединение с консолью прервано. Нажмите «Перезапустить», чтобы запустить тест снова.";
+        };
+    };
+    return { panel, output, run: panel.run, stop: panel.stop };
+}
+
+function buildRunnerDocument(language, source) {
+    const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; form-action 'none';\">";
+    const bridge = "<script>const report=(...args)=>parent.postMessage({type:'forma-code-output',text:args.map(value=>{try{return typeof value==='string'?value:JSON.stringify(value)}catch{return String(value)}}).join(' ')} ,'*');console.log=report;console.info=report;console.warn=report;console.error=report;window.onerror=(message)=>report('Error: '+message);</script>";
+    const normalized = language.toLowerCase();
+    if (normalized === "html") {
+        const prefix = `<!doctype html><head>${policy}${bridge}</head>`;
+        return /<head\b[^>]*>/i.test(source)
+            ? source.replace(/<head\b[^>]*>/i, (head) => head + policy + bridge)
+            : prefix + source;
+    }
+    if (normalized === "css") {
+        return `<!doctype html>${policy}${bridge}<style>${source}</style><main><h2>CSS preview</h2><p>Проверочный текст</p><button>Кнопка</button></main>`;
+    }
+    const encoded = btoa(Array.from(new TextEncoder().encode(source), (byte) => String.fromCharCode(byte)).join(""));
+    return `<!doctype html>${policy}${bridge}<body><main id="app"></main><script>try{new Function(new TextDecoder().decode(Uint8Array.from(atob("${encoded}"),c=>c.charCodeAt(0))))()}catch(error){console.error(error.stack||error.message)}</script></body>`;
+}
+
+function renderRichBlock(language, source) {
+    const normalized = language.toLowerCase();
+    const lines = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+    if (normalized === "steps") {
+        const card = document.createElement("div");
+        card.className = "steps-list";
+        lines.forEach((line, index) => {
+            const divider = line.indexOf("|");
+            const title = divider >= 0 ? line.slice(0, divider).trim() : "Шаг " + (index + 1);
+            const copy = divider >= 0 ? line.slice(divider + 1).trim() : line;
+            const step = document.createElement("div");
+            step.className = "step-card";
+            step.innerHTML = '<span class="step-number">' + String(index + 1).padStart(2, "0") + '</span><div><strong></strong><span></span></div>';
+            step.querySelector("strong").textContent = title;
+            step.querySelector("div span").textContent = copy;
+            card.appendChild(step);
+        });
+        return card;
+    }
+
+    if (normalized === "timeline") {
+        const card = document.createElement("div");
+        card.className = "timeline-list";
+        lines.forEach((line) => {
+            const divider = line.indexOf("|");
+            const item = document.createElement("div");
+            item.className = "timeline-item";
+            if (divider >= 0) {
+                const time = document.createElement("strong");
+                time.textContent = line.slice(0, divider).trim() + "  ";
+                item.append(time, document.createTextNode(line.slice(divider + 1).trim()));
+            } else item.textContent = line;
+            card.appendChild(item);
+        });
+        return card;
+    }
+
+    if (["diagram", "flowchart", "graph"].includes(normalized)) {
+        const card = document.createElement("section");
+        card.className = "rich-diagram";
+        card.innerHTML = '<div class="diagram-head"><span>Схема ответа</span><span>Связи</span></div><div class="diagram-grid"></div>';
+        const grid = card.querySelector(".diagram-grid");
+        grid.style.setProperty("--diagram-columns", Math.min(3, Math.max(1, lines.length)));
+        lines.forEach((line) => {
+            const node = document.createElement("div");
+            node.className = "diagram-node";
+            node.textContent = line.replace(/^[-*]+\s*/, "");
+            grid.appendChild(node);
+        });
+        return card;
+    }
+
+    if (["metric", "metrics", "kpi"].includes(normalized)) {
+        const card = document.createElement("div");
+        card.className = "metrics-grid";
+        card.style.setProperty("--metric-columns", Math.min(3, Math.max(1, lines.length)));
+        lines.forEach((line) => {
+            const divider = line.indexOf("|");
+            const metric = document.createElement("div");
+            metric.className = "metric-card";
+            const value = document.createElement("strong");
+            const label = document.createElement("span");
+            value.textContent = divider >= 0 ? line.slice(0, divider).trim() : line;
+            label.textContent = divider >= 0 ? line.slice(divider + 1).trim() : "Показатель";
+            metric.append(value, label);
+            card.appendChild(metric);
+        });
+        return card;
+    }
+
+    if (normalized === "chart") {
+        const card = document.createElement("div");
+        card.className = "rich-chart";
+        let values = lines.map((line) => {
+            const divider = line.indexOf("|");
+            return { label: divider >= 0 ? line.slice(0, divider).trim() : line, value: divider >= 0 ? Number(line.slice(divider + 1)) : 50 };
+        });
+        const max = Math.max(...values.map((item) => Math.abs(item.value) || 1));
+        values.forEach((item) => {
+            const bar = document.createElement("div");
+            bar.className = "chart-bar";
+            bar.style.height = Math.max(8, (item.value / max) * 100) + "%";
+            const label = document.createElement("span");
+            label.textContent = item.label;
+            bar.appendChild(label);
+            card.appendChild(bar);
+        });
+        return card;
+    }
+
+    if (["formula", "math"].includes(normalized)) {
+        const card = document.createElement("div");
+        card.className = "formula-card";
+        card.textContent = lines.join("  ");
+        return card;
+    }
+
+    if (["callout", "note", "warning", "tip"].includes(normalized)) {
+        const card = document.createElement("div");
+        card.className = "callout-card";
+        card.innerHTML = '<i class="fa-solid fa-lightbulb"></i><p></p>';
+        card.querySelector("p").textContent = lines.join(" ");
+        return card;
+    }
+
+    return null;
+}
+
+function safeExternalUrl(value) {
+    if (typeof value !== "string" || value.length > 2048) return "";
+    try {
+        const url = new URL(value);
+        return url.protocol === "https:" && !url.username && !url.password ? url.href : "";
+    } catch {
+        return "";
+    }
+}
+
+function renderSearchCards(container, searchResults = {}, offers = []) {
+    const sources = Array.isArray(searchResults.sources) ? searchResults.sources : [];
+    const images = Array.isArray(searchResults.images) ? searchResults.images : [];
+    if (!sources.length && !offers.length && !images.length) return;
+
+    const section = document.createElement("section");
+    section.className = "web-results";
+    const heading = document.createElement("h3");
+    heading.textContent = offers.length ? "Найденные предложения" : "Источники";
+    section.appendChild(heading);
+
+    if (offers.length) {
+        const grid = document.createElement("div");
+        grid.className = "web-result-grid";
+        offers.forEach((offer) => {
+            const url = safeExternalUrl(offer.url);
+            if (!url) return;
+            const card = document.createElement("article");
+            card.className = "web-result-card product-result-card";
+            const imageUrl = safeExternalUrl(offer.imageUrl);
+            if (imageUrl) {
+                const image = document.createElement("img");
+                image.className = "web-result-image";
+                image.src = imageUrl;
+                image.alt = "";
+                image.loading = "lazy";
+                image.referrerPolicy = "no-referrer";
+                card.appendChild(image);
+            } else {
+                const placeholder = document.createElement("span");
+                placeholder.className = "web-result-image web-result-placeholder";
+                placeholder.innerHTML = '<i class="fa-solid fa-image"></i>';
+                card.appendChild(placeholder);
+            }
+            const details = document.createElement("div");
+            details.className = "web-result-details";
+            const title = document.createElement("h4");
+            title.textContent = String(offer.title || "Предложение");
+            const price = document.createElement("strong");
+            price.className = "web-result-price";
+            price.textContent = String(offer.price || "Цена не указана");
+            details.append(title, price);
+            if (offer.location) {
+                const location = document.createElement("span");
+                location.className = "web-result-location";
+                location.textContent = String(offer.location);
+                details.appendChild(location);
+            }
+            if (offer.description) {
+                const description = document.createElement("p");
+                description.textContent = String(offer.description);
+                details.appendChild(description);
+            }
+            const link = document.createElement("a");
+            link.href = url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "Открыть на площадке";
+            link.className = "web-result-link";
+            details.appendChild(link);
+            card.appendChild(details);
+            grid.appendChild(card);
+        });
+        if (grid.childElementCount) section.appendChild(grid);
+    } else {
+        const grid = document.createElement("div");
+        grid.className = "web-result-grid source-result-grid";
+        const sourceList = sources.length ? sources : images.map((image) => ({
+            title: image.title,
+            domain: image.domain,
+            url: image.sourceUrl
+        }));
+        sourceList.slice(0, 8).forEach((source) => {
+            const url = safeExternalUrl(source.url);
+            if (!url) return;
+            const card = document.createElement("a");
+            card.className = "web-result-card source-result-card";
+            card.href = url;
+            card.target = "_blank";
+            card.rel = "noopener noreferrer";
+            const host = (() => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
+            const matchedPreview = images.find((image) => image?.sourceUrl === url) || images.find((image) => {
+                const imageHost = (() => { try { return new URL(image.sourceUrl || image.url).hostname.replace(/^www\./, ""); } catch { return ""; } })();
+                return imageHost && imageHost === host;
+            });
+            const primaryPhotoUrl = safeExternalUrl(source.imageUrl || matchedPreview?.url || "");
+            const siteIconUrl = safeExternalUrl(source.iconUrl || "") ||
+                (host ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=128` : "");
+            const initialSrc = primaryPhotoUrl || siteIconUrl;
+            if (initialSrc) {
+                const image = document.createElement("img");
+                image.className = "web-result-image" + (primaryPhotoUrl ? "" : " is-site-icon");
+                image.src = initialSrc;
+                image.alt = "";
+                image.loading = "eager";
+                image.decoding = "async";
+                image.referrerPolicy = "no-referrer";
+                image.addEventListener("error", () => {
+                    if (!image.dataset.triedIcon && siteIconUrl && image.src !== siteIconUrl) {
+                        image.dataset.triedIcon = "1";
+                        image.classList.add("is-site-icon");
+                        image.src = siteIconUrl;
+                        return;
+                    }
+                    const placeholder = document.createElement("span");
+                    placeholder.className = "web-result-image web-result-placeholder";
+                    placeholder.innerHTML = '<i class="fa-solid fa-arrow-up-right-from-square"></i>';
+                    image.replaceWith(placeholder);
+                });
+                card.appendChild(image);
+            } else {
+                const placeholder = document.createElement("span");
+                placeholder.className = "web-result-image web-result-placeholder";
+                placeholder.innerHTML = '<i class="fa-solid fa-arrow-up-right-from-square"></i>';
+                card.appendChild(placeholder);
+            }
+            const details = document.createElement("span");
+            details.className = "web-result-details";
+            const title = document.createElement("strong");
+            title.textContent = String(source.title || host);
+            const domain = document.createElement("small");
+            domain.textContent = String(source.domain || host);
+            details.append(title, domain);
+            card.appendChild(details);
+            grid.appendChild(card);
+        });
+        if (grid.childElementCount) section.appendChild(grid);
+    }
+    container.appendChild(section);
+}
+
+function renderMessage(role, text, { incomplete = false, chatId = activeId, attachments = [], searchResults = {}, offers = [], thoughts = "", thoughtDurationMs = 0, routedModel = "", routedStrength = "", preservedFigures = null, settled = false } = {}) {
+    const item = document.createElement("article");
+    item.className = "message " + role + (settled ? " is-settled" : "");
+    item.dataset.chatId = chatId || "";
+    if (incomplete) item.dataset.incomplete = "true";
+    const avatar = document.createElement("span");
+    avatar.className = "avatar";
+    const icon = document.createElement("i");
+    icon.className = role === "user" ? "fa-solid fa-user" : "fa-solid fa-microchip";
+    avatar.append(icon);
+    const content = document.createElement("div");
+    content.className = "message-content";
+    const label = document.createElement("p");
+    label.className = "message-meta";
+    label.textContent = role === "user"
+        ? "Вы"
+        : routedModel
+            ? `Gemini · ${routedModel}${routedStrength ? ` · ${formatStrengthBadge(routedStrength)}` : ""}`
+            : "Gemini";
+    const body = document.createElement("div");
+    body.className = "message-text";
+    if (role === "assistant" && !window.formaUser?.isGuest) renderMarkdown(body, text, { preservedFigures, sources: searchResults?.sources || [] });
+    else if (role === "assistant") body.textContent = text;
+    else {
+        body.textContent = text;
+        if (attachments.length) {
+            const list = document.createElement("div");
+            list.className = "message-attachments";
+            attachments.forEach((attachment) => {
+                const chip = document.createElement("button");
+                chip.type = "button";
+                const localImageUrl = safeGeneratedImageUrl(attachment.url || "");
+                const hasImagePreview = attachment.kind === "image" && (
+                    Boolean(localImageUrl) ||
+                    (typeof attachment.previewData === "string" &&
+                    /^data:image\/(?:jpeg|png|webp|gif);base64,[\da-z+/]+=*$/i.test(attachment.previewData))
+                );
+                chip.className = `message-attachment${hasImagePreview ? " image-only" : ""}`;
+                chip.setAttribute("aria-label", attachment.kind === "image"
+                    ? `Открыть изображение ${attachment.name}`
+                    : `Открыть файл ${attachment.name}`);
+                if (hasImagePreview) {
+                    const image = document.createElement("img");
+                    image.className = "message-image-attachment";
+                    image.src = localImageUrl || attachment.previewData;
+                    image.alt = "";
+                    image.loading = "lazy";
+                    chip.append(image);
+                } else {
+                    const icon = document.createElement("i");
+                    const lowerName = (attachment.name || "").toLowerCase();
+                    icon.className = attachment.kind === "image"
+                        ? "fa-regular fa-image"
+                        : attachment.kind === "pdf" || lowerName.endsWith(".pdf")
+                            ? "fa-regular fa-file-pdf"
+                            : /\.(?:xlsx|ods|csv|tsv)$/.test(lowerName)
+                                ? "fa-regular fa-file-excel"
+                                : /\.(?:docx|odt|rtf)$/.test(lowerName)
+                                    ? "fa-regular fa-file-word"
+                                    : "fa-solid fa-file-code";
+                    const name = document.createElement("span");
+                    name.textContent = attachment.name;
+                    chip.append(icon, name);
+                }
+                chip.addEventListener("click", () => openAttachmentViewer(attachment));
+                list.appendChild(chip);
+            });
+            body.appendChild(list);
+        }
+    }
+    if (role === "assistant" && typeof thoughts === "string" && thoughts.trim()) {
+        const thoughtStream = document.createElement("details");
+        thoughtStream.className = "ag-thought-stream";
+        const summary = document.createElement("summary");
+        summary.className = "ag-thought-stream-head";
+        const sec = thoughtDurationMs ? ` · ${Math.max(1, Math.round(thoughtDurationMs / 1000))} сек` : "";
+        summary.innerHTML = `<span class="ag-thought-dot"></span><span class="ag-thought-title">Ход рассуждений${sec}</span><i class="fa-solid fa-chevron-down ag-thought-chevron"></i>`;
+        const thoughtBody = document.createElement("div");
+        thoughtBody.className = "ag-thought-stream-body ag-thought-body";
+        thoughtBody.textContent = thoughts.trim();
+        thoughtStream.append(summary, thoughtBody);
+        content.append(label, thoughtStream, body);
+    } else {
+        content.append(label, body);
+    }
+    if (role === "assistant" && !window.formaUser?.isGuest) {
+        renderSearchCards(content, searchResults, offers);
+    }
+    if (role === "assistant" && incomplete) {
+        const continueButton = document.createElement("button");
+        continueButton.type = "button";
+        continueButton.className = "continue-response";
+        continueButton.innerHTML = '<i class="fa-solid fa-arrow-rotate-right"></i><span>Продолжить ответ</span>';
+        continueButton.addEventListener("click", () => continueResponse(chatId));
+        content.append(continueButton);
+    }
+    item.append(avatar, content);
+    messages.appendChild(item);
+}
+
+function openAttachmentViewer(attachment) {
+    viewerTitle.textContent = attachment.name;
+    viewerImageViewport.hidden = true;
+    viewerCodePanel.hidden = true;
+    attachmentImageZoom = 1;
+    viewerZoomLabel.textContent = "100%";
+
+    if (attachment.kind === "image") {
+        const externalUrl = safeExternalUrl(attachment.url || "") || safeGeneratedImageUrl(attachment.url || "");
+        const hasPreview = typeof attachment.previewData === "string" &&
+            /^data:image\/(?:jpeg|png|webp|gif);base64,[\da-z+/]+=*$/i.test(attachment.previewData);
+        if (!hasPreview && !externalUrl) {
+            showToast("Предпросмотр изображения недоступен.");
+            return;
+        }
+        viewerImage.src = hasPreview ? attachment.previewData : externalUrl;
+        viewerImageViewport.hidden = false;
+    } else if ((attachment.kind === "code" || attachment.kind === "pdf") && typeof attachment.text === "string") {
+        const code = viewerCode.querySelector("code");
+        const extension = attachment.name.includes(".") ? attachment.name.split(".").at(-1).toLowerCase() : "";
+        const languageAliases = {
+            py: "python", pyw: "python", cc: "cpp", cxx: "cpp", hpp: "cpp", hxx: "cpp",
+            cs: "csharp", rs: "rust", js: "javascript", mjs: "javascript", cjs: "javascript",
+            jsx: "javascript", ts: "typescript", tsx: "typescript", htm: "html", yml: "yaml",
+            sh: "bash", bash: "bash", md: "markdown", kt: "kotlin", kts: "kotlin", ps1: "powershell"
+        };
+        const language = attachment.language?.toLowerCase() || extension;
+        const highlightLanguage = languageAliases[language] || language;
+        const detectedLanguage = hljs.getLanguage(highlightLanguage) ? highlightLanguage : null;
+        if (detectedLanguage) {
+            const highlighted = hljs.highlight(attachment.text, {
+                language: detectedLanguage,
+                ignoreIllegals: true
+            });
+            code.className = `hljs language-${detectedLanguage}`;
+            code.innerHTML = highlighted.value;
+        } else {
+            const detected = hljs.highlightAuto(attachment.text);
+            code.className = `hljs${detected.language ? ` language-${detected.language}` : ""}`;
+            code.innerHTML = detected.value;
+        }
+        viewerCodePanel.hidden = false;
+    } else {
+        showToast("Содержимое файла недоступно.");
+        return;
+    }
+
+    if (!attachmentViewer.open) attachmentViewer.showModal();
+    if (attachment.kind === "image" && viewerImage.complete) setAttachmentImageZoom(attachmentImageZoom);
+    else if (attachment.kind === "code" || attachment.kind === "pdf") setAttachmentImageZoom(attachmentImageZoom);
+}
+
+function setAttachmentImageZoom(nextZoom) {
+    attachmentImageZoom = Math.min(3, Math.max(0.5, nextZoom));
+    viewerZoomLabel.textContent = `${Math.round(attachmentImageZoom * 100)}%`;
+    if (!viewerCodePanel.hidden) {
+        viewerCode.style.fontSize = `${13 * attachmentImageZoom}px`;
+        return;
+    }
+    if (!viewerImage.naturalWidth || !viewerImageViewport.clientWidth) return;
+    const fitScale = Math.min(
+        viewerImageViewport.clientWidth / viewerImage.naturalWidth,
+        Math.max(1, viewerImageViewport.clientHeight - 24) / viewerImage.naturalHeight
+    );
+    viewerImage.style.width = `${Math.round(viewerImage.naturalWidth * fitScale * attachmentImageZoom)}px`;
+    viewerImage.style.height = `${Math.round(viewerImage.naturalHeight * fitScale * attachmentImageZoom)}px`;
+}
+
+function closeAttachmentViewer() {
+    if (attachmentViewer.open) attachmentViewer.close();
+}
+
+function toggleAttachmentViewerFullscreen() {
+    const isFullscreen = attachmentViewer.classList.toggle("is-fullscreen");
+    const button = document.getElementById("attachmentViewerExpand");
+    button.setAttribute("aria-expanded", String(isFullscreen));
+    button.setAttribute("aria-label", isFullscreen ? "Свернуть просмотр" : "На весь экран");
+    button.title = isFullscreen ? "Свернуть" : "На весь экран";
+    button.querySelector("i").className = `fa-solid ${isFullscreen ? "fa-compress" : "fa-expand"}`;
+    if (!viewerImageViewport.hidden) requestAnimationFrame(() => setAttachmentImageZoom(attachmentImageZoom));
+}
+
+async function openPendingFilePreview(file) {
+    if (!file) return;
+    if (file.type.startsWith("image/")) {
+        const objectUrl = URL.createObjectURL(file);
+        openAttachmentViewer({ name: file.name, kind: "image", url: objectUrl });
+        return;
+    }
+    const ext = (file.name.split(".").at(-1) || "").toLowerCase();
+    const binaryDocs = new Set(["pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"]);
+    if (binaryDocs.has(ext)) {
+        try {
+            const encoded = await encodeAttachment(file);
+            const preview = await api("/api/attachments/preview", {
+                method: "POST",
+                body: JSON.stringify({ attachment: encoded })
+            });
+            openAttachmentViewer(preview);
+        } catch (error) {
+            showToast("Не удалось открыть предпросмотр: " + error.message);
+        }
+        return;
+    }
+    try {
+        const text = await file.text();
+        openAttachmentViewer({ name: file.name, kind: "code", language: ext || "text", text });
+    } catch {
+        showToast("Не удалось прочитать содержимое файла.");
+    }
+}
+
+function renderPendingAttachments() {
+    attachmentList.replaceChildren();
+    attachmentList.hidden = pendingAttachments.length === 0;
+    pendingAttachments.forEach((file, index) => {
+        const chip = document.createElement("span");
+        chip.className = "attachment-chip";
+        const openBtn = document.createElement("button");
+        openBtn.type = "button";
+        openBtn.className = "attachment-chip-open";
+        openBtn.title = "Открыть " + file.name;
+        openBtn.setAttribute("aria-label", "Открыть файл " + file.name);
+        const icon = document.createElement("i");
+        icon.className = file.type.startsWith("image/") ? "fa-regular fa-image" : "fa-solid fa-file-code";
+        const name = document.createElement("span");
+        name.textContent = file.name;
+        openBtn.append(icon, name);
+        openBtn.addEventListener("click", () => {
+            openPendingFilePreview(file);
+        });
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "remove-attachment";
+        remove.setAttribute("aria-label", "Убрать файл " + file.name);
+        remove.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+        remove.addEventListener("click", (event) => {
+            event.stopPropagation();
+            pendingAttachments.splice(index, 1);
+            renderPendingAttachments();
+            syncSendState();
+        });
+        chip.append(openBtn, remove);
+        attachmentList.appendChild(chip);
+    });
+}
+
+const ALL_FILE_ACCEPT = ".py,.pyw,.pyi,.c,.h,.cc,.cpp,.cxx,.hpp,.hxx,.hh,.cs,.fs,.vb,.java,.kt,.kts,.scala,.groovy,.rs,.go,.rb,.erb,.php,.phtml,.js,.mjs,.cjs,.jsx,.ts,.tsx,.mts,.cts,.html,.htm,.xhtml,.css,.scss,.sass,.less,.json,.jsonc,.json5,.jsonl,.ndjson,.md,.mdx,.rst,.txt,.log,.csv,.tsv,.sql,.sqlite,.sh,.bash,.zsh,.fish,.ps1,.bat,.cmd,.yml,.yaml,.xml,.svg,.toml,.ini,.cfg,.conf,.properties,.env,.swift,.dart,.vue,.svelte,.astro,.prisma,.graphql,.gql,.proto,.tf,.tfvars,.hcl,.lua,.r,.rmd,.jl,.pl,.ex,.exs,.erl,.hs,.clj,.zig,.nim,.srt,.vtt,.tex,.bib,.ics,.eml,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.rtf,.ipynb";
+const SUPPORTED_CODE_AND_DOC_EXTS = new Set(
+    ALL_FILE_ACCEPT.split(",").map((s) => s.replace(/^\./, "").toLowerCase()).concat([
+        "dockerfile", "containerfile", "makefile", "procfile", "readme", "license", "changelog",
+        "env", "gitignore", "gitattributes", "editorconfig", "eslintrc", "prettierrc", "npmrc", "dockerignore", "lock"
+    ])
+);
+
+function isSupportedAttachment(file) {
+    const imageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+    const base = (file.name || "").split(/[\\/]/).at(-1).toLowerCase();
+    const extension = base.includes(".") ? base.split(".").at(-1).toLowerCase() : base;
+    return imageTypes.has(file.type) ||
+        SUPPORTED_CODE_AND_DOC_EXTS.has(extension) ||
+        SUPPORTED_CODE_AND_DOC_EXTS.has(base) ||
+        file.type === "application/pdf" ||
+        file.type.startsWith("text/");
+}
+
+function addPendingAttachments(files) {
+    const richExts = new Set(["pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf", "ipynb"]);
+    for (const file of files) {
+        if (!isSupportedAttachment(file)) {
+            showToast(`Формат файла «${file.name}» не поддерживается.`);
+            continue;
+        }
+        const ext = (file.name.split(".").at(-1) || "").toLowerCase();
+        const isImage = file.type.startsWith("image/");
+        const isRich = richExts.has(ext);
+        const maxMb = isRich ? 8 : isImage ? 5 : 2;
+        const fileLimit = maxMb * 1024 * 1024;
+        if (file.size === 0 || file.size > fileLimit) {
+            showToast(`Файл «${file.name}» пуст или превышает ${maxMb} МБ.`);
+            continue;
+        }
+        if (pendingAttachments.length >= 10) {
+            showToast("Можно прикрепить не более 10 файлов.");
+            break;
+        }
+        const totalBytes = [...pendingAttachments, file].reduce((total, attachment) => total + attachment.size, 0);
+        if (totalBytes > 16 * 1024 * 1024) {
+            showToast("Общий размер вложений превышает 16 МБ.");
+            continue;
+        }
+        pendingAttachments.push(file);
+    }
+    renderPendingAttachments();
+    syncSendState();
+}
+
+async function encodeAttachment(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+    }
+    return {
+        name: file.name,
+        mimeType: file.type || "text/plain",
+        data: btoa(binary)
+    };
+}
+
+async function createImagePreview(file) {
+    return file;
+}
+
+async function blobToBase64(blob) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    return btoa(binary);
+}
+
+function openChat(id, focusInput = true, { preservedFigures = null, skipRise = false } = {}) {
+    const chat = chats.find((item) => item.id === id);
+    if (!chat) return;
+    activeId = chat.id;
+    messages.replaceChildren();
+    welcome.hidden = chat.messages.length > 0;
+    chat.messages.forEach((message, index) => {
+        const isFinalAssistant = index === chat.messages.length - 1 && message.role === "assistant";
+        renderMessage(message.role, message.text, {
+            incomplete: message.incomplete === true,
+            chatId: chat.id,
+            attachments: message.attachments || [],
+            searchResults: message.searchResults || {},
+            offers: message.offers || [],
+            thoughts: message.thoughts || "",
+            thoughtDurationMs: message.thoughtDurationMs || 0,
+            routedModel: message.routedModel || "",
+            routedStrength: message.routedStrength || "",
+            preservedFigures: isFinalAssistant ? preservedFigures : null,
+            settled: skipRise
+        });
+    });
+    cacheChats();
+    renderHistory();
+    conversation.scrollTop = chat.messages.length ? conversation.scrollHeight : 0;
+    syncScrollToBottomButton();
+    if (focusInput) input.focus();
+}
+
+function replayWelcomeAnimation() {
+    if (!welcome) return;
+    const targets = welcome.querySelectorAll("h1, .intro, .ag-mode-chips, .suggestions, .forma-3d-stage");
+    targets.forEach((el) => {
+        el.style.animation = "none";
+        el.classList.remove("ag-hero-enter", "ag-hero-leaving");
+    });
+    void welcome.offsetWidth;
+    targets.forEach((el) => {
+        el.style.animation = "";
+    });
+    window.dispatchEvent(new CustomEvent("forma:welcome-replay"));
+}
+
+async function createChat() {
+    showWelcome();
+    renderHistory();
+    syncScrollToBottomButton();
+    replayWelcomeAnimation();
+    input?.focus();
+}
+
+async function togglePinned(id) {
+    if (window.formaUser?.isGuest) {
+        showToast("Закрепление диалогов доступно после входа в аккаунт.");
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    const chat = chats.find((item) => item.id === id);
+    if (!chat) return;
+    try {
+        const updated = await api("/api/chats/" + encodeURIComponent(id), {
+            method: "PATCH",
+            body: JSON.stringify({ pinned: !Boolean(chat.pinned) })
+        });
+        const index = chats.findIndex((item) => item.id === id);
+        if (index >= 0) chats[index] = updated;
+        cacheChats();
+        renderHistory();
+    } catch (error) {
+        showToast("Не удалось изменить закрепление: " + error.message);
+    }
+}
+
+async function renameChat(id) {
+    if (window.formaUser?.isGuest) {
+        showToast("Переименование диалогов доступно после входа в аккаунт.");
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    const chat = chats.find((item) => item.id === id);
+    if (!chat) return;
+    renameInput.value = chat.title;
+    renameDialog.dataset.chatId = id;
+    renameDialog.showModal();
+    renameInput.focus();
+    renameInput.select();
+}
+
+async function deleteChat(id) {
+    if (window.formaUser?.isGuest) {
+        showToast("Удаление диалогов доступно после входа в аккаунт.");
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    const chat = chats.find((item) => item.id === id);
+    if (!chat) return;
+    deleteDialog.dataset.chatId = id;
+    deleteCopy.textContent = "“" + chat.title + "” будет удалён навсегда вместе с его сообщениями.";
+    deleteDialog.showModal();
+}
+
+async function confirmDeleteChat() {
+    const id = deleteDialog.dataset.chatId;
+    if (!id) return;
+    try {
+        await api("/api/chats/" + encodeURIComponent(id), { method: "DELETE" });
+        chats = chats.filter((item) => item.id !== id);
+        if (activeId === id) {
+            activeId = [...chats].sort((first, second) => second.updatedAt - first.updatedAt)[0]?.id || null;
+            if (activeId) openChat(activeId, false);
+            else showWelcome();
+        }
+        cacheChats();
+        renderHistory();
+        deleteDialog.close();
+    } catch (error) {
+        showToast("Не удалось удалить диалог: " + error.message);
+    }
+}
+
+function detectTask(text) {
+    const value = text.toLowerCase();
+    if (/\\b(code|javascript|typescript|python|html|css)\\b|код|программ|функци|ошибк/.test(value)) return "code";
+    if (/\\bquote\\b|цитат|афоризм|высказыван/.test(value)) return "quote";
+    if (/\\b(search|find)\\b|найд|поиск|поищи/.test(value)) return "search";
+    return "chat";
+}
+
+let activeThinkingTask = "chat";
+let thinkingStatusTimer = null;
+
+function showTyping(task, labelOverride = "") {
+    const states = {
+        code: ["fa-code", "Пишу код…"],
+        quote: ["fa-quote-left", "Цитирую…"],
+        search: ["fa-magnifying-glass", "Ищу в интернете…"],
+        table: ["fa-table", "Строю таблицу…"],
+        visual: ["fa-bezier-curve", "Строю визуальный блок…"],
+        image: ["fa-image", "Вставляю изображение…"],
+        writing: ["fa-pen-nib", "Заполняю ответ…"],
+        routing: ["fa-microchip", "Подбираю модель и глубину…"],
+        continuing: ["fa-arrow-rotate-right", "Продолжаю ответ…"],
+        thinking: ["fa-brain", "Думаю…"],
+        chat: ["fa-microchip", "Обдумываю ответ…"]
+    };
+    const normalizedTask = states[task] ? task : "chat";
+    clearTimeout(thinkingStatusTimer);
+    thinkingStatusTimer = null;
+    activeThinkingTask = normalizedTask;
+    const state = states[normalizedTask];
+    let item = document.getElementById("typing");
+
+    if (!item) {
+        item = document.createElement("article");
+        item.className = "message " + "thinking-" + normalizedTask;
+        item.id = "typing";
+        item.innerHTML = '<span class="avatar"><i class="fa-solid fa-microchip"></i></span><div class="message-content"><p class="message-meta">Gemini</p><div class="task-status"><span class="task-symbol"><i class="task-icon fa-solid"></i></span><span class="task-label"></span><span class="task-trail"><i></i><i></i><i></i></span></div><details class="ag-thought-stream live-thought" open hidden><summary class="ag-thought-stream-head"><span class="ag-thought-dot"></span><span class="ag-thought-title">Думаю…</span><i class="fa-solid fa-chevron-down ag-thought-chevron"></i></summary><div class="ag-thought-stream-body ag-thought-body"></div></details><div class="live-response-preview message-text" hidden></div></div>';
+        messages.appendChild(item);
+    } else {
+        item.className = "message thinking-" + normalizedTask;
+    }
+
+    const statusPill = item.querySelector(".task-status");
+    const icon = item.querySelector(".task-icon");
+    const label = item.querySelector(".task-label");
+    const nextText = labelOverride || state[1];
+    if (icon) icon.className = "task-icon fa-solid " + state[0];
+    if (label && label.textContent !== nextText) {
+        label.textContent = nextText;
+        if (statusPill) {
+            statusPill.classList.remove("is-updating");
+            void statusPill.offsetWidth;
+            statusPill.classList.add("is-updating");
+        }
+    }
+    conversation.scrollTop = conversation.scrollHeight;
+}
+
+async function sendMessage(raw) {
+    const text = raw.trim();
+    if (isSending) return;
+    if (window.formaUser?.isGuest && pendingAttachments.length) {
+        showToast("В гостевом режиме нельзя прикреплять файлы или изображения. Войдите в аккаунт для этой функции.");
+        return;
+    }
+    if (!text && pendingAttachments.length === 0) {
+        showToast("Напиши сообщение или прикрепи файл.");
+        input.focus();
+        return;
+    }
+
+    const outgoingFiles = [...pendingAttachments];
+    let encodedAttachments;
+    try {
+        encodedAttachments = await Promise.all(outgoingFiles.map(encodeAttachment));
+    } catch (error) {
+        showToast("Не удалось прочитать вложения: " + error.message);
+        return;
+    }
+
+    if (!currentChat()) {
+        try {
+            const chat = await api("/api/chats", { method: "POST", body: "{}" });
+            chats.unshift(chat);
+            activeId = chat.id;
+            cacheChats();
+        } catch (error) {
+            showToast("Не удалось создать диалог: " + error.message);
+            return;
+        }
+    }
+
+    const chatId = activeId;
+    messages.replaceChildren();
+    for (const item of currentChat().messages) {
+        renderMessage(item.role, item.text, {
+            incomplete: item.incomplete === true,
+            chatId,
+            attachments: item.attachments || [],
+            searchResults: item.searchResults || {},
+            offers: item.offers || [],
+            thoughts: item.thoughts || "",
+            thoughtDurationMs: item.thoughtDurationMs || 0,
+            routedModel: item.routedModel || "",
+            routedStrength: item.routedStrength || ""
+        });
+    }
+    welcome.hidden = true;
+    const visibleText = text || "Посмотри прикреплённые файлы";
+    const binaryDocExts = new Set(["pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"]);
+    const optimisticAttachments = await Promise.all(outgoingFiles.map(async (file) => {
+        if (file.type.startsWith("image/")) {
+            return {
+                name: file.name,
+                kind: "image",
+                url: URL.createObjectURL(file)
+            };
+        }
+        const ext = (file.name.split(".").at(-1) || "").toLowerCase();
+        if (!binaryDocExts.has(ext)) {
+            try {
+                return {
+                    name: file.name,
+                    kind: "code",
+                    language: ext || "text",
+                    text: await file.text()
+                };
+            } catch {}
+        }
+        return { name: file.name, kind: ext === "pdf" ? "pdf" : "code" };
+    }));
+    renderMessage("user", visibleText, {
+        chatId,
+        attachments: optimisticAttachments
+    });
+    input.value = "";
+    input.style.height = "auto";
+    pendingAttachments = [];
+    renderPendingAttachments();
+    syncSendState();
+    isSending = true;
+    syncSendState();
+    showTyping("thinking");
+
+    try {
+        await requestChat(chatId, { message: text, attachments: encodedAttachments });
+    } catch (error) {
+        document.getElementById("typing")?.remove();
+        messages.replaceChildren();
+        const originalChat = chats.find((chat) => chat.id === chatId);
+        if (originalChat) {
+            for (const item of originalChat.messages) {
+                renderMessage(item.role, item.text, {
+                    incomplete: item.incomplete === true,
+                    chatId,
+                    attachments: item.attachments || [],
+                    searchResults: item.searchResults || {},
+                    offers: item.offers || []
+                });
+            }
+            welcome.hidden = originalChat.messages.length > 0;
+        }
+        pendingAttachments = outgoingFiles;
+        renderPendingAttachments();
+        if (!input.value.trim()) input.value = text;
+        input.style.height = "auto";
+        input.style.height = input.scrollHeight + "px";
+        showToast("Не удалось получить ответ: " + error.message);
+    } finally {
+        isSending = false;
+        syncSendState();
+        input.focus();
+    }
+}
+
+async function requestChat(chatId, { message = "", attachments = [], continuation = false, onStatus, onChunk } = {}) {
+    const composerState = window.formaComposerState || {};
+    const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream, application/json" },
+        body: JSON.stringify({
+            chatId,
+            message,
+            attachments,
+            continuation,
+            ...(composerState.model ? { model: composerState.model } : {}),
+            ...(typeof composerState.webSearch === "boolean" ? { webSearch: composerState.webSearch } : {}),
+            ...(typeof composerState.showThinking === "boolean" ? { showThinking: composerState.showThinking } : {}),
+            ...(composerState.thinkingStrength ? { thinkingStrength: composerState.thinkingStrength } : {}),
+            memory: window.formaUser?.isGuest ? "" : localStorage.getItem(scopedStorageKey(memoryKey)) || ""
+        })
+    });
+
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Gemini не ответил.");
+    }
+
+    let responseData;
+    if (response.headers.get("content-type")?.includes("text/event-stream") && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let streamBuffer = "";
+        let finalData = null;
+        let streamedReply = "";
+        let previewFrame = 0;
+        const flushLivePreview = () => {
+            const preview = document.querySelector("#typing .live-response-preview");
+            if (!preview || !streamedReply) return;
+            const typingMessage = document.getElementById("typing");
+            const codeIsStreaming = typingMessage?.classList.contains("thinking-code") ||
+                /```(?:[^\r\n]*)\r?\n/.test(streamedReply);
+            const shouldFollow = codeIsStreaming ||
+                conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 120;
+            preview.hidden = false;
+            renderMarkdown(preview, streamedReply);
+            if (shouldFollow) conversation.scrollTop = conversation.scrollHeight;
+        };
+
+        while (true) {
+            const read = await reader.read();
+            if (read.done) break;
+            streamBuffer += decoder.decode(read.value, { stream: true });
+
+            let separator = streamBuffer.indexOf("\n\n");
+            while (separator >= 0) {
+                const packet = streamBuffer.slice(0, separator);
+                streamBuffer = streamBuffer.slice(separator + 2);
+                let eventName = "message";
+                let payload = {};
+                packet.split("\n").forEach((line) => {
+                    if (line.startsWith("event:")) eventName = line.slice(6).trim();
+                    if (line.startsWith("data:")) {
+                        try { payload = JSON.parse(line.slice(5).trim()); } catch { payload = {}; }
+                    }
+                });
+
+                if (eventName === "routing" && payload.model) {
+                    window.dispatchEvent(new CustomEvent("forma:routing", { detail: payload }));
+                    const metaEl = document.querySelector("#typing .message-meta");
+                    if (metaEl) {
+                        metaEl.textContent = `Gemini · ${payload.model}${payload.thinkingStrength ? ` · ${formatStrengthBadge(payload.thinkingStrength)}` : ""}`;
+                    }
+                }
+                if (eventName === "status" && payload.task) {
+                    if (continuation) onStatus?.(payload.label || "Продолжаю ответ…");
+                    else showTyping(payload.task, payload.label || "");
+                }
+                if (eventName === "thought" && typeof payload.text === "string" && !continuation) {
+                    const thoughtCard = document.querySelector("#typing .live-thought");
+                    const thoughtBody = thoughtCard?.querySelector(".ag-thought-body");
+                    const thoughtTitle = thoughtCard?.querySelector(".ag-thought-title");
+                    if (thoughtCard && thoughtBody) {
+                        thoughtCard.hidden = false;
+                        thoughtBody.textContent += payload.text;
+                        thoughtBody.scrollTop = thoughtBody.scrollHeight;
+                        if (thoughtTitle && payload.durationMs) {
+                            thoughtTitle.textContent = `Думаю · ${Math.max(1, Math.round(payload.durationMs / 1000))} сек`;
+                        }
+                        conversation.scrollTop = conversation.scrollHeight;
+                    }
+                }
+                if (eventName === "chunk" && typeof payload.text === "string") {
+                    if (continuation) onChunk?.(payload.text);
+                    else {
+                        streamedReply += payload.text;
+                        if (!previewFrame) {
+                            previewFrame = requestAnimationFrame(() => {
+                                previewFrame = 0;
+                                flushLivePreview();
+                            });
+                        }
+                    }
+                }
+                if (eventName === "final") finalData = payload;
+                if (eventName === "error") throw new Error(payload.error || "Gemini не ответил.");
+                separator = streamBuffer.indexOf("\n\n");
+            }
+        }
+
+        if (previewFrame) cancelAnimationFrame(previewFrame);
+        flushLivePreview();
+        if (!finalData) throw new Error("Ответ Gemini завершился без финальных данных.");
+        responseData = finalData;
+    } else {
+        responseData = await response.json();
+    }
+
+    if (!responseData.chat) throw new Error("Сервер не вернул обновлённый диалог.");
+    const typingEl = document.getElementById("typing");
+    const preservedFigures = collectInlineFigures(typingEl?.querySelector(".live-response-preview"));
+    typingEl?.remove();
+    const index = chats.findIndex((chat) => chat.id === chatId);
+    if (index >= 0) chats[index] = responseData.chat;
+    else chats.unshift(responseData.chat);
+    activeId = chatId;
+    cacheChats();
+    openChat(chatId, false, { preservedFigures, skipRise: true });
+    setMode(responseData.mode, responseData.model);
+    if (!continuation && !window.formaUser?.isGuest && message) {
+        const currentMemory = localStorage.getItem(scopedStorageKey(memoryKey)) || "";
+        fetch("/api/memory/synthesize", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                currentMemory,
+                userMessage: message,
+                assistantReply: responseData.reply || ""
+            })
+        })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+                if (data?.changed && typeof data.memory === "string") {
+                    localStorage.setItem(scopedStorageKey(memoryKey), data.memory);
+                }
+            })
+            .catch(() => {});
+    }
+}
+
+async function continueResponse(chatId) {
+    if (isSending) return;
+    const chat = chats.find((item) => item.id === chatId);
+    if (!chat?.messages.at(-1)?.incomplete) return;
+
+    activeId = chatId;
+    if (!messages.querySelector(`.message.assistant[data-chat-id="${chatId}"][data-incomplete="true"]`)) {
+        openChat(chatId, false);
+    }
+    const assistantMessage = [...messages.querySelectorAll(".message.assistant")]
+        .find((item) => item.dataset.chatId === chatId && item.dataset.incomplete === "true");
+    const messageBody = assistantMessage?.querySelector(".message-text");
+    if (!messageBody) {
+        showToast("Не удалось найти оборванный ответ для продолжения.");
+        return;
+    }
+
+    const continueButton = assistantMessage.querySelector(".continue-response");
+    if (continueButton) {
+        continueButton.disabled = true;
+        continueButton.querySelector("span").textContent = "Продолжаю…";
+    }
+
+    const liveContinuation = document.createElement("div");
+    liveContinuation.className = "continuation-live";
+    const liveStatus = document.createElement("span");
+    liveStatus.className = "continuation-label";
+    liveStatus.textContent = "Продолжаю ответ…";
+    const liveText = document.createElement("span");
+    liveText.className = "continuation-chunks";
+    liveContinuation.append(liveStatus, liveText);
+    messageBody.appendChild(liveContinuation);
+
+    isSending = true;
+    syncSendState();
+    try {
+        await requestChat(chatId, {
+            continuation: true,
+            onStatus: (label) => { liveStatus.textContent = label; },
+            onChunk: (text) => {
+                liveText.textContent += text;
+                conversation.scrollTop = conversation.scrollHeight;
+            }
+        });
+    } catch (error) {
+        liveContinuation.remove();
+        if (activeId === chatId) openChat(chatId, false);
+        showToast("Не удалось продолжить ответ: " + error.message);
+    } finally {
+        isSending = false;
+        syncSendState();
+    }
+}
+
+function setMode(mode, model) {
+    const isGemini = mode === "gemini";
+    document.getElementById("modeLabel").textContent = isGemini ? "Gemini подключён" : "Демо-режим";
+    const modelLabel = document.getElementById("modelName");
+    if (modelLabel && isGemini && model) modelLabel.textContent = "Модель " + model;
+}
+
+async function initialize() {
+    const user = await window.formaAccountReady;
+    if (!user) return;
+    activeId = localStorage.getItem(scopedStorageKey(activeChatKey));
+    try {
+        const health = await api("/api/health");
+        setMode(health.mode, user.preferences?.model || health.model);
+    } catch {
+        document.getElementById("modeLabel").textContent = "Сервер недоступен";
+    }
+    await loadChats();
+}
+
+window.addEventListener("forma:account-ready", () => {
+    chats = [];
+    activeId = localStorage.getItem(scopedStorageKey(activeChatKey));
+    loadChats();
+});
+window.addEventListener("forma:account-logout", () => {
+    chats = [];
+    activeId = null;
+    isSending = false;
+    document.getElementById("typing")?.remove();
+    syncSendState();
+    pendingAttachments = [];
+    renderPendingAttachments();
+    historyList.replaceChildren();
+    const historyCountEl = document.getElementById("historyCount");
+    if (historyCountEl) historyCountEl.textContent = "0";
+    window.dispatchEvent(new CustomEvent("forma:chats-updated", { detail: { chats: [] } }));
+    messages.replaceChildren();
+    welcome.hidden = false;
+    updateHeading();
+});
+
+document.getElementById("composer").addEventListener("submit", (event) => {
+    event.preventDefault();
+    sendMessage(input.value);
+});
+document.getElementById("attachmentViewerClose").addEventListener("click", closeAttachmentViewer);
+document.getElementById("attachmentViewerExpand").addEventListener("click", toggleAttachmentViewerFullscreen);
+document.getElementById("attachmentZoomOut").addEventListener("click", () => setAttachmentImageZoom(attachmentImageZoom - 0.25));
+document.getElementById("attachmentZoomIn").addEventListener("click", () => setAttachmentImageZoom(attachmentImageZoom + 0.25));
+viewerImage.addEventListener("load", () => setAttachmentImageZoom(attachmentImageZoom));
+window.addEventListener("resize", () => {
+    if (attachmentViewer.open && !viewerImageViewport.hidden) setAttachmentImageZoom(attachmentImageZoom);
+});
+viewerImageViewport.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setAttachmentImageZoom(attachmentImageZoom + (event.deltaY < 0 ? 0.1 : -0.1));
+}, { passive: false });
+viewerCodePanel.addEventListener("wheel", (event) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    setAttachmentImageZoom(attachmentImageZoom + (event.deltaY < 0 ? 0.1 : -0.1));
+}, { passive: false });
+attachmentViewer.addEventListener("click", (event) => {
+    if (event.target === attachmentViewer) closeAttachmentViewer();
+});
+attachmentViewer.addEventListener("close", () => {
+    attachmentViewer.classList.remove("is-fullscreen");
+    const expandButton = document.getElementById("attachmentViewerExpand");
+    expandButton.setAttribute("aria-expanded", "false");
+    expandButton.setAttribute("aria-label", "На весь экран");
+    expandButton.title = "На весь экран";
+    expandButton.querySelector("i").className = "fa-solid fa-expand";
+    viewerImage.removeAttribute("src");
+    viewerImage.style.width = "";
+    viewerImage.style.height = "";
+    viewerCode.style.fontSize = "";
+    const code = viewerCode.querySelector("code");
+    code.replaceChildren();
+    code.removeAttribute("data-highlighted");
+    code.className = "";
+    attachmentImageZoom = 1;
+});
+attachButton.addEventListener("click", () => {
+    const isOpen = !attachmentMenu.hidden;
+    if (isOpen) {
+        attachmentMenu.classList.remove("open");
+        attachmentMenu.hidden = true;
+    } else {
+        attachmentMenu.hidden = false;
+        void attachmentMenu.offsetWidth;
+        attachmentMenu.classList.add("open");
+    }
+    attachButton.setAttribute("aria-expanded", String(!isOpen));
+});
+document.getElementById("attachFileOption").addEventListener("click", () => {
+    attachmentMenu.classList.remove("open");
+    attachmentMenu.hidden = true;
+    attachButton.setAttribute("aria-expanded", "false");
+    if (window.formaUser?.isGuest) {
+        showToast("Прикрепление файлов доступно после входа в аккаунт.");
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    attachmentInput.accept = ALL_FILE_ACCEPT;
+    attachmentInput.click();
+});
+document.getElementById("attachImageOption").addEventListener("click", () => {
+    attachmentMenu.classList.remove("open");
+    attachmentMenu.hidden = true;
+    attachButton.setAttribute("aria-expanded", "false");
+    if (window.formaUser?.isGuest) {
+        showToast("Прикрепление изображений доступно после входа в аккаунт.");
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    attachmentInput.accept = "image/png,image/jpeg,image/webp,image/gif";
+    attachmentInput.click();
+});
+document.addEventListener("click", (event) => {
+    if (!attachmentMenu.hidden && !event.target.closest(".attachment-picker")) {
+        attachmentMenu.classList.remove("open");
+        attachmentMenu.hidden = true;
+        attachButton.setAttribute("aria-expanded", "false");
+    }
+});
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !attachmentMenu.hidden) {
+        attachmentMenu.classList.remove("open");
+        attachmentMenu.hidden = true;
+        attachButton.setAttribute("aria-expanded", "false");
+        attachButton.focus();
+    }
+});
+attachmentInput.addEventListener("change", () => {
+    const selected = [...attachmentInput.files];
+    attachmentInput.value = "";
+    if (!selected.length) return;
+    if (window.formaUser?.isGuest) {
+        showToast("В гостевом режиме вложения недоступны. Войдите в аккаунт.");
+        return;
+    }
+    addPendingAttachments(selected);
+});
+input.addEventListener("paste", (event) => {
+    const clipboardItems = [...(event.clipboardData?.items || [])];
+    const pastedImages = clipboardItems
+        .filter((item) => item.kind === "file" && ["image/png", "image/jpeg", "image/webp"].includes(item.type))
+        .map((item, index) => {
+            const file = item.getAsFile();
+            if (!file) return null;
+            const extension = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
+            return new File(
+                [file],
+                file.name || `pasted-image-${Date.now()}-${index + 1}.${extension}`,
+                { type: file.type, lastModified: Date.now() }
+            );
+        })
+        .filter(Boolean);
+    if (!pastedImages.length) return;
+    event.preventDefault();
+    if (window.formaUser?.isGuest) {
+        showToast("В гостевом режиме нельзя прикреплять изображения. Войдите в аккаунт.");
+        return;
+    }
+    addPendingAttachments(pastedImages);
+});
+input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        document.getElementById("composer").requestSubmit();
+    }
+});
+function syncSendState() {
+    sendButton.disabled = isSending || (input.value.trim().length === 0 && pendingAttachments.length === 0);
+}
+input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight, 130) + "px";
+    syncSendState();
+});
+syncSendState();
+document.getElementById("newChat").addEventListener("click", createChat);
+historyList.addEventListener("click", (event) => {
+    const action = event.target.closest("[data-action]");
+    if (!action) return;
+    if (action.dataset.action === "open") openChat(action.dataset.id);
+    if (action.dataset.action === "rename") renameChat(action.dataset.id);
+    if (action.dataset.action === "delete") deleteChat(action.dataset.id);
+    if (action.dataset.action === "pin") togglePinned(action.dataset.id);
+});
+document.querySelectorAll("[data-prompt]").forEach((button) => {
+    button.addEventListener("click", () => sendMessage(button.dataset.prompt));
+});
+const themeButton = document.getElementById("themeButton");
+const palette = document.createElement("div");
+palette.className = "theme-palette";
+themes.forEach((theme, index) => {
+    const swatch = document.createElement("button");
+    swatch.type = "button";
+    swatch.className = "palette-swatch";
+    swatch.title = theme.name;
+    swatch.dataset.themeName = theme.name;
+    swatch.setAttribute("aria-label", "Выбрать палитру " + theme.name);
+    swatch.setAttribute("aria-pressed", "false");
+    swatch.innerHTML = '<span class="palette-dots"><span style="background:' + theme.lime + '"></span><span style="background:' + theme.coral + '"></span><span style="background:' + theme.mint + '"></span></span><span class="palette-name">' + theme.name + '</span>';
+    swatch.addEventListener("click", () => {
+        themeIndex = index;
+        applyTheme(theme);
+        palette.classList.remove("open");
+    });
+    palette.appendChild(swatch);
+});
+if (themeButton && themeButton.parentElement) {
+    themeButton.parentElement.appendChild(palette);
+    themeButton.addEventListener("click", (event) => {
+        event.stopPropagation();
+        palette.classList.toggle("open");
+    });
+    document.addEventListener("click", (event) => {
+        if (!palette.contains(event.target) && event.target !== themeButton) palette.classList.remove("open");
+    });
+}
+
+function applyTheme(theme) {
+    if (!theme) return;
+    if (!theme.isDefault && theme.mode) {
+        document.documentElement.dataset.theme = theme.mode;
+        localStorage.setItem("forma-ai-color-mode", theme.mode);
+    }
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const surf = isDark ? (theme.dark || theme.light) : (theme.light || theme.dark);
+    const isLightDefault = !isDark && theme.isDefault;
+    const isDarkAccentText = !isDark && !theme.isDefault;
+    const rootStyle = document.documentElement.style;
+
+    rootStyle.setProperty("--lime", isLightDefault ? theme.lightLime : theme.lime);
+    rootStyle.setProperty("--coral", isLightDefault ? theme.lightCoral : theme.coral);
+    rootStyle.setProperty("--mint", isLightDefault ? theme.lightMint : theme.mint);
+    rootStyle.setProperty("--on-accent", (isLightDefault || isDarkAccentText) ? "#ffffff" : "#111612");
+
+    if (surf) {
+        rootStyle.setProperty("--paper", surf.paper);
+        rootStyle.setProperty("--white", surf.white);
+        rootStyle.setProperty("--ink", surf.ink);
+        rootStyle.setProperty("--muted", surf.muted);
+        rootStyle.setProperty("--sidebar-bg", surf.sidebar);
+        rootStyle.setProperty("--forest", surf.white);
+        if (surf.line) rootStyle.setProperty("--line", surf.line);
+    }
+    document.documentElement.dataset.accent = theme.id || "custom";
+    localStorage.setItem("forma-accent-theme", theme.name);
+    palette.querySelectorAll(".palette-swatch").forEach((swatch) => {
+        swatch.setAttribute("aria-pressed", String(swatch.dataset.themeName === theme.name));
+    });
+}
+window.formaGetActiveAccent = () => themes[themeIndex] || themes[0];
+window.formaSelectAccent = (name) => {
+    const idx = themes.findIndex((t) => t.name === name);
+    if (idx < 0) return null;
+    themeIndex = idx;
+    applyTheme(themes[idx]);
+    return themes[idx];
+};
+window.formaCycleAccent = () => {
+    themeIndex = (themeIndex + 1) % themes.length;
+    applyTheme(themes[themeIndex]);
+    showToast(`Акцент: ${themes[themeIndex].name}`);
+};
+
+const savedThemeName = localStorage.getItem("forma-accent-theme");
+const savedIdx = themes.findIndex((theme) => theme.name === savedThemeName);
+themeIndex = savedIdx >= 0 ? savedIdx : 0;
+
+const colorModeKey = "forma-ai-color-mode";
+const colorModeButton = document.getElementById("colorModeButton");
+
+function applyColorMode(mode) {
+    const normalized = mode === "dark" ? "dark" : "light";
+    if (!themes[themeIndex]?.isDefault) {
+        themeIndex = 0;
+    }
+    document.documentElement.dataset.theme = normalized;
+    localStorage.setItem(colorModeKey, normalized);
+    applyTheme(themes[0]);
+    const icon = colorModeButton?.querySelector("i");
+    if (icon) icon.className = normalized === "dark" ? "fa-solid fa-sun" : "fa-solid fa-moon";
+    colorModeButton?.setAttribute("aria-label", normalized === "dark"
+        ? "Переключить на светлую тему"
+        : "Переключить на тёмную тему");
+}
+
+window.formaSetColorMode = applyColorMode;
+const initialTheme = themes[themeIndex] || themes[0];
+if (!initialTheme.isDefault && initialTheme.mode) {
+    document.documentElement.dataset.theme = initialTheme.mode;
+    applyTheme(initialTheme);
+} else {
+    applyColorMode(localStorage.getItem(colorModeKey) || "dark");
+}
+colorModeButton?.addEventListener("click", () => {
+    applyColorMode(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
+async function rebuildMemoryFromAllChats({ silent = false } = {}) {
+    if (window.formaUser?.isGuest) return;
+    const btn = document.getElementById("rebuildMemoryButton");
+    const inputEl = document.getElementById("memoryInput");
+    const currentMemory = (inputEl?.value || localStorage.getItem(scopedStorageKey(memoryKey)) || "").trim();
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Собираю из всех диалогов…";
+    }
+    try {
+        const res = await fetch("/api/memory/rebuild", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ currentMemory })
+        });
+        const data = res.ok ? await res.json() : null;
+        if (data && typeof data.memory === "string" && data.memory.trim()) {
+            localStorage.setItem(scopedStorageKey(memoryKey), data.memory.trim());
+            localStorage.setItem(scopedStorageKey("forma-ai-memory-all-synced"), "1");
+            if (inputEl) inputEl.value = data.memory.trim();
+            if (!silent) showToast(`Память собрана из всех диалогов (${data.totalChats || chats.length}).`);
+        } else if (!silent) {
+            showToast("Не удалось обновить память из диалогов.");
+        }
+    } catch {
+        if (!silent) showToast("Ошибка при сборе памяти из диалогов.");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = "Собрать из всех диалогов";
+        }
+    }
+}
+
+window.addEventListener("forma:open-memory", () => {
+    if (window.formaUser?.isGuest) {
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    document.getElementById("memoryInput").value = localStorage.getItem(scopedStorageKey(memoryKey)) || "";
+    document.getElementById("memoryDialog").showModal();
+    if (chats.length > 0 && !localStorage.getItem(scopedStorageKey("forma-ai-memory-all-synced"))) {
+        rebuildMemoryFromAllChats({ silent: true });
+    }
+});
+document.getElementById("rebuildMemoryButton")?.addEventListener("click", () => {
+    rebuildMemoryFromAllChats({ silent: false });
+});
+document.getElementById("cancelMemory").addEventListener("click", () => document.getElementById("memoryDialog").close());
+document.getElementById("memoryDialog").addEventListener("click", (event) => {
+    if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.getElementById("memoryForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    localStorage.setItem(scopedStorageKey(memoryKey), document.getElementById("memoryInput").value.trim());
+    document.getElementById("memoryDialog").close();
+});
+document.getElementById("renameForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const id = renameDialog.dataset.chatId;
+    try {
+        const updated = await api("/api/chats/" + encodeURIComponent(id), {
+            method: "PATCH",
+            body: JSON.stringify({ title: renameInput.value.trim() })
+        });
+        const index = chats.findIndex((chat) => chat.id === id);
+        if (index >= 0) chats[index] = updated;
+        cacheChats();
+        renderHistory();
+        renameDialog.close();
+    } catch (error) {
+        showToast("Не удалось переименовать диалог: " + error.message);
+    }
+});
+document.getElementById("cancelRename").addEventListener("click", () => renameDialog.close());
+renameDialog.addEventListener("click", (event) => {
+    if (event.target === renameDialog) renameDialog.close();
+});
+document.getElementById("cancelDelete").addEventListener("click", () => deleteDialog.close());
+document.getElementById("confirmDelete").addEventListener("click", confirmDeleteChat);
+deleteDialog.addEventListener("click", (event) => {
+    if (event.target === deleteDialog) deleteDialog.close();
+});
+
+const mobileMenuButton = document.getElementById("mobileMenuButton");
+const sidebarBackdrop = document.getElementById("sidebarBackdrop");
+function setMobileNav(open) {
+    document.body.classList.toggle("mobile-nav-open", open);
+    mobileMenuButton?.setAttribute("aria-expanded", String(open));
+}
+mobileMenuButton?.addEventListener("click", () => {
+    setMobileNav(!document.body.classList.contains("mobile-nav-open"));
+});
+sidebarBackdrop?.addEventListener("click", () => setMobileNav(false));
+document.getElementById("newChat")?.addEventListener("click", () => setMobileNav(false));
+historyList?.addEventListener("click", (event) => {
+    if (event.target.closest("[data-action='open']")) setMobileNav(false);
+});
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && document.body.classList.contains("mobile-nav-open")) {
+        setMobileNav(false);
+    }
+});
+document.getElementById("accountDialogClose")?.addEventListener("click", () => {
+    document.getElementById("accountDialog")?.close();
+});
+
+window.formaGetChats = () => chats;
+window.formaOpenChat = openChat;
+window.formaOpenAttachment = openAttachmentViewer;
+
+function syncScrollToBottomButton() {
+    if (!scrollToBottomButton || !conversation) return;
+    const distanceFromBottom = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight;
+    const hasMessages = Boolean(messages?.childElementCount);
+    scrollToBottomButton.hidden = !hasMessages || distanceFromBottom <= 140;
+}
+
+conversation?.addEventListener("scroll", syncScrollToBottomButton, { passive: true });
+scrollToBottomButton?.addEventListener("click", () => {
+    conversation?.scrollTo({ top: conversation.scrollHeight, behavior: "smooth" });
+});
+if (typeof ResizeObserver === "function" && messages) {
+    new ResizeObserver(syncScrollToBottomButton).observe(messages);
+}
+window.addEventListener("forma:chats-updated", () => requestAnimationFrame(syncScrollToBottomButton));
+
+initialize();

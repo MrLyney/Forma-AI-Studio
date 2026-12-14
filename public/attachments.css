@@ -1,0 +1,73 @@
+.composer-left-tools{min-width:0;display:flex;align-items:center;gap:9px}
+.attachment-picker{position:relative;display:flex;align-items:center}
+.attach-button{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+.attach-button i{display:block;place-self:center;font-size:12px;line-height:1}
+#sendButton{width:30px;height:30px;flex:0 0 30px}
+.attach-button:hover{border-color:#829a67;color:#55733e}
+.attachment-menu{position:absolute;z-index:30;left:0;bottom:calc(100% + 10px);width:190px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--white);box-shadow:0 12px 32px #10191424}
+.attachment-menu[hidden]{display:none}
+.attachment-menu-option{width:100%;display:flex;align-items:center;gap:11px;padding:10px 11px;border:0;border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.attachment-menu-option i{width:16px;color:var(--muted);text-align:center}
+.attachment-menu-option:hover,.attachment-menu-option:focus-visible{outline:0;background:#829a6718;color:var(--ink)}
+.attachment-menu-option:hover i,.attachment-menu-option:focus-visible i{color:#55733e}
+.attachment-list{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 10px}
+.attachment-list[hidden]{display:none}
+.attachment-chip,.message-attachment{max-width:100%;display:inline-flex;align-items:center;gap:7px;padding:5px 8px;border:1px solid var(--line);border-radius:7px;background:var(--paper);color:var(--ink);font-size:11px}
+.attachment-chip{background:#e5e8e3}
+.attachment-chip-open{min-width:0;display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;text-align:left}
+.attachment-chip-open:hover{opacity:.82}
+.attachment-chip-open>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.remove-attachment{width:20px;height:20px;flex:0 0 20px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);cursor:pointer}
+.remove-attachment:hover{background:#e8c9c1;color:#9e3f31}
+.message-attachments{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.message-image-attachment{display:block;flex:0 0 100%;max-width:min(100%,360px);max-height:320px;object-fit:contain;border:1px solid #ffffff30;border-radius:8px;background:#0000000a}
+.message-attachment{max-width:min(100%,360px);padding:9px 10px;flex-direction:row;align-items:center;justify-content:flex-start;gap:7px;overflow:hidden;border-color:var(--line);background:#e5e8e3;color:var(--ink);text-align:left;cursor:pointer;-webkit-user-select:none!important;user-select:none!important}
+.message-attachment.image-only{display:block;width:fit-content;max-width:min(100%,360px);padding:0;border:0;background:transparent}
+.message-text .message-attachment,.message-text .message-attachment *{cursor:pointer;-webkit-user-select:none!important;user-select:none!important}
+.message-attachment:hover,.message-attachment:focus-visible{outline:2px solid #829a67;outline-offset:2px}
+.message-attachment:not(.image-only)>i,.message-attachment:not(.image-only)>span{margin:0}
+.message-attachment:not(.image-only)>span{min-width:0;overflow-wrap:anywhere}
+.message-attachment.image-only .message-image-attachment{cursor:pointer}
+.message-attachment i{font-size:11px}
+.attachment-viewer{width:min(1000px,calc(100vw - 32px));height:min(820px,calc(100dvh - 32px));max-width:none;max-height:none;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);box-shadow:0 28px 90px #10191466;opacity:0;transform:translateY(12px) scale(.97);transition:opacity .24s ease,transform .24s cubic-bezier(.2,.75,.25,1),display .24s allow-discrete,overlay .24s allow-discrete}
+.attachment-viewer[open]{opacity:1;transform:translateY(0) scale(1)}
+@starting-style{.attachment-viewer[open]{opacity:0;transform:translateY(12px) scale(.97)}}
+.attachment-viewer.is-fullscreen{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;margin:0;border:0;border-radius:0;transform:none}
+.attachment-viewer::backdrop{background:#10161200;backdrop-filter:blur(0);transition:background-color .24s ease,backdrop-filter .24s ease}
+.attachment-viewer[open]::backdrop{background:#101612bf;backdrop-filter:blur(5px)}
+@starting-style{.attachment-viewer[open]::backdrop{background:#10161200;backdrop-filter:blur(0)}}
+.attachment-viewer-head{min-height:56px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--white)}
+.attachment-viewer-title{min-width:0;margin:0;overflow:hidden;color:var(--ink);font:16px/1.3 "Trebuchet MS","Segoe UI",sans-serif;text-overflow:ellipsis;white-space:nowrap}
+.attachment-viewer-actions,.attachment-zoom-controls{display:flex;align-items:center;gap:8px}
+.attachment-zoom-controls{color:var(--muted);font:11px Consolas,monospace}
+.attachment-viewer-button{width:32px;height:32px;display:grid;place-items:center;padding:0;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--ink);cursor:pointer}
+.attachment-viewer-button:hover,.attachment-viewer-button:focus-visible{outline:0;border-color:#829a67;background:#829a6718}
+.attachment-viewer-image-panel{height:calc(100% - 56px);overflow:auto;background:radial-gradient(circle,#ffffff 0,#e9eee7 100%)}
+.attachment-viewer-image-panel[hidden],.attachment-viewer-code-panel[hidden]{display:none}
+.attachment-viewer-image-panel img{display:block;flex:none;max-width:none;max-height:none;margin:auto;object-fit:contain}
+.attachment-viewer-code-panel{height:calc(100% - 56px);overflow:auto;background:#111713}
+.attachment-viewer-code-panel pre{min-width:max-content;min-height:100%;margin:0;padding:20px;color:#e5eee6;font:13px/1.6 Consolas,"Courier New",monospace;tab-size:4}
+.attachment-viewer-code-panel pre code{font:inherit}
+.attachment-viewer-code-panel code.hljs{display:block;background:transparent;color:#e5eee6}
+.attachment-viewer-code-panel .hljs-comment,.attachment-viewer-code-panel .hljs-quote{color:#8b9b8e;font-style:italic}
+.attachment-viewer-code-panel .hljs-keyword,.attachment-viewer-code-panel .hljs-selector-tag,.attachment-viewer-code-panel .hljs-literal,.attachment-viewer-code-panel .hljs-meta{color:#ff7b9b}
+.attachment-viewer-code-panel .hljs-string,.attachment-viewer-code-panel .hljs-attr,.attachment-viewer-code-panel .hljs-template-tag,.attachment-viewer-code-panel .hljs-template-variable{color:#a7df92}
+.attachment-viewer-code-panel .hljs-number,.attachment-viewer-code-panel .hljs-built_in,.attachment-viewer-code-panel .hljs-type{color:#ffc477}
+.attachment-viewer-code-panel .hljs-title,.attachment-viewer-code-panel .hljs-function,.attachment-viewer-code-panel .hljs-variable,.attachment-viewer-code-panel .hljs-property{color:#85c9ff}
+.attachment-viewer-code-panel .hljs-operator,.attachment-viewer-code-panel .hljs-punctuation{color:#d8b8ff}
+.attachment-viewer-code-panel .hljs-section,.attachment-viewer-code-panel .hljs-name{color:#7fe0d1}
+html[data-theme="dark"] .message-attachment{border-color:#34443b;background:#202d24;color:#edf2e8}
+html[data-theme="dark"] .message-attachment.image-only{background:transparent}
+html[data-theme="light"] .message-attachment:not(.image-only){background:#e5e8e3}
+html[data-theme="light"] .attachment-chip{background:#e5e8e3}
+html[data-theme="dark"] .attachment-viewer-image-panel{background:radial-gradient(circle,#26352d 0,#101511 100%)}
+html[data-theme="dark"] .attachment-viewer-code-panel{background:#111713}
+html[data-theme="dark"] .attach-button{border-color:#34443b;color:#b8c4ba}
+html[data-theme="dark"] .attach-button:hover{border-color:#829a67;color:#d7fa67}
+html[data-theme="dark"] .attachment-chip{border-color:#34443b;background:#202d24;color:#edf2e8}
+html[data-theme="dark"] .attachment-menu{border-color:#34443b;background:#18211c;box-shadow:0 12px 32px #0008}
+html[data-theme="dark"] .attachment-menu-option:hover,html[data-theme="dark"] .attachment-menu-option:focus-visible{background:#d7fa6714}
+html[data-theme="dark"] .attachment-menu-option:hover i,html[data-theme="dark"] .attachment-menu-option:focus-visible i{color:#d7fa67}
+@media(max-width:640px){.composer-left-tools{gap:6px}.composer-left-tools .hint{font-size:8px}.attach-button{width:28px;height:28px;flex-basis:28px}.attachment-viewer{width:calc(100vw - 16px);height:calc(100dvh - 16px);border-radius:9px}.attachment-viewer.is-fullscreen{width:100vw;height:100dvh;border-radius:0}.attachment-viewer-head{min-height:52px;padding:7px 9px}.attachment-viewer-title{font-size:13px}.attachment-zoom-controls{gap:4px}.attachment-viewer-button{width:29px;height:29px}.attachment-viewer-image-panel,.attachment-viewer-code-panel{height:calc(100% - 52px)}.attachment-viewer-code-panel pre{padding:13px;font-size:12px}}
+@media(max-width:640px){#sendButton{width:28px;height:28px;flex-basis:28px}}
+@media(prefers-reduced-motion:reduce){.attachment-viewer,.attachment-viewer::backdrop{transition-duration:.01ms}}

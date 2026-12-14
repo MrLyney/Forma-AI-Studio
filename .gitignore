@@ -1,0 +1,11 @@
+node_modules/
+.env
+.env.*
+!.env.example
+AI_DEVELOPER_PROMPT.md
+npm-debug.log*
+*.log
+/data/
+/uploads/
+.DS_Store
+Thumbs.db
