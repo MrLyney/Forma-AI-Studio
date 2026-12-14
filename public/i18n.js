@@ -38,6 +38,12 @@
         "Гостевой режим": { uk: "Гостьовий режим", en: "Guest mode" },
 
         // Context menus
+        "Закрепить диалог": { uk: "Закріпити діалог", en: "Pin chat" },
+        "Открепить диалог": { uk: "Відкріпити діалог", en: "Unpin chat" },
+        "Открыть диалог": { uk: "Відкрити діалог", en: "Open chat" },
+        "Открыть файл": { uk: "Відкрити файл", en: "Open file" },
+        "Перейти к диалогу": { uk: "Перейти до діалогу", en: "Go to chat" },
+        "Копировать имя": { uk: "Копіювати ім’я", en: "Copy name" },
         "Закрепить": { uk: "Закріпити", en: "Pin" },
         "Открепить": { uk: "Відкріпити", en: "Unpin" },
         "Переименовать": { uk: "Перейменувати", en: "Rename" },
@@ -89,6 +95,9 @@
         "Ход рассуждений": { uk: "Хід міркувань", en: "Reasoning process" },
         "Копировать": { uk: "Копіювати", en: "Copy" },
         "Скопировано": { uk: "Скопійовано", en: "Copied" },
+        "Выйти из полноэкранного режима": { uk: "Вийти з повноекранного режиму", en: "Exit fullscreen" },
+        "Выйти из полного экрана": { uk: "Вийти з повного екрана", en: "Exit fullscreen" },
+        "Развернуть окно теста на весь экран": { uk: "Розгорнути вікно тесту на весь екран", en: "Expand runner to fullscreen" },
         "Запустить": { uk: "Запустити", en: "Run" },
 
         // Welcome & Mode chips
@@ -197,6 +206,38 @@
         "Модели и API": { uk: "Моделі та API", en: "Models & API" },
         "Память": { uk: "Пам’ять", en: "Memory" },
         "Оформление": { uk: "Оформлення", en: "Appearance" },
+        "Внешний вид": { uk: "Зовнішній вигляд", en: "Appearance" },
+        "Интерактивная 3D-топология активной модели и памяти": { uk: "Інтерактивна 3D-топологія активної моделі та пам’яті", en: "Interactive 3D topology of the active model and memory" },
+        "Живая проверка рабочих моделей на вашем API-ключе": { uk: "Жива перевірка робочих моделей на вашому API-ключі", en: "Live check of working models on your API key" },
+        "Контекст диалогов и постоянные предпочтения": { uk: "Контекст діалогів і постійні вподобання", en: "Chat context and long-term preferences" },
+        "Тема оформления и цветовой акцент студии": { uk: "Тема оформлення та кольоровий акцент студії", en: "Studio theme and color accent" },
+        "Модель": { uk: "Модель", en: "Model" },
+        "Слой рассуждений": { uk: "Шар міркувань", en: "Reasoning layer" },
+        "Логический вывод и пошаговый анализ": { uk: "Логічний висновок і покроковий аналіз", en: "Logical inference and step-by-step analysis" },
+        "Механизм внимания": { uk: "Механізм уваги", en: "Attention mechanism" },
+        "Связывание контекста и ключевых токенов": { uk: "Зв’язування контексту та ключових токенів", en: "Context and key-token binding" },
+        "Синтаксис и код": { uk: "Синтаксис і код", en: "Syntax & code" },
+        "Структурирование кода, таблиц и форматов": { uk: "Структурування коду, таблиць і форматів", en: "Structuring code, tables, and formats" },
+        "Веб-граундинг": { uk: "Веб-граундинг", en: "Web grounding" },
+        "Проверка фактов и источников в сети": { uk: "Перевірка фактів і джерел у мережі", en: "Verifying facts and web sources" },
+        "Дефолт": { uk: "Дефолт", en: "Default" },
+        "Лайм · Тёмная": { uk: "Лайм · Темна", en: "Lime · Dark" },
+        "Лайм · Светлая": { uk: "Лайм · Світла", en: "Lime · Light" },
+        "Мята · Тёмная": { uk: "М’ята · Темна", en: "Mint · Dark" },
+        "Мята · Светлая": { uk: "М’ята · Світла", en: "Mint · Light" },
+        "Янтарь · Тёмная": { uk: "Бурштин · Темна", en: "Amber · Dark" },
+        "Янтарь · Светлая": { uk: "Бурштин · Світла", en: "Amber · Light" },
+        "Лаванда · Тёмная": { uk: "Лаванда · Темна", en: "Lavender · Dark" },
+        "Лаванда · Светлая": { uk: "Лаванда · Світла", en: "Lavender · Light" },
+        "Кобальт · Тёмная": { uk: "Кобальт · Темна", en: "Cobalt · Dark" },
+        "Кобальт · Светлая": { uk: "Кобальт · Світла", en: "Cobalt · Light" },
+        "Коралл · Тёмная": { uk: "Корал · Темна", en: "Coral · Dark" },
+        "Коралл · Светлая": { uk: "Корал · Світла", en: "Coral · Light" },
+        "Активный режим: Авто (умный подбор модели)": { uk: "Активний режим: Авто (розумний підбір моделі)", en: "Active mode: Auto (smart model routing)" },
+        "Проверяю доступность моделей на вашем API-ключе…": { uk: "Перевіряю доступність моделей на вашому API-ключі…", en: "Checking model availability on your API key…" },
+        "Не удалось проверить модели.": { uk: "Не вдалося перевірити моделі.", en: "Failed to check models." },
+        "На этом API-ключе не найдено доступных рабочих моделей.": { uk: "На цьому API-ключі не знайдено доступних робочих моделей.", en: "No working models found on this API key." },
+        "Визуальное мышление доступно после входа в аккаунт.": { uk: "Візуальне мислення доступне після входу в акаунт.", en: "Visual reasoning is available after signing in." },
         "Язык интерфейса": { uk: "Мова інтерфейсу", en: "Interface language" },
         "Мгновенное переключение языка меню и настроек": { uk: "Миттєве перемикання мови меню та налаштувань", en: "Instantly switch UI language across the app" },
         "Тема оформления": { uk: "Тема оформлення", en: "Appearance theme" },
@@ -236,20 +277,114 @@
         "Это действие невозможно отменить.": { uk: "Цю дію неможливо скасувати.", en: "This action cannot be undone." },
         "С возвращением": { uk: "З поверненням", en: "Welcome back" },
         "Войдите, чтобы открыть свои диалоги и настройки.": { uk: "Увійдіть, щоб відкрити свої діалоги та налаштування.", en: "Sign in to access your chats and settings." },
+        "Создай аккаунт": { uk: "Створи акаунт", en: "Create your account" },
+        "Аккаунт и данные Forma хранятся локально на этом компьютере.": { uk: "Акаунт і дані Forma зберігаються локально на цьому комп’ютері.", en: "Your Forma account and data are stored locally on this computer." },
+        "Нажми, чтобы войти": { uk: "Натисни, щоб увійти", en: "Click to sign in" },
+        "Гостевой режим — войти в аккаунт": { uk: "Гостьовий режим — увійти в акаунт", en: "Guest mode — sign in" },
         "Электронная почта": { uk: "Електронна пошта", en: "Email" },
         "Пароль": { uk: "Пароль", en: "Password" },
+        "не менее 10 символов": { uk: "не менше 10 символів", en: "at least 10 characters" },
+        "Показать пароль": { uk: "Показати пароль", en: "Show password" },
+        "Скрыть пароль": { uk: "Приховати пароль", en: "Hide password" },
         "Впервые здесь?": { uk: "Вперше тут?", en: "New here?" },
         "Создать аккаунт": { uk: "Створити акаунт", en: "Create account" },
         "Имя пользователя": { uk: "Ім’я користувача", en: "Username" },
         "Дата рождения": { uk: "Дата народження", en: "Date of birth" },
+        "Данные хранятся локально на этом компьютере. Пароль сохраняется только в виде криптографического хеша.": { uk: "Дані зберігаються локально на цьому комп’ютері. Пароль зберігається лише у вигляді криптографічного хешу.", en: "Data is stored locally on this machine. Your password is stored only as a cryptographic hash." },
         "Уже есть аккаунт?": { uk: "Вже є акаунт?", en: "Already have an account?" },
         "Продолжить без аккаунта": { uk: "Продовжити без акаунта", en: "Continue as guest" },
+        "Только обычный текстовый чат. Без кода, таблиц, файлов и изображений.": { uk: "Лише звичайний текстовий чат. Без коду, таблиць, файлів і зображень.", en: "Text chat only. No code execution, tables, files, or images." },
+        "Закрыть окно входа": { uk: "Закрити вікно входу", en: "Close sign-in dialog" },
+        "Настроим Forma": { uk: "Налаштуємо Forma", en: "Set up Forma" },
+        "Ответь на несколько вопросов — и Forma подстроится под тебя.": { uk: "Дай відповідь на кілька запитань — і Forma підлаштується під тебе.", en: "Answer a few quick questions so Forma can adapt to you." },
+        "Прогресс опроса": { uk: "Прогрес опитування", en: "Onboarding progress" },
+        "Как тебе удобнее получать ответы?": { uk: "Як тобі зручніше отримувати відповіді?", en: "How do you prefer responses?" },
+        "Коротко и по делу": { uk: "Коротко й по суті", en: "Concise & direct" },
+        "Только главное, без лишних деталей": { uk: "Тільки головне, без зайвих деталей", en: "Key points only, no fluff" },
+        "Подробно": { uk: "Детально", en: "Detailed" },
+        "С объяснениями и примерами": { uk: "З поясненнями та прикладами", en: "With explanations & examples" },
+        "Что тебе интереснее всего?": { uk: "Що тобі найцікавіше?", en: "What interests you most?" },
+        "Разработка": { uk: "Розробка", en: "Development" },
+        "Код, технологии и проекты": { uk: "Код, технології та проєкти", en: "Code, tech, and projects" },
+        "Обучение": { uk: "Навчання", en: "Learning" },
+        "Разбираться в новых темах": { uk: "Розбиратися в нових темах", en: "Exploring new topics" },
+        "Творчество": { uk: "Творчість", en: "Creative" },
+        "Идеи и вдохновение": { uk: "Ідеї та натхнення", en: "Ideas & inspiration" },
+        "Работа": { uk: "Робота", en: "Work" },
+        "Задачи и продуктивность": { uk: "Задачі та продуктивність", en: "Tasks & productivity" },
+        "Какой у тебя опыт в технических темах?": { uk: "Який у тебе досвід у технічних темах?", en: "What is your technical experience?" },
+        "Пока начинаю": { uk: "Поки починаю", en: "Beginner" },
+        "Объясняй простыми словами": { uk: "Пояснюй простими словами", en: "Explain in simple terms" },
+        "Уже есть опыт": { uk: "Вже є досвід", en: "Intermediate" },
+        "Знаю основы, хочу двигаться дальше": { uk: "Знаю основи, хочу рухатися далі", en: "Know the basics, ready for more" },
+        "Уверенный уровень": { uk: "Впевнений рівень", en: "Advanced" },
+        "Можно глубже и технически точнее": { uk: "Можна глибше й технічно точніше", en: "Go deeper and stay technical" },
+        "На каком языке общаться?": { uk: "Якою мовою спілкуватися?", en: "Which language should Forma use?" },
+        "Отвечай по-русски": { uk: "Відповідай російською", en: "Reply in Russian" },
+        "Как я пишу": { uk: "Як я пишу", en: "Match my language" },
+        "Подстраивайся под язык сообщения": { uk: "Підлаштовуйся під мову повідомлення", en: "Match the language of my message" },
+        "Назад": { uk: "Назад", en: "Back" },
+        "Пропустить": { uk: "Пропустити", en: "Skip" },
+        "Завершить": { uk: "Завершити", en: "Finish" },
+        "Не удалось выполнить запрос.": { uk: "Не вдалося виконати запит.", en: "Request failed." },
         "Закрыть": { uk: "Закрити", en: "Close" },
         "На весь экран": { uk: "На весь екран", en: "Fullscreen" },
         "Уменьшить": { uk: "Зменшити", en: "Zoom out" },
         "Увеличить": { uk: "Збільшити", en: "Zoom in" },
         "Предпросмотр изображения недоступен.": { uk: "Попередній перегляд зображення недоступний.", en: "Image preview unavailable." }
     };
+
+    const DYNAMIC_PATTERNS = [
+        {
+            re: /^Вопрос (\d+) из (\d+)$/,
+            uk: (_, a, b) => `Питання ${a} з ${b}`,
+            en: (_, a, b) => `Question ${a} of ${b}`
+        },
+        {
+            re: /^(\d+) узлов · (\d+) связей · (\d+) импульсов$/,
+            uk: (_, a, b, c) => `${a} вузлів · ${b} зв’язків · ${c} імпульсів`,
+            en: (_, a, b, c) => `${a} nodes · ${b} links · ${c} pulses`
+        },
+        {
+            re: /^Доступно и проверено: (\d+)(?: из (\d+))? рабочих моделей\.$/,
+            uk: (_, a, b) => `Доступно і перевірено: ${a}${b ? ` з ${b}` : ""} робочих моделей.`,
+            en: (_, a, b) => `Available & verified: ${a}${b ? ` of ${b}` : ""} working models.`
+        },
+        {
+            re: /^Активная модель: (.+) \(проверено API\)$/,
+            uk: (_, m) => `Активна модель: ${m} (перевірено API)`,
+            en: (_, m) => `Active model: ${m} (API verified)`
+        },
+        {
+            re: /^Переключаю на (.+)…$/,
+            uk: (_, m) => `Перемикаю на ${m}…`,
+            en: (_, m) => `Switching to ${m}…`
+        },
+        {
+            re: /^Модель: (.+) · Режим: (.+)$/,
+            uk: (_, m, s) => `Модель: ${m} · Режим: ${s}`,
+            en: (_, m, s) => `Model: ${m} · Mode: ${s}`
+        },
+        {
+            re: /^Диалог (\d+)$/,
+            uk: (_, n) => `Діалог ${n}`,
+            en: (_, n) => `Chat ${n}`
+        },
+        {
+            re: /^(\d+) мс$/,
+            uk: (_, n) => `${n} мс`,
+            en: (_, n) => `${n} ms`
+        }
+    ];
+
+    function translateDynamic(trimmed, lang) {
+        if (lang === "ru") return trimmed;
+        for (const item of DYNAMIC_PATTERNS) {
+            const match = trimmed.match(item.re);
+            if (match) return item[lang](...match);
+        }
+        return null;
+    }
 
     const nodeOriginalMap = new WeakMap();
     const attrOriginalMap = new WeakMap();
@@ -278,15 +413,16 @@
         if (originalRu === undefined) {
             const raw = node.nodeValue || "";
             const trimmed = raw.trim();
-            if (!trimmed || !PHRASES[trimmed]) return;
+            if (!trimmed || (!PHRASES[trimmed] && !translateDynamic(trimmed, "en"))) return;
             originalRu = raw;
             nodeOriginalMap.set(node, originalRu);
         }
 
         const trimmedRu = originalRu.trim();
         const entry = PHRASES[trimmedRu];
-        if (!entry) return;
-        const target = lang === "ru" ? trimmedRu : (entry[lang] || trimmedRu);
+        const target = lang === "ru"
+            ? trimmedRu
+            : (entry ? (entry[lang] || trimmedRu) : (translateDynamic(trimmedRu, lang) || trimmedRu));
         const leading = originalRu.match(/^\s*/)?.[0] || "";
         const trailing = originalRu.match(/\s*$/)?.[0] || "";
         const nextVal = leading + target + trailing;
