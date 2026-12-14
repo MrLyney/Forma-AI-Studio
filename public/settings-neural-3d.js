@@ -98,11 +98,11 @@ import * as THREE from "/vendor/three/three.module.js";
             items.push({ label: "Постоянная память", detail: note.trim().slice(0, 110), kind: "memory" });
         }
         if (Array.isArray(storedChats)) {
-            storedChats.slice(0, 7).forEach((chat, i) => {
+            storedChats.forEach((chat, i) => {
                 const msg = chat.messages?.[0]?.text || chat.title || "Диалог";
                 items.push({
                     label: chat.title || `Диалог ${i + 1}`,
-                    detail: String(msg).slice(0, 110),
+                    detail: String(msg).slice(0, 140),
                     kind: i % 2 === 0 ? "chat" : "topic"
                 });
             });
@@ -142,26 +142,18 @@ import * as THREE from "/vendor/three/three.module.js";
         coreMesh.add(coreGlow);
         rootGroup.add(coreMesh);
 
-        // 2. Crisp White Neural Lattice Nodes with Soft Neon Auras
+        // 2. Crisp White Neural Lattice Nodes with Soft Neon Auras (strictly from chats & memory)
         const memItems = collectMemoryItems();
-        const totalNodes = Math.max(24, memItems.length + 17);
+        const totalNodes = memItems.length;
         const goldenAngle = Math.PI * (3 - Math.sqrt(5));
         const nodeGeo = new THREE.SphereGeometry(1, 22, 22);
-
-        const roleMeta = [
-            { kind: "reasoning", label: "Слой рассуждений", detail: "Логический вывод и пошаговый анализ" },
-            { kind: "attention", label: "Механизм внимания", detail: "Связывание контекста и ключевых токенов" },
-            { kind: "syntax", label: "Синтаксис и код", detail: "Структурирование кода, таблиц и форматов" },
-            { kind: "search", label: "Веб-граундинг", detail: "Проверка фактов и источников в сети" }
-        ];
 
         for (let i = 0; i < totalNodes; i++) {
             const t = (i + 0.5) / totalNodes;
             const y = 1 - 2 * t;
             const rAtY = Math.sqrt(Math.max(0, 1 - y * y));
             const theta = goldenAngle * i;
-            const isInner = i < memItems.length || i % 3 === 0;
-            const radius = isInner ? 1.24 : 1.82;
+            const radius = i % 2 === 0 ? 1.28 : 1.72;
 
             const pos = new THREE.Vector3(
                 Math.cos(theta) * rAtY * radius,
@@ -169,20 +161,11 @@ import * as THREE from "/vendor/three/three.module.js";
                 Math.sin(theta) * rAtY * radius
             );
 
-            let label, detail, baseScale, kind;
-            if (i < memItems.length) {
-                const m = memItems[i];
-                label = m.label;
-                detail = m.detail;
-                kind = m.kind;
-                baseScale = m.kind === "memory" ? 0.095 : 0.078;
-            } else {
-                const role = roleMeta[i % roleMeta.length];
-                label = `${role.label} #${i + 1}`;
-                detail = role.detail;
-                kind = role.kind;
-                baseScale = 0.056 + (i % 2) * 0.012;
-            }
+            const m = memItems[i];
+            const label = m.label;
+            const detail = m.detail;
+            const kind = m.kind;
+            const baseScale = m.kind === "memory" ? 0.095 : 0.078;
 
             const mat = new THREE.MeshStandardMaterial({
                 color: 0xffffff,
@@ -246,29 +229,31 @@ import * as THREE from "/vendor/three/three.module.js";
             }
         }
 
-        const lineGeo = new THREE.BufferGeometry();
-        lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(segPositions, 3));
+        if (segPositions.length > 0) {
+            const lineGeo = new THREE.BufferGeometry();
+            lineGeo.setAttribute("position", new THREE.Float32BufferAttribute(segPositions, 3));
 
-        // Inner bright neon filament
-        const coreLineMat = new THREE.LineBasicMaterial({
-            color: isDark ? 0xffffff : 0x64748b,
-            transparent: true,
-            opacity: isDark ? 0.42 : 0.48,
-            blending: isDark ? THREE.AdditiveBlending : THREE.NormalBlending
-        });
-        rootGroup.add(new THREE.LineSegments(lineGeo, coreLineMat));
-
-        // Soft outer neon bloom pass (subtle offset thickness)
-        if (isDark) {
-            const bloomLineMat = new THREE.LineBasicMaterial({
-                color: 0xe2e8f0,
+            // Inner bright neon filament
+            const coreLineMat = new THREE.LineBasicMaterial({
+                color: isDark ? 0xffffff : 0x64748b,
                 transparent: true,
-                opacity: 0.18,
-                blending: THREE.AdditiveBlending
+                opacity: isDark ? 0.42 : 0.48,
+                blending: isDark ? THREE.AdditiveBlending : THREE.NormalBlending
             });
-            const bloomLines = new THREE.LineSegments(lineGeo, bloomLineMat);
-            bloomLines.scale.setScalar(1.004);
-            rootGroup.add(bloomLines);
+            rootGroup.add(new THREE.LineSegments(lineGeo, coreLineMat));
+
+            // Soft outer neon bloom pass (subtle offset thickness)
+            if (isDark) {
+                const bloomLineMat = new THREE.LineBasicMaterial({
+                    color: 0xe2e8f0,
+                    transparent: true,
+                    opacity: 0.18,
+                    blending: THREE.AdditiveBlending
+                });
+                const bloomLines = new THREE.LineSegments(lineGeo, bloomLineMat);
+                bloomLines.scale.setScalar(1.004);
+                rootGroup.add(bloomLines);
+            }
         }
 
         // 4. Luminous White Comet Pulses gliding along Curved Synapses
