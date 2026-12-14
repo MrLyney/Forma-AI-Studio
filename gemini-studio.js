@@ -2527,7 +2527,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=13">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=14">
 </head>
 <body>
 <div class="app">

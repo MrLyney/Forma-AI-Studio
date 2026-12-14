@@ -2206,6 +2206,33 @@ html[data-theme="dark"] input[type="date"] {
         padding: 0 10px !important;
         font-size: 12px !important;
         white-space: nowrap !important;
+        max-width: 100% !important;
+    }
+
+    #agModelLabel {
+        max-width: 124px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .chat-row.active .chat-actions {
+        max-width: 88px !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+    }
+
+    .attachment-viewer-head {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
+        padding: 12px 14px !important;
+    }
+
+    .memory-actions,
+    .rename-actions,
+    .account-footer {
+        flex-wrap: wrap !important;
+        gap: 8px !important;
     }
 
     #sendButton {
@@ -2415,6 +2442,9 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .ag-strength-tick {
+        min-width: 0 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
         font-size: 9.5px !important;
     }
 
