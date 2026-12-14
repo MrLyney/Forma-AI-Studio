@@ -2484,7 +2484,7 @@ const page = `<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#18211d">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <title>Forma AI Studio</title>
@@ -2527,7 +2527,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=15">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=16">
 </head>
 <body>
 <div class="app">

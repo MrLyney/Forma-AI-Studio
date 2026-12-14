@@ -1996,10 +1996,13 @@ html[data-theme="dark"] input[type="date"] {
         white-space: nowrap !important;
     }
 
-    .mobile-menu-button {
+    .mobile-menu-button,
+    #agQuickSettings {
         display: grid;
-        width: 36px !important;
-        height: 36px !important;
+        min-width: 44px !important;
+        min-height: 44px !important;
+        width: 44px !important;
+        height: 44px !important;
     }
 
     .chat-area {
@@ -2122,6 +2125,19 @@ html[data-theme="dark"] input[type="date"] {
         font-size: 11px !important;
     }
 
+    .message-text {
+        overflow-wrap: anywhere !important;
+        word-break: break-word !important;
+    }
+
+    .message-text img:not(.emoji),
+    .message-text video,
+    .message-text iframe {
+        max-width: 100% !important;
+        height: auto !important;
+        display: block !important;
+    }
+
     .message-image-attachment {
         max-width: 100% !important;
         height: auto !important;
@@ -2210,12 +2226,27 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .ag-tool-pill,
+    .ag-pill-btn,
+    .settings-tab,
+    .ag-context-item,
+    .ag-menu-item {
+        min-height: 44px !important;
+    }
+
+    .ag-tool-pill,
     .ag-pill-btn {
-        height: 32px !important;
-        padding: 0 10px !important;
-        font-size: 12px !important;
+        height: auto !important;
+        padding: 0 12px !important;
+        font-size: 12.5px !important;
         white-space: nowrap !important;
         max-width: 100% !important;
+    }
+
+    .composer-left-tools .attach-button,
+    #sendButton {
+        width: 44px !important;
+        height: 44px !important;
+        flex: 0 0 44px !important;
     }
 
     #agModelLabel {
@@ -2285,7 +2316,7 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .welcome-copy h1 {
-        font-size: 26px !important;
+        font-size: clamp(1.35rem, 5.2vw, 1.75rem) !important;
     }
 
     .forma-3d-stage {
@@ -2591,7 +2622,8 @@ html[data-theme="dark"] .ag-strength-badge {
 }
 
 .ag-model-menu {
-    min-width: 316px;
+    width: min(calc(100vw - 24px), 328px);
+    min-width: 0;
     max-height: 440px;
     overflow-y: auto;
     padding-bottom: 0 !important;
@@ -5104,7 +5136,7 @@ html[data-theme="dark"] .accent-mini-win {
     position: fixed !important;
     right: auto !important;
     z-index: 60 !important;
-    width: 540px;
+    width: min(100% - 2rem, 540px);
     max-width: calc(100vw - 32px);
     max-height: 430px;
     overflow-y: auto;
