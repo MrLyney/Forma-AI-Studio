@@ -1856,6 +1856,11 @@ html[data-theme="dark"] input[type="date"] {
         padding: 14px !important;
     }
 
+    .welcome {
+        padding: 0 4px !important;
+        box-sizing: border-box !important;
+    }
+
     .ag-welcome-hero {
         gap: 18px !important;
     }
@@ -2087,18 +2092,25 @@ html[data-theme="dark"] input[type="date"] {
         padding: 0 6px !important;
     }
 
+    html[data-theme="light"] .message.assistant .message-text,
+    html[data-theme="dark"] .message.assistant .message-text,
     .message.assistant .message-text {
         width: 100% !important;
         max-width: 100% !important;
-        padding: 14px !important;
+        padding: 6px 14px 4px !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        background: transparent !important;
+        box-shadow: none !important;
         box-sizing: border-box !important;
         overflow-x: hidden !important;
     }
 
     .message.user .message-text {
         width: auto !important;
-        max-width: 88% !important;
+        max-width: calc(100% - 24px) !important;
         margin-left: auto !important;
+        margin-right: 4px !important;
         box-sizing: border-box !important;
     }
 
@@ -2308,6 +2320,11 @@ html[data-theme="dark"] input[type="date"] {
         left: auto !important;
         transform: none !important;
         bottom: 158px !important;
+    }
+
+    .welcome {
+        padding: 0 4px !important;
+        box-sizing: border-box !important;
     }
 
     .ag-welcome-hero {
