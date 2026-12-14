@@ -4486,17 +4486,6 @@ html[data-theme="dark"] .settings-nav {
     font-size: 13px;
 }
 
-.settings-tab.active::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 8px;
-    bottom: 8px;
-    width: 3px;
-    border-radius: 999px;
-    background: var(--lime);
-}
-
 .settings-nav-footer {
     margin-top: auto;
 }
