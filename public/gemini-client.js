@@ -2428,7 +2428,10 @@ historyList.addEventListener("click", (event) => {
     if (action.dataset.action === "pin") togglePinned(action.dataset.id);
 });
 document.querySelectorAll("[data-prompt]").forEach((button) => {
-    button.addEventListener("click", () => sendMessage(button.dataset.prompt));
+    button.addEventListener("click", () => {
+        const promptText = window.formaT ? window.formaT(button.dataset.prompt) : button.dataset.prompt;
+        sendMessage(promptText);
+    });
 });
 const themeButton = document.getElementById("themeButton");
 const palette = document.createElement("div");
