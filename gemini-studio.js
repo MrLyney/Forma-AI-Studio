@@ -2545,7 +2545,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=31">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=32">
 </head>
 <body>
 <div class="app">
@@ -2860,8 +2860,27 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="settings-card">
                     <div class="settings-card-head">
                         <div>
-                            <h3>Тема оформления</h3>
-                            <p>Переключайте светлый или тёмный режим студии</p>
+                            <h3 id="settingsLangTitle">Язык интерфейса</h3>
+                            <p id="settingsLangDesc">Мгновенное переключение языка меню и настроек</p>
+                        </div>
+                    </div>
+                    <div class="settings-lang-grid" id="settingsLangGrid" role="group" aria-label="Язык интерфейса">
+                        <button type="button" class="settings-choice-card settings-lang-btn" data-lang-choice="ru">
+                            <span class="settings-choice-label">Русский</span>
+                        </button>
+                        <button type="button" class="settings-choice-card settings-lang-btn" data-lang-choice="uk">
+                            <span class="settings-choice-label">Українська</span>
+                        </button>
+                        <button type="button" class="settings-choice-card settings-lang-btn" data-lang-choice="en">
+                            <span class="settings-choice-label">English</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3 id="settingsThemeTitle">Тема оформления</h3>
+                            <p id="settingsThemeDesc">Переключайте светлый или тёмный режим студии</p>
                         </div>
                     </div>
                     <div class="settings-theme-grid">
@@ -2904,8 +2923,8 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="settings-card">
                     <div class="settings-card-head">
                         <div>
-                            <h3>Цветовые темы</h3>
-                            <p>Выберите цветовую палитру студии</p>
+                            <h3 id="settingsAccentTitle">Цветовые темы</h3>
+                            <p id="settingsAccentDesc">Выберите цветовую палитру студии</p>
                         </div>
                     </div>
                     <div class="settings-theme-grid" id="settingsAccentGrid"></div>
@@ -2987,8 +3006,9 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=15" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
-<script src="/static/gemini-client.js?v=31" defer></script>
+<script src="/static/gemini-client.js?v=32" defer></script>
 <script src="/static/ag-ui.js?v=7" defer></script>
+<script src="/static/i18n.js?v=1" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;

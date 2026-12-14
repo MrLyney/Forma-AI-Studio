@@ -5093,6 +5093,26 @@ html[data-theme="dark"] .settings-model-card.active {
     white-space: nowrap;
 }
 
+.settings-lang-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.settings-lang-btn {
+    padding: 9px 10px !important;
+    min-height: 0 !important;
+    align-items: center !important;
+    justify-content: center !important;
+    text-align: center !important;
+}
+
+@media (max-width: 520px) {
+    .settings-lang-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
 .settings-theme-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);

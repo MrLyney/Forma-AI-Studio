@@ -229,20 +229,20 @@ async function loadChats() {
     const localChats = readLocalChats();
     try {
         let serverChats = await api("/api/chats");
-        const serverIds = new Set(serverChats.map((chat) => chat.id));
-        const chatsToImport = localChats.filter((chat) => !serverIds.has(chat.id));
-        if (chatsToImport.length) {
-            await api("/api/chats/import", {
-                method: "POST",
-                body: JSON.stringify({ chats: chatsToImport })
-            });
-            serverChats = await api("/api/chats");
+        const syncMarkerKey = scopedStorageKey("forma-ai-chats-synced-v2");
+        if (!localStorage.getItem(syncMarkerKey)) {
+            const serverIds = new Set(serverChats.map((chat) => chat.id));
+            const chatsToImport = localChats.filter((chat) => !serverIds.has(chat.id));
+            if (chatsToImport.length) {
+                await api("/api/chats/import", {
+                    method: "POST",
+                    body: JSON.stringify({ chats: chatsToImport })
+                });
+                serverChats = await api("/api/chats");
+            }
+            localStorage.setItem(syncMarkerKey, "1");
         }
-        const merged = new Map();
-        for (const chat of [...serverChats, ...localChats]) {
-            if (chat?.id && !merged.has(chat.id)) merged.set(chat.id, chat);
-        }
-        chats = [...merged.values()]
+        chats = [...serverChats]
             .filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0)
             .sort((first, second) =>
                 Number(second.pinned) - Number(first.pinned) ||
