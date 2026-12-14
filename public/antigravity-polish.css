@@ -1902,7 +1902,7 @@ html[data-theme="dark"] input[type="date"] {
         justify-content: flex-start !important;
         padding: 18px 14px 14px !important;
         overflow-y: auto !important;
-        overflow-x: visible !important;
+        overflow-x: hidden !important;
         animation: none !important;
         transform: translateX(-105%) !important;
         transition: transform 0.32s var(--ease-spring), box-shadow 0.32s ease !important;
@@ -1917,9 +1917,19 @@ html[data-theme="dark"] input[type="date"] {
     .new-chat,
     .history-head,
     .history,
-    .sidebar-search,
-    .sidebar-tabs {
+    .sidebar-search {
         display: flex !important;
+    }
+
+    .sidebar-tabs {
+        display: grid !important;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+
+    .sidebar .history,
+    .sidebar .sidebar-files {
+        margin-left: 0 !important;
+        padding-left: 0 !important;
     }
 
     body.mobile-nav-open .sidebar {
@@ -2268,10 +2278,19 @@ html[data-theme="dark"] input[type="date"] {
         white-space: nowrap;
     }
 
+    .chat-row {
+        display: grid !important;
+        grid-template-columns: minmax(0, 1fr) auto !important;
+        width: 100% !important;
+        overflow: hidden !important;
+    }
+
     .chat-row.active .chat-actions {
         max-width: 88px !important;
         opacity: 1 !important;
         pointer-events: auto !important;
+        transform: translateX(0) scale(1) !important;
+        margin-right: 2px !important;
     }
 
     .attachment-viewer-head {
