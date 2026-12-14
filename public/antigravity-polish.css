@@ -2036,10 +2036,14 @@ html[data-theme="dark"] input[type="date"] {
         box-sizing: border-box !important;
     }
 
+    .message.assistant .message-meta {
+        padding: 0 14px !important;
+    }
+
     .message.user .message-meta {
         text-align: right !important;
         align-self: flex-end !important;
-        padding-right: 2px !important;
+        padding: 0 6px !important;
     }
 
     .message.assistant .message-text {
