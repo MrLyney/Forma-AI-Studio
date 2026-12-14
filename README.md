@@ -61,3 +61,20 @@
 ## Лицензия
 
 [Proprietary — All Rights Reserved](LICENSE)
+
+## Позиционирование продукта
+
+Forma AI Studio
+White-label AI Interface
+Your AI. Your Brand. Your Platform.
+
+Готовая программная основа для запуска собственного AI-продукта. Подключите свою нейросеть или API, настройте интерфейс под бренд компании и сосредоточьтесь на развитии собственного продукта.
+
+- Custom AI API integration
+- Modern conversational interface
+- Interactive 3D visualization
+- Streaming responses
+- Configurable AI experience
+- Customizable branding
+
+AI engine is not included. The buyer provides their own model or API.
