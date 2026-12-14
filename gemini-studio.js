@@ -2529,14 +2529,14 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=30">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=31">
 </head>
 <body>
 <div class="app">
     <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
     <aside class="sidebar">
         <div class="sidebar-top">
-            <a class="brand" href="/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M13.5 3.5L6.5 13h5l-1 7.5 7-9.5h-5l1-7.5Z"/></svg></span><span class="brand-name">forma<b>.</b></span></a>
+            <a class="brand" href="/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span class="brand-name">forma<b>.</b></span></a>
         </div>
         <button class="new-chat" id="newChat" type="button"><span class="new-chat-left"><i class="fa-solid fa-plus"></i><span>Новый диалог</span></span></button>
         <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="search" placeholder="Поиск" aria-label="Поиск по диалогам и файлам"></div>
@@ -2671,7 +2671,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <dialog class="account-dialog" id="accountDialog" aria-labelledby="accountDialogTitle">
     <section class="account-panel">
         <button class="account-dialog-close" id="accountDialogClose" type="button" aria-label="Закрыть окно входа" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
-        <div class="account-brand"><span class="account-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M13.5 3.5L6.5 13h5l-1 7.5 7-9.5h-5l1-7.5Z"/></svg></span><span>Forma <small>Local studio</small></span></div>
+        <div class="account-brand"><span class="account-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span>Forma <small>Local studio</small></span></div>
         <section id="authView">
             <h1 id="accountDialogTitle">С возвращением</h1>
             <p class="account-description" id="authDescription">Войдите, чтобы открыть свои диалоги и настройки.</p>

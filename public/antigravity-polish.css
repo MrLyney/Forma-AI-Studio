@@ -186,14 +186,30 @@ html[data-theme="dark"] .sidebar {
 }
 
 .brand-icon {
-    width: 32px !important;
-    height: 32px !important;
-    border-radius: 8px !important;
+    width: 28px !important;
+    height: 28px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border: 0 !important;
+    border-radius: 0 !important;
     transform: none !important;
-    background: var(--lime) !important;
-    color: var(--on-accent, #111612) !important;
-    font-size: 14px !important;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25) !important;
+    background: transparent !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+}
+
+.brand-icon svg,
+.account-brand-icon svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+}
+
+html[data-theme="light"][data-accent="default"] .brand-icon,
+html[data-theme="light"][data-accent="default"] .account-brand-icon {
+    color: var(--ink) !important;
 }
 
 .brand:hover .brand-icon {
@@ -1740,11 +1756,21 @@ html[data-theme="light"] .sidebar .account-pill .account-menu-toggle[aria-expand
 
 .sidebar .account-avatar,
 .sidebar .account-profile-card-head .account-avatar,
-.sidebar .account-menu-profile .account-avatar,
-.account-brand-icon {
+.sidebar .account-menu-profile .account-avatar {
     background: var(--lime) !important;
     color: var(--on-accent, #111612) !important;
     border-radius: 8px !important;
+    transform: none !important;
+}
+
+.account-brand-icon {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    color: #ffffff !important;
     transform: none !important;
 }
 
