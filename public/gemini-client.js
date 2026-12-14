@@ -1376,6 +1376,8 @@ function renderSearchCards(container, searchResults = {}, offers = []) {
     container.appendChild(section);
 }
 
+const GEMINI_SPARK_SVG = '<svg class="ag-gemini-avatar-svg" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg>';
+
 function renderMessage(role, text, { incomplete = false, chatId = activeId, attachments = [], searchResults = {}, offers = [], thoughts = "", thoughtDurationMs = 0, routedModel = "", routedStrength = "", preservedFigures = null, settled = false } = {}) {
     const item = document.createElement("article");
     item.className = "message " + role + (settled ? " is-settled" : "");
@@ -1383,9 +1385,13 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
     if (incomplete) item.dataset.incomplete = "true";
     const avatar = document.createElement("span");
     avatar.className = "avatar";
-    const icon = document.createElement("i");
-    icon.className = role === "user" ? "fa-solid fa-user" : "fa-solid fa-microchip";
-    avatar.append(icon);
+    if (role === "user") {
+        const icon = document.createElement("i");
+        icon.className = "fa-solid fa-user";
+        avatar.append(icon);
+    } else {
+        avatar.innerHTML = GEMINI_SPARK_SVG;
+    }
     const content = document.createElement("div");
     content.className = "message-content";
     const label = document.createElement("p");
@@ -1856,7 +1862,7 @@ function showTyping(task, labelOverride = "") {
         item = document.createElement("article");
         item.className = "message " + "thinking-" + normalizedTask;
         item.id = "typing";
-        item.innerHTML = '<span class="avatar"><i class="fa-solid fa-microchip"></i></span><div class="message-content"><p class="message-meta">Gemini</p><div class="task-status"><span class="task-symbol"><i class="task-icon fa-solid"></i></span><span class="task-label"></span><span class="task-trail"><i></i><i></i><i></i></span></div><details class="ag-thought-stream live-thought" open hidden><summary class="ag-thought-stream-head"><span class="ag-thought-dot"></span><span class="ag-thought-title">Думаю…</span><i class="fa-solid fa-chevron-down ag-thought-chevron"></i></summary><div class="ag-thought-stream-body ag-thought-body"></div></details><div class="live-response-preview message-text" hidden></div></div>';
+        item.innerHTML = `<span class="avatar">${GEMINI_SPARK_SVG}</span><div class="message-content"><p class="message-meta">Gemini</p><div class="task-status"><span class="task-symbol"><i class="task-icon fa-solid"></i></span><span class="task-label"></span><span class="task-trail"><i></i><i></i><i></i></span></div><details class="ag-thought-stream live-thought" open hidden><summary class="ag-thought-stream-head"><span class="ag-thought-dot"></span><span class="ag-thought-title">Думаю…</span><i class="fa-solid fa-chevron-down ag-thought-chevron"></i></summary><div class="ag-thought-stream-body ag-thought-body"></div></details><div class="live-response-preview message-text" hidden></div></div>`;
         messages.appendChild(item);
     } else {
         item.className = "message thinking-" + normalizedTask;

@@ -961,7 +961,8 @@ html[data-theme="dark"] .ag-menu-check {
 .icon-button svg,
 .settings-close svg,
 .account-dialog-close svg,
-.scroll-to-bottom-btn svg {
+.scroll-to-bottom-btn svg,
+.avatar .ag-gemini-avatar-svg {
     display: block;
     margin: 0;
     flex: 0 0 auto;

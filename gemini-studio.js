@@ -2527,7 +2527,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=29">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=30">
 </head>
 <body>
 <div class="app">
@@ -2969,7 +2969,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=13" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
-<script src="/static/gemini-client.js?v=29" defer></script>
+<script src="/static/gemini-client.js?v=30" defer></script>
 <script src="/static/ag-ui.js?v=6" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
