@@ -2176,9 +2176,18 @@ html[data-theme="dark"] input[type="date"] {
         padding: 8px 10px !important;
     }
 
+    .chat-area .composer-wrap,
     .composer-wrap {
+        position: relative !important;
+        top: auto !important;
+        bottom: auto !important;
+        left: auto !important;
+        right: auto !important;
+        width: 100% !important;
         flex: 0 0 auto !important;
-        padding: 6px 0 calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+        padding: 8px 0 calc(8px + env(safe-area-inset-bottom, 0px)) !important;
+        background: var(--paper) !important;
+        z-index: 5 !important;
     }
 
     .composer {
