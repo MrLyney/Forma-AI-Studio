@@ -944,6 +944,11 @@ html[data-theme="dark"] .ag-menu-check {
 
 /* Tactile icon buttons */
 .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    line-height: 1;
     width: 36px !important;
     height: 36px !important;
     position: relative;
@@ -951,6 +956,15 @@ html[data-theme="dark"] .ag-menu-check {
     border: 1px solid var(--line) !important;
     background: var(--white) !important;
     color: var(--ink);
+}
+
+.icon-button svg,
+.settings-close svg,
+.account-dialog-close svg,
+.scroll-to-bottom-btn svg {
+    display: block;
+    margin: 0;
+    flex: 0 0 auto;
 }
 
 html[data-theme="dark"] .icon-button {
@@ -2036,18 +2050,28 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .mobile-menu-button,
-    #agQuickSettings {
-        display: grid;
+    #agQuickSettings,
+    .icon-button {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        line-height: 1 !important;
         min-width: 30px !important;
         min-height: 30px !important;
         width: 30px !important;
         height: 30px !important;
+        flex: 0 0 30px !important;
     }
 
     .mobile-menu-button svg,
-    #agQuickSettings svg {
+    #agQuickSettings svg,
+    .icon-button svg {
+        display: block !important;
         width: 15px !important;
         height: 15px !important;
+        margin: 0 !important;
+        flex: 0 0 auto !important;
     }
 
     .chat-area {
@@ -2306,12 +2330,35 @@ html[data-theme="dark"] input[type="date"] {
 
     .ag-tool-pill,
     .ag-pill-btn {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 5px !important;
+        line-height: 1 !important;
         min-height: 24px !important;
         height: 24px !important;
         padding: 0 7px !important;
         font-size: 10.5px !important;
         white-space: nowrap !important;
         max-width: 100% !important;
+    }
+
+    .ag-tool-pill svg,
+    .ag-pill-btn svg,
+    .settings-close svg,
+    .account-dialog-close svg {
+        display: block !important;
+        margin: 0 !important;
+        flex: 0 0 auto !important;
+    }
+
+    .settings-close,
+    .account-dialog-close {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        line-height: 1 !important;
     }
 
     .settings-tab,
@@ -2394,12 +2441,25 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .scroll-to-bottom-btn {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 0 !important;
+        line-height: 1 !important;
         right: 12px !important;
         left: auto !important;
         transform: none !important;
         bottom: 108px !important;
         width: 26px !important;
         height: 26px !important;
+    }
+
+    .scroll-to-bottom-btn svg {
+        display: block !important;
+        width: 13px !important;
+        height: 13px !important;
+        margin: 0 !important;
+        flex: 0 0 auto !important;
     }
 
     .welcome {
