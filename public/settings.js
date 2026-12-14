@@ -273,6 +273,20 @@ document.getElementById("openMemoryFromSettings")?.addEventListener("click", () 
     window.dispatchEvent(new CustomEvent("forma:open-memory"));
 });
 
+const clearAllChatsBtn = document.getElementById("clearAllChatsBtn");
+clearAllChatsBtn?.addEventListener("click", async () => {
+    if (!window.formaClearAllChats) return;
+    clearAllChatsBtn.disabled = true;
+    try {
+        await window.formaClearAllChats();
+        settingsDialog.close();
+    } catch (error) {
+        window.formaShowError?.("Не удалось очистить диалоги: " + (error?.message || "ошибка"));
+    } finally {
+        clearAllChatsBtn.disabled = false;
+    }
+});
+
 const accentGrid = document.getElementById("settingsAccentGrid");
 
 function renderAccentGrid() {

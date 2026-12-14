@@ -443,17 +443,17 @@ function takeInlineFigure(pool, src, alt) {
 function safeDataImageUrl(value) {
     if (typeof value !== "string") return "";
     const compact = value.trim().replace(/\s+/g, "");
-    return /^data:image\/(?:jpeg|jpg|png|webp|gif|bmp|avif);base64,[a-z0-9+/]+=*$/i.test(compact) ? compact : "";
+    return /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+=*$/i.test(compact) ? compact : "";
 }
 
 function safeGeneratedImageUrl(value) {
     if (typeof value !== "string") return "";
     const trimmed = value.trim();
-    if (/^\/uploads\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(trimmed)) return trimmed;
+    if (/^\/(?:uploads|generated|api\/generated)\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(trimmed)) return trimmed;
     if (/^https?:\/\//i.test(trimmed)) {
         try {
             const parsed = new URL(trimmed);
-            if (parsed.origin === window.location.origin && /^\/uploads\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(parsed.pathname)) {
+            if (parsed.origin === window.location.origin && /^\/(?:uploads|generated|api\/generated)\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(parsed.pathname)) {
                 return parsed.pathname;
             }
         } catch {}
@@ -1527,6 +1527,11 @@ function openAttachmentViewer(attachment) {
             showToast("Предпросмотр изображения недоступен.");
             return;
         }
+        viewerImage.onerror = () => {
+            viewerImage.onerror = null;
+            if (attachmentViewer.open) attachmentViewer.close();
+            showToast("Предпросмотр изображения недоступен.");
+        };
         viewerImage.src = imageSrc;
         viewerImageViewport.hidden = false;
     } else if ((attachment.kind === "code" || attachment.kind === "pdf") && typeof attachment.text === "string") {
@@ -1596,7 +1601,19 @@ function toggleAttachmentViewerFullscreen() {
 
 async function openPendingFilePreview(file) {
     if (!file) return;
-    if (file.type.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || "")) {
+    if (file.type.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(file.name || "")) {
+        try {
+            const dataUrl = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ""));
+                reader.onerror = () => reject(new Error("read failed"));
+                reader.readAsDataURL(file);
+            });
+            if (dataUrl) {
+                openAttachmentViewer({ name: file.name, kind: "image", previewData: dataUrl });
+                return;
+            }
+        } catch {}
         const objectUrl = URL.createObjectURL(file);
         openAttachmentViewer({ name: file.name, kind: "image", url: objectUrl });
         return;
@@ -2647,6 +2664,18 @@ document.getElementById("accountDialogClose")?.addEventListener("click", () => {
 window.formaGetChats = () => chats;
 window.formaOpenChat = openChat;
 window.formaOpenAttachment = openAttachmentViewer;
+window.formaClearAllChats = async () => {
+    if (window.formaUser && !window.formaUser.isGuest) {
+        await api("/api/chats", { method: "DELETE" });
+    }
+    chats = [];
+    activeId = null;
+    localStorage.removeItem(scopedStorageKey(chatsKey));
+    localStorage.removeItem(scopedStorageKey(activeChatKey));
+    localStorage.removeItem(scopedStorageKey("forma-ai-memory-all-synced"));
+    renderHistory();
+    showWelcome();
+};
 
 function syncScrollToBottomButton() {
     if (!scrollToBottomButton || !conversation) return;

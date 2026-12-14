@@ -1717,6 +1717,20 @@ app.patch("/api/chats/:id", async (req, res) => {
     }
 });
 
+app.delete("/api/chats", async (req, res) => {
+    if (req.user.isGuest) return res.status(403).json({ error: "Удаление диалогов доступно после входа в аккаунт." });
+    try {
+        await updateChats(req.user.id, (chats) => {
+            chats.length = 0;
+            return true;
+        });
+        res.status(204).end();
+    } catch (error) {
+        console.error("Bulk chat deletion failed:", error.message);
+        res.status(500).json({ error: "Не удалось очистить диалоги." });
+    }
+});
+
 app.delete("/api/chats/:id", async (req, res) => {
     if (req.user.isGuest) return res.status(403).json({ error: "Удаление диалогов доступно после входа в аккаунт." });
     if (!UUID_PATTERN.test(String(req.params.id || ""))) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
@@ -2855,6 +2869,15 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                         <button class="settings-action-btn" id="openMemoryFromSettings" type="button"><i class="fa-regular fa-pen-to-square"></i><span>Открыть</span></button>
                     </div>
                 </div>
+                <div class="settings-card">
+                    <div class="settings-row">
+                        <div class="settings-row-copy">
+                            <strong>Очистить все диалоги и файлы</strong>
+                            <small>Удалить всю историю чатов и прикреплённые файлы из этого аккаунта.</small>
+                        </div>
+                        <button class="settings-action-btn" id="clearAllChatsBtn" type="button"><i class="fa-solid fa-trash-can"></i><span>Очистить</span></button>
+                    </div>
+                </div>
             </section>
             <section class="settings-view" data-view="appearance">
                 <div class="settings-card">
@@ -3003,12 +3026,12 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
     setTimeout(() => toast.remove(), 2800);
 });
 </script>
-<script src="/static/settings.js?v=15" defer></script>
+<script src="/static/settings.js?v=16" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
-<script src="/static/gemini-client.js?v=33" defer></script>
+<script src="/static/gemini-client.js?v=34" defer></script>
 <script src="/static/ag-ui.js?v=8" defer></script>
-<script src="/static/i18n.js?v=4" defer></script>
+<script src="/static/i18n.js?v=5" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;
