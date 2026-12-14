@@ -2559,7 +2559,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=34">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=35">
 </head>
 <body>
 <div class="app">
@@ -2697,6 +2697,13 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 </div><div class="composer-right-tools"><button class="send" id="sendButton" type="submit" title="Отправить" aria-label="Отправить"><i class="fa-solid fa-arrow-up"></i></button></div></div></form><p class="footnote">Forma · Gemini · <span id="modeLabel">Подключение…</span></p></div>
         </section>
     </main>
+</div>
+<div class="ag-drop-overlay" id="agDropOverlay" hidden aria-hidden="true">
+    <div class="ag-drop-card">
+        <span class="ag-drop-icon" aria-hidden="true"><i class="fa-solid fa-file-circle-plus"></i></span>
+        <strong id="agDropTitle">Перетащите файлы сюда</strong>
+        <small id="agDropSub">Изображения, код, PDF и документы</small>
+    </div>
 </div>
 <dialog class="account-dialog" id="accountDialog" aria-labelledby="accountDialogTitle">
     <section class="account-panel">
@@ -3029,9 +3036,9 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=16" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=6" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
-<script src="/static/gemini-client.js?v=36" defer></script>
+<script src="/static/gemini-client.js?v=37" defer></script>
 <script src="/static/ag-ui.js?v=8" defer></script>
-<script src="/static/i18n.js?v=12" defer></script>
+<script src="/static/i18n.js?v=13" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;

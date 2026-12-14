@@ -2403,6 +2403,61 @@ input.addEventListener("paste", (event) => {
     }
     addPendingAttachments(pastedImages);
 });
+
+const dropOverlay = document.getElementById("agDropOverlay");
+const composerBox = document.getElementById("composer");
+let fileDragDepth = 0;
+
+function hasDraggedFiles(event) {
+    const types = event.dataTransfer?.types;
+    if (!types) return false;
+    return Array.from(types).includes("Files");
+}
+
+function setDropOverlayVisible(visible) {
+    if (!dropOverlay) return;
+    if (visible) {
+        dropOverlay.hidden = false;
+        requestAnimationFrame(() => dropOverlay.classList.add("is-visible"));
+    } else {
+        dropOverlay.classList.remove("is-visible");
+        dropOverlay.hidden = true;
+    }
+    composerBox?.classList.toggle("is-dragover", visible);
+}
+
+document.addEventListener("dragenter", (event) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    fileDragDepth++;
+    setDropOverlayVisible(true);
+});
+
+document.addEventListener("dragover", (event) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+});
+
+document.addEventListener("dragleave", (event) => {
+    if (!hasDraggedFiles(event)) return;
+    fileDragDepth = Math.max(0, fileDragDepth - 1);
+    if (fileDragDepth === 0) setDropOverlayVisible(false);
+});
+
+document.addEventListener("drop", (event) => {
+    if (!hasDraggedFiles(event)) return;
+    event.preventDefault();
+    fileDragDepth = 0;
+    setDropOverlayVisible(false);
+    const dropped = [...(event.dataTransfer?.files || [])];
+    if (!dropped.length) return;
+    if (window.formaUser?.isGuest) {
+        showToast("В гостевом режиме вложения недоступны. Войдите в аккаунт.");
+        return;
+    }
+    addPendingAttachments(dropped);
+});
 input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey) {
         event.preventDefault();
