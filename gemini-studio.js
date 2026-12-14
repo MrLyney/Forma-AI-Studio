@@ -2527,7 +2527,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=28">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=29">
 </head>
 <body>
 <div class="app">
@@ -2796,8 +2796,15 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                         <button class="settings-action-btn" id="settingsModelsRetry" type="button"><i class="fa-solid fa-arrows-rotate"></i><span>Проверить API</span></button>
                     </div>
                     <div class="settings-select-row">
-                        <label for="settingsModelSelect">Активная модель по умолчанию</label>
-                        <select class="settings-select" id="settingsModelSelect" disabled><option value="">Проверка моделей…</option></select>
+                        <label for="settingsModelDropdownBtn">Активная модель по умолчанию</label>
+                        <div class="ag-dropdown settings-model-dd" id="settingsModelDropdown">
+                            <button class="ag-pill-btn settings-select-trigger" id="settingsModelDropdownBtn" type="button" aria-haspopup="listbox" aria-expanded="false" disabled>
+                                <span class="settings-select-label" id="settingsModelDropdownLabel">Проверка моделей…</span>
+                                <i class="fa-solid fa-chevron-down settings-select-chevron" aria-hidden="true"></i>
+                            </button>
+                            <div class="ag-dropdown-menu settings-select-menu" id="settingsModelDropdownMenu" role="listbox"></div>
+                        </div>
+                        <select class="settings-select" id="settingsModelSelect" hidden disabled><option value="">Проверка моделей…</option></select>
                     </div>
                     <div class="settings-verified-grid" id="settingsVerifiedGrid"></div>
                 </div>
@@ -2959,11 +2966,11 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
     setTimeout(() => toast.remove(), 2800);
 });
 </script>
-<script src="/static/settings.js?v=11" defer></script>
+<script src="/static/settings.js?v=12" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
 <script src="/static/gemini-client.js?v=29" defer></script>
-<script src="/static/ag-ui.js?v=5" defer></script>
+<script src="/static/ag-ui.js?v=6" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;

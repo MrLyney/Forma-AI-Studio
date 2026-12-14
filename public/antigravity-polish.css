@@ -2636,11 +2636,27 @@ html[data-theme="dark"] input[type="date"] {
     }
 
     .settings-select,
-    .settings-model-select {
+    .settings-model-select,
+    .settings-model-dd {
         min-width: 0 !important;
         max-width: 100% !important;
         width: 100% !important;
         box-sizing: border-box !important;
+    }
+
+    .settings-select-trigger {
+        width: 100% !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        padding: 0 10px !important;
+        justify-content: space-between !important;
+        font-size: 11.5px !important;
+    }
+
+    .settings-select-menu {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
     }
 
     .settings-action-btn {
@@ -4888,6 +4904,57 @@ html[data-theme="dark"] .settings-card {
     color: var(--ink);
     font: 500 12px/1.3 var(--ag-font);
     cursor: pointer;
+}
+
+.settings-model-dd {
+    position: relative;
+    min-width: 240px;
+    max-width: 320px;
+    width: 100%;
+}
+
+.settings-select-trigger {
+    width: 100%;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    text-align: left;
+}
+
+.settings-select-label {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-select-chevron {
+    font-size: 11px;
+    color: var(--muted);
+    flex: 0 0 auto;
+    transition: transform 0.18s ease;
+}
+
+.settings-model-dd.open .settings-select-chevron {
+    transform: rotate(180deg);
+}
+
+.settings-select-menu {
+    top: calc(100% + 6px);
+    bottom: auto;
+    left: 0;
+    right: 0;
+    width: 100%;
+    min-width: 0;
+    max-height: min(260px, 42dvh);
+    overflow-y: auto;
+    z-index: 40;
 }
 
 .settings-action-btn {

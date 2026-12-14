@@ -57,12 +57,72 @@ document.querySelectorAll(".settings-tab").forEach((tab) => {
 
 const crossMemorySetting = document.getElementById("settingsCrossMemory");
 const modelSetting = document.getElementById("settingsModelSelect");
+const modelDropdown = document.getElementById("settingsModelDropdown");
+const modelDropdownBtn = document.getElementById("settingsModelDropdownBtn");
+const modelDropdownLabel = document.getElementById("settingsModelDropdownLabel");
+const modelDropdownMenu = document.getElementById("settingsModelDropdownMenu");
 const modelStatus = document.getElementById("settingsModelStatus");
 const modelRetry = document.getElementById("settingsModelsRetry");
 const webSearchSetting = document.getElementById("settingsWebSearch");
 let modelCatalogLoaded = false;
 let modelCatalogLoading = false;
 let verifiedModelsList = [];
+
+function closeSettingsModelDropdown() {
+    if (!modelDropdown || !modelDropdownBtn) return;
+    modelDropdown.classList.remove("open");
+    modelDropdownBtn.setAttribute("aria-expanded", "false");
+}
+
+function syncSettingsModelDropdown() {
+    if (!modelSetting || !modelDropdownBtn || !modelDropdownLabel || !modelDropdownMenu) return;
+    const options = [...modelSetting.options];
+    const selected = options.find((o) => o.value === modelSetting.value) || options[0];
+    modelDropdownBtn.disabled = Boolean(modelSetting.disabled);
+    modelDropdownLabel.textContent = selected ? selected.textContent : "Проверка моделей…";
+    modelDropdownMenu.replaceChildren();
+    options.forEach((opt, index) => {
+        if (!opt.value) return;
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "ag-menu-item" + (opt.value === modelSetting.value ? " active" : "");
+        item.dataset.value = opt.value;
+        item.style.setProperty("--ag-floor", String(index + 1));
+        const modelObj = verifiedModelsList.find((m) => m.id === opt.value);
+        item.innerHTML = `
+            <span class="ag-menu-text"><strong></strong><small></small></span>
+            <i class="fa-solid fa-check ag-menu-check" aria-hidden="true"></i>
+        `;
+        item.querySelector("strong").textContent = modelObj ? modelObj.name : opt.textContent;
+        item.querySelector("small").textContent = opt.value;
+        item.addEventListener("click", () => {
+            closeSettingsModelDropdown();
+            if (opt.value !== modelSetting.value) {
+                modelSetting.value = opt.value;
+                selectVerifiedModel(opt.value);
+            }
+        });
+        modelDropdownMenu.appendChild(item);
+    });
+}
+
+modelDropdownBtn?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (modelDropdownBtn.disabled || !modelDropdown) return;
+    const nextOpen = !modelDropdown.classList.contains("open");
+    modelDropdown.classList.toggle("open", nextOpen);
+    modelDropdownBtn.setAttribute("aria-expanded", String(nextOpen));
+});
+
+document.addEventListener("click", (event) => {
+    if (modelDropdown && !modelDropdown.contains(event.target)) closeSettingsModelDropdown();
+});
+
+document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") closeSettingsModelDropdown();
+});
+
+window.addEventListener("forma:settings-model-sync", syncSettingsModelDropdown);
 
 function syncAiSettings(user = window.formaUser) {
     if (!user || user.isGuest) return;
@@ -75,6 +135,7 @@ function syncAiSettings(user = window.formaUser) {
         }
     }
     if (webSearchSetting) webSearchSetting.checked = preferences.webSearchEnabled !== false;
+    syncSettingsModelDropdown();
     renderVerifiedCards(preferences.model);
 }
 
@@ -82,6 +143,7 @@ async function selectVerifiedModel(requestedModel) {
     if (!requestedModel || !modelSetting) return;
     const previousModel = window.formaUser?.preferences?.model || modelSetting.value;
     modelSetting.disabled = true;
+    syncSettingsModelDropdown();
     modelStatus.textContent = `Переключаю на ${requestedModel}…`;
     try {
         const user = await window.formaUpdatePreferences({ model: requestedModel });
@@ -93,6 +155,7 @@ async function selectVerifiedModel(requestedModel) {
         modelStatus.textContent = "Не удалось сохранить модель: " + error.message;
     } finally {
         modelSetting.disabled = false;
+        syncSettingsModelDropdown();
     }
 }
 
@@ -152,6 +215,7 @@ async function loadModelCatalog(force = false) {
         modelCatalogLoading = false;
         if (modelRetry) modelRetry.classList.remove("is-spinning");
         modelSetting.disabled = !modelCatalogLoaded;
+        syncSettingsModelDropdown();
     }
 }
 

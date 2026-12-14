@@ -213,6 +213,7 @@
             const settingsSelect = document.getElementById("settingsModelSelect");
             if (settingsSelect && [...settingsSelect.options].some((o) => o.value === modelId)) {
                 settingsSelect.value = modelId;
+                window.dispatchEvent(new CustomEvent("forma:settings-model-sync"));
             }
             if (persistPref && window.formaUser && !window.formaUser.isGuest) {
                 window.formaUpdatePreferences?.({ model: modelId }).catch(() => {});
