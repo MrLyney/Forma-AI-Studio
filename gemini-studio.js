@@ -30,10 +30,13 @@ import { promisify } from "node:util";
 import { DatabaseSync } from "node:sqlite";
 
 const app = express();
+app.disable("x-powered-by");
 const PORT = Number(process.env.FORMA_PORT) || 4000;
 const HOST = process.env.FORMA_HOST || "127.0.0.1";
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
 const MODEL_NAME_PATTERN = /^(?:gemini|gemma|learnlm)-[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const USER_ID_PATTERN = /^(?:guest-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_AUTOMATIC_CONTINUATIONS = 8;
 const MAX_CODE_SIZE = 50_000;
 const MAX_CODE_OUTPUT = 24_000;
@@ -61,6 +64,8 @@ const authAttempts = new Map();
 await mkdir(DATA_DIRECTORY, { recursive: true });
 const authDatabase = new DatabaseSync(join(DATA_DIRECTORY, "accounts.sqlite"));
 authDatabase.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA busy_timeout = 5000;
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
@@ -85,6 +90,12 @@ authDatabase.exec(`
 `);
 authDatabase.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
 authDatabase.prepare("DELETE FROM guest_sessions WHERE expires_at <= ?").run(Date.now());
+const sessionCleanupInterval = setInterval(() => {
+    const now = Date.now();
+    authDatabase.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
+    authDatabase.prepare("DELETE FROM guest_sessions WHERE expires_at <= ?").run(now);
+}, 60 * 60 * 1000);
+sessionCleanupInterval.unref?.();
 const systemPrompt = `Ты Forma — внимательный и дружелюбный AI-ассистент. По умолчанию отвечай на русском языке, ясно и по делу; переходи на язык пользователя, если он пишет на другом языке.
 
 Форматирование:
@@ -679,7 +690,122 @@ async function executeLocalCode(language, source) {
     }
 }
 
+const CSP_POLICY = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-src 'self' blob: data:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+    "form-action 'self'"
+].join("; ");
+
+app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+    res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+    res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+    res.setHeader("Content-Security-Policy", CSP_POLICY);
+    if (req.path.startsWith("/api/")) {
+        res.setHeader("Cache-Control", "no-store");
+    }
+    next();
+});
+
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+function sanitizeBodyValue(value, depth = 0) {
+    if (depth > 8 || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) value[i] = sanitizeBodyValue(value[i], depth + 1);
+        return value;
+    }
+    for (const key of Object.keys(value)) {
+        if (DANGEROUS_KEYS.has(key)) {
+            delete value[key];
+        } else {
+            value[key] = sanitizeBodyValue(value[key], depth + 1);
+        }
+    }
+    return value;
+}
+
+function verifySameOrigin(req, res, next) {
+    if (!["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) return next();
+    const fetchSite = String(req.headers["sec-fetch-site"] || "").toLowerCase();
+    if (fetchSite === "cross-site") {
+        return res.status(403).json({ error: "Межсайтовые запросы запрещены." });
+    }
+    const host = String(req.headers.host || "").toLowerCase();
+    const originHeader = req.headers.origin;
+    const refererHeader = req.headers.referer;
+    const sourceUrl = originHeader || refererHeader;
+    if (sourceUrl && host) {
+        try {
+            const parsed = new URL(sourceUrl);
+            if (parsed.host.toLowerCase() !== host) {
+                return res.status(403).json({ error: "Запрос отклонён политикой источника." });
+            }
+        } catch {
+            return res.status(403).json({ error: "Некорректный заголовок источника." });
+        }
+    }
+    next();
+}
+
+function createRateLimiter({ windowMs, max, message }) {
+    const store = new Map();
+    return (req, res, next) => {
+        const key = req.ip || req.socket.remoteAddress || "unknown";
+        const now = Date.now();
+        const entry = store.get(key);
+        if (entry && now - entry.startedAt < windowMs && entry.count >= max) {
+            const retryAfter = Math.max(1, Math.ceil((windowMs - (now - entry.startedAt)) / 1000));
+            res.setHeader("Retry-After", String(retryAfter));
+            return res.status(429).json({ error: message });
+        }
+        if (!entry || now - entry.startedAt >= windowMs) {
+            store.set(key, { startedAt: now, count: 1 });
+        } else {
+            entry.count++;
+        }
+        if (store.size > 2000) {
+            for (const [k, item] of store) {
+                if (now - item.startedAt >= windowMs) store.delete(k);
+            }
+        }
+        next();
+    };
+}
+
+const apiGeneralLimit = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 240,
+    message: "Слишком много запросов. Подождите минуту."
+});
+const guestRateLimit = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    message: "Слишком много гостевых сессий. Попробуйте позже."
+});
+const aiRateLimit = createRateLimiter({
+    windowMs: 5 * 60 * 1000,
+    max: 45,
+    message: "Слишком частые запросы к ИИ. Подождите немного."
+});
+
 app.use(express.json({ limit: "24mb" }));
+app.use("/api/", (req, res, next) => {
+    if (req.body && typeof req.body === "object") sanitizeBodyValue(req.body);
+    next();
+});
+app.use("/api/", verifySameOrigin);
+app.use("/api/", apiGeneralLimit);
 app.use("/static", express.static(PUBLIC_DIRECTORY));
 app.use("/vendor/fontawesome", express.static("node_modules/@fortawesome/fontawesome-free"));
 app.use("/vendor/marked", express.static("node_modules/marked/lib"));
@@ -751,25 +877,11 @@ function clearSessionCookie(res) {
     res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
 }
 
-function authRateLimit(req, res, next) {
-    const key = req.ip || req.socket.remoteAddress || "unknown";
-    const now = Date.now();
-    const attempt = authAttempts.get(key);
-    if (attempt && now - attempt.startedAt < AUTH_RATE_WINDOW_MS && attempt.count >= AUTH_RATE_LIMIT) {
-        return res.status(429).json({ error: "Слишком много попыток. Попробуйте позже." });
-    }
-    if (!attempt || now - attempt.startedAt >= AUTH_RATE_WINDOW_MS) {
-        authAttempts.set(key, { startedAt: now, count: 1 });
-    } else {
-        attempt.count++;
-    }
-    if (authAttempts.size > 1000) {
-        for (const [ip, entry] of authAttempts) {
-            if (now - entry.startedAt >= AUTH_RATE_WINDOW_MS) authAttempts.delete(ip);
-        }
-    }
-    next();
-}
+const authRateLimit = createRateLimiter({
+    windowMs: AUTH_RATE_WINDOW_MS,
+    max: AUTH_RATE_LIMIT,
+    message: "Слишком много попыток. Попробуйте позже."
+});
 
 function requireAuth(req, res, next) {
     const token = readCookie(req, SESSION_COOKIE);
@@ -993,7 +1105,7 @@ app.post("/api/auth/logout", (req, res) => {
     res.status(204).end();
 });
 
-app.get("/api/guest/session", (req, res) => {
+app.get("/api/guest/session", guestRateLimit, (req, res) => {
     const account = findAccountFromCookie(req);
     if (account) return res.json({ user: account, guest: false });
     let guest = findGuestFromCookie(req);
@@ -1020,19 +1132,21 @@ app.use("/api/code", requireAuth);
 app.use("/api/chats", requireChatAccess);
 app.use("/api/chat", requireChatAccess);
 
-app.get("/uploads/:filename", (req, res) => {
+app.get("/uploads/:filename", requireChatAccess, (req, res) => {
     const filename = String(req.params.filename || "");
     if (!/^[a-z0-9_-]+\.(?:png|jpe?g|webp|gif)$/i.test(filename)) {
         return res.status(400).json({ error: "Некорректное имя файла." });
     }
     const filePath = join(UPLOADS_DIRECTORY, filename);
-    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
     return res.sendFile(filePath, (err) => {
         if (err && !res.headersSent) res.status(404).json({ error: "Изображение не найдено." });
     });
 });
 
-app.post("/api/memory/synthesize", requireAuth, async (req, res) => {
+app.post("/api/memory/synthesize", requireAuth, aiRateLimit, async (req, res) => {
     if (!gemini) return res.json({ memory: req.body?.currentMemory || "", changed: false });
     const currentMemory = typeof req.body?.currentMemory === "string" ? req.body.currentMemory.trim().slice(0, 12000) : "";
     const userMessage = typeof req.body?.userMessage === "string" ? req.body.userMessage.trim().slice(0, 4000) : "";
@@ -1069,7 +1183,7 @@ ${currentMemory || "(пока пусто)"}
     }
 });
 
-app.post("/api/memory/rebuild", requireAuth, async (req, res) => {
+app.post("/api/memory/rebuild", requireAuth, aiRateLimit, async (req, res) => {
     const currentMemory = typeof req.body?.currentMemory === "string" ? req.body.currentMemory.trim().slice(0, 12000) : "";
     if (!gemini || req.user.isGuest) return res.json({ memory: currentMemory, totalChats: 0 });
     try {
@@ -1158,8 +1272,12 @@ async function loadChats(userId) {
 }
 
 function chatHistoryFile(userId) {
-    const directory = userId.startsWith("guest-") ? "guests" : "accounts";
-    return join(DATA_DIRECTORY, directory, userId, "chats.json");
+    const safeId = String(userId || "");
+    if (!USER_ID_PATTERN.test(safeId)) {
+        throw new Error("Invalid user identifier");
+    }
+    const directory = safeId.startsWith("guest-") ? "guests" : "accounts";
+    return join(DATA_DIRECTORY, directory, safeId, "chats.json");
 }
 
 async function writeChats(userId, chats) {
@@ -1562,6 +1680,7 @@ app.post("/api/chats/import", async (req, res) => {
 
 app.patch("/api/chats/:id", async (req, res) => {
     if (req.user.isGuest) return res.status(403).json({ error: "Изменение настроек диалогов доступно после входа в аккаунт." });
+    if (!UUID_PATTERN.test(String(req.params.id || ""))) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
     const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 80) : null;
     const pinned = typeof req.body?.pinned === "boolean" ? req.body.pinned : null;
     if (title === "" ) return res.status(400).json({ error: "Название не может быть пустым." });
@@ -1584,6 +1703,7 @@ app.patch("/api/chats/:id", async (req, res) => {
 
 app.delete("/api/chats/:id", async (req, res) => {
     if (req.user.isGuest) return res.status(403).json({ error: "Удаление диалогов доступно после входа в аккаунт." });
+    if (!UUID_PATTERN.test(String(req.params.id || ""))) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
     try {
         const deleted = await updateChats(req.user.id, (chats) => {
             const index = chats.findIndex((item) => item.id === req.params.id);
@@ -1755,7 +1875,7 @@ function detectActiveResponseTask(reply, { isContinuation = false } = {}) {
     return { task: "writing", label: isContinuation ? "Продолжаю ответ…" : "Заполняю ответ…" };
 }
 
-app.post("/api/chat", async (req, res) => {
+app.post("/api/chat", aiRateLimit, async (req, res) => {
     const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     const memory = !req.user.isGuest && typeof req.body?.memory === "string" ? req.body.memory.trim().slice(0, 12000) : "";
     const chatId = typeof req.body?.chatId === "string" ? req.body.chatId : "";
@@ -2848,7 +2968,25 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 </body>
 </html>`;
 
-app.listen(PORT, HOST, () => {
-    console.log(`[FORMA]: Gemini studio listening at http://${HOST}:${PORT}`);
-    console.log(`[FORMA]: ${gemini ? `Model ${MODEL} connected` : "Demo mode; set GEMINI_API_KEY in .env."}`);
+app.use((err, req, res, _next) => {
+    if (err?.type === "entity.too.large") {
+        return res.status(413).json({ error: "Размер запроса превышает допустимый лимит." });
+    }
+    if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+        return res.status(400).json({ error: "Некорректный формат JSON." });
+    }
+    console.error("Unhandled request error:", err?.message || err);
+    if (!res.headersSent) {
+        res.status(500).json({ error: "Внутренняя ошибка сервера." });
+    }
 });
+
+export { app, authDatabase };
+
+const isMainModule = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMainModule) {
+    app.listen(PORT, HOST, () => {
+        console.log(`[FORMA]: Gemini studio listening at http://${HOST}:${PORT}`);
+        console.log(`[FORMA]: ${gemini ? `Model ${MODEL} connected` : "Demo mode; set GEMINI_API_KEY in .env."}`);
+    });
+}
