@@ -83,7 +83,7 @@ function setCurrentUser(user) {
     accountMenu.querySelector('[data-account-action="signin"]').hidden = !isGuest;
     accountMenu.querySelector('[data-account-action="preferences"]').hidden = isGuest || !user;
     accountMenu.querySelector('[data-account-action="memory"]').hidden = isGuest || !user;
-    accountMenu.querySelector('[data-account-action="settings"]').hidden = isGuest || !user;
+    accountMenu.querySelector('[data-account-action="settings"]').hidden = !user;
     accountMenu.querySelector('[data-account-action="switch"]').hidden = isGuest || !user;
     accountMenu.querySelector('[data-account-action="logout"]').hidden = isGuest || !user;
 }

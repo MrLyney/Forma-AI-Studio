@@ -2567,7 +2567,6 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
     <aside class="sidebar">
         <div class="sidebar-top">
             <a class="brand" href="/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span class="brand-name">forma<b>.</b></span></a>
-            <button class="icon-button" id="agQuickSettings" type="button" title="Настройки" aria-label="Настройки"><i class="fa-solid fa-gear"></i></button>
         </div>
         <button class="new-chat" id="newChat" type="button"><span class="new-chat-left"><i class="fa-solid fa-plus"></i><span>Новый диалог</span></span></button>
         <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="text" autocomplete="off" placeholder="Поиск" aria-label="Поиск по диалогам и файлам"><button type="button" class="sidebar-search-clear" id="sidebarSearchClear" aria-label="Очистить поиск" title="Очистить поиск" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
@@ -3033,7 +3032,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 </script>
 <script src="/static/settings.js?v=16" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
-<script src="/static/accounts.js?v=4" defer></script>
+<script src="/static/accounts.js?v=5" defer></script>
 <script src="/static/gemini-client.js?v=37" defer></script>
 <script src="/static/ag-ui.js?v=8" defer></script>
 <script src="/static/i18n.js?v=14" defer></script>
