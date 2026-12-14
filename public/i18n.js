@@ -399,6 +399,11 @@
             en: (_, n) => `Chat ${n}`
         },
         {
+            re: /^(Слой рассуждений|Механизм внимания|Синтаксис и код|Веб-граундинг) #(\d+)$/,
+            uk: (_, label, n) => `${PHRASES[label]?.uk || label} #${n}`,
+            en: (_, label, n) => `${PHRASES[label]?.en || label} #${n}`
+        },
+        {
             re: /^(\d+) мс$/,
             uk: (_, n) => `${n} мс`,
             en: (_, n) => `${n} ms`
@@ -535,7 +540,7 @@
     window.formaT = (ruText) => {
         const lang = getSavedLang();
         if (lang === "ru") return ruText;
-        return PHRASES[ruText]?.[lang] || ruText;
+        return PHRASES[ruText]?.[lang] || translateDynamic(ruText, lang) || ruText;
     };
 
     applyLanguage(getSavedLang());
