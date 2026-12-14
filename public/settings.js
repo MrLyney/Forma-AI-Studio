@@ -94,8 +94,8 @@ function syncSettingsModelDropdown() {
             <span class="ag-menu-text"><strong></strong><small></small></span>
             <i class="fa-solid fa-check ag-menu-check" aria-hidden="true"></i>
         `;
-        item.querySelector("strong").textContent = modelObj ? modelObj.name : opt.textContent;
-        item.querySelector("small").textContent = opt.value;
+        item.querySelector("strong").textContent = opt.value === "auto" ? "Авто" : (modelObj ? modelObj.name : opt.textContent);
+        item.querySelector("small").textContent = opt.value === "auto" ? "Умный выбор модели под задачу" : opt.value;
         item.addEventListener("click", () => {
             closeSettingsModelDropdown();
             if (opt.value !== modelSetting.value) {
@@ -150,7 +150,9 @@ async function selectVerifiedModel(requestedModel) {
     try {
         const user = await window.formaUpdatePreferences({ model: requestedModel });
         modelSetting.value = user.preferences.model;
-        modelStatus.textContent = `Активная модель: ${user.preferences.model} (проверено API)`;
+        modelStatus.textContent = user.preferences.model === "auto"
+            ? "Активный режим: Авто (умный подбор модели)"
+            : `Активная модель: ${user.preferences.model} (проверено API)`;
         renderVerifiedCards(user.preferences.model);
     } catch (error) {
         modelSetting.value = previousModel;
@@ -200,10 +202,11 @@ async function loadModelCatalog(force = false) {
             throw new Error("На этом API-ключе не найдено доступных рабочих моделей.");
         }
         verifiedModelsList = data.models;
-        modelSetting.replaceChildren(...data.models.map((m) => new Option(`${m.name} (${m.id})`, m.id)));
+        const autoOption = new Option("Авто (умный подбор)", "auto");
+        modelSetting.replaceChildren(autoOption, ...data.models.map((m) => new Option(`${m.name} (${m.id})`, m.id)));
         modelCatalogLoaded = true;
         const savedModel = window.formaUser?.preferences?.model || "";
-        if (savedModel && !data.models.some((m) => m.id === savedModel) && data.models[0]) {
+        if (savedModel && savedModel !== "auto" && !data.models.some((m) => m.id === savedModel) && data.models[0]) {
             await selectVerifiedModel(data.models[0].id);
         } else {
             syncAiSettings();

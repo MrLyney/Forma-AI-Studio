@@ -830,7 +830,7 @@ function parsePreferences(value) {
                 .map(([key]) => [key, parsed[key]])),
             onboardingComplete: parsed.onboardingComplete === true,
             shareRecentChats: parsed.shareRecentChats !== false,
-            model: typeof parsed.model === "string" && MODEL_NAME_PATTERN.test(parsed.model) ? parsed.model : MODEL,
+            model: typeof parsed.model === "string" && (parsed.model === "auto" || MODEL_NAME_PATTERN.test(parsed.model)) ? parsed.model : MODEL,
             webSearchEnabled: parsed.webSearchEnabled !== false
         };
     } catch {
@@ -993,7 +993,7 @@ function validatePreferences(source) {
         result.onboardingComplete = source.onboardingComplete;
     }
     if (source.model !== undefined) {
-        if (typeof source.model !== "string" || !MODEL_NAME_PATTERN.test(source.model)) return null;
+        if (typeof source.model !== "string" || (source.model !== "auto" && !MODEL_NAME_PATTERN.test(source.model))) return null;
         result.model = source.model;
     }
     if (source.webSearchEnabled !== undefined) {
@@ -1888,7 +1888,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
     const requestedModel = rawModelReq === "auto"
         ? "auto"
         : MODEL_NAME_PATTERN.test(rawModelReq) ? rawModelReq : "";
-    const fallbackModel = req.user.preferences.model || MODEL;
+    const prefModel = req.user.preferences.model;
+    const fallbackModel = prefModel && prefModel !== "auto" ? prefModel : MODEL;
     const webSearchOverride = typeof req.body?.webSearch === "boolean" ? req.body.webSearch : null;
     const showThinking = !req.user.isGuest && req.body?.showThinking === true;
     const THINKING_BUDGETS = { eco: 0, low: 1024, medium: 4096, high: 8192, extra_high: 16384, ultra: 24576 };
@@ -1920,7 +1921,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const shoppingSearch = searchRequest && isShoppingSearch(originalUserMessage);
         const visualSearch = searchRequest && wantsVisualImages(originalUserMessage);
         const availableModels = (requestedModel === "auto" && gemini) ? await getCachedAvailableModels() : [];
-        const routing = selectOptimalResources(originalUserMessage, attachments, availableModels, fallbackModel, requestedModel || fallbackModel, requestedStrength, showThinking);
+        const effectiveRequested = requestedModel || (prefModel === "auto" ? "auto" : fallbackModel);
+        const routing = selectOptimalResources(originalUserMessage, attachments, availableModels, fallbackModel, effectiveRequested, requestedStrength, showThinking);
         requestModel = routing.model;
         const thinkingStrength = routing.thinkingStrength;
         const requestedCodeLineCount = extractRequestedCodeLineCount(originalUserMessage);
@@ -2966,11 +2968,11 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
     setTimeout(() => toast.remove(), 2800);
 });
 </script>
-<script src="/static/settings.js?v=13" defer></script>
+<script src="/static/settings.js?v=14" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
 <script src="/static/gemini-client.js?v=30" defer></script>
-<script src="/static/ag-ui.js?v=6" defer></script>
+<script src="/static/ag-ui.js?v=7" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;

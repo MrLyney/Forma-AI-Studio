@@ -209,15 +209,13 @@
         modelList?.querySelectorAll(".ag-menu-item[data-model-id]").forEach((item) => {
             item.classList.toggle("active", item.dataset.modelId === modelId);
         });
-        if (modelId !== "auto") {
-            const settingsSelect = document.getElementById("settingsModelSelect");
-            if (settingsSelect && [...settingsSelect.options].some((o) => o.value === modelId)) {
-                settingsSelect.value = modelId;
-                window.dispatchEvent(new CustomEvent("forma:settings-model-sync"));
-            }
-            if (persistPref && window.formaUser && !window.formaUser.isGuest) {
-                window.formaUpdatePreferences?.({ model: modelId }).catch(() => {});
-            }
+        const settingsSelect = document.getElementById("settingsModelSelect");
+        if (settingsSelect && [...settingsSelect.options].some((o) => o.value === modelId)) {
+            settingsSelect.value = modelId;
+            window.dispatchEvent(new CustomEvent("forma:settings-model-sync"));
+        }
+        if (persistPref && window.formaUser && !window.formaUser.isGuest) {
+            window.formaUpdatePreferences?.({ model: modelId }).catch(() => {});
         }
     }
 
