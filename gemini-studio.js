@@ -2559,7 +2559,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=35">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=36">
 </head>
 <body>
 <div class="app">
@@ -2567,6 +2567,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
     <aside class="sidebar">
         <div class="sidebar-top">
             <a class="brand" href="/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span class="brand-name">forma<b>.</b></span></a>
+            <button class="icon-button" id="agQuickSettings" type="button" title="Настройки" aria-label="Настройки"><i class="fa-solid fa-gear"></i></button>
         </div>
         <button class="new-chat" id="newChat" type="button"><span class="new-chat-left"><i class="fa-solid fa-plus"></i><span>Новый диалог</span></span></button>
         <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="text" autocomplete="off" placeholder="Поиск" aria-label="Поиск по диалогам и файлам"><button type="button" class="sidebar-search-clear" id="sidebarSearchClear" aria-label="Очистить поиск" title="Очистить поиск" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
@@ -2618,9 +2619,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="ag-heading-pill" id="chatHeading">Новый диалог</div>
                 <div class="crumb">Studio / <strong>Новый диалог</strong></div>
             </div>
-            <div class="top-right">
-                <button class="icon-button" id="agQuickSettings" type="button" title="Настройки" aria-label="Настройки"><i class="fa-solid fa-gear"></i></button>
-            </div>
+            <div class="top-right"></div>
         </header>
         <section class="chat-area">
             <div class="conversation" id="conversation" aria-live="polite">
@@ -2814,14 +2813,13 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     <div class="neural-hud-top">
                         <div class="neural-hud-pill"><span class="settings-api-dot"></span><span id="neuralModelBadge">Авто</span></div>
                         <div class="neural-hud-actions">
-                            <button type="button" class="neural-hud-btn" id="neuralPulseBtn" title="Импульс по сети"><i class="fa-solid fa-bolt"></i><span>Импульс</span></button>
                             <button type="button" class="neural-hud-btn" id="neuralResetBtn" title="Сбросить ракурс"><i class="fa-solid fa-rotate-left"></i></button>
                         </div>
                     </div>
                     <div class="neural-tooltip" id="neuralTooltip"></div>
                     <div class="neural-hud-bottom">
                         <span id="neuralStats">Инициализация сети…</span>
-                        <span>Вращай мышкой · Колёсико — зум · Клик — импульс</span>
+                        <span>Вращай мышью · Колёсико — зум · Наведите или нажмите на узел</span>
                     </div>
                 </div>
             </section>
@@ -3034,11 +3032,11 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 });
 </script>
 <script src="/static/settings.js?v=16" defer></script>
-<script type="module" src="/static/settings-neural-3d.js?v=6" defer></script>
+<script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
 <script src="/static/gemini-client.js?v=37" defer></script>
 <script src="/static/ag-ui.js?v=8" defer></script>
-<script src="/static/i18n.js?v=13" defer></script>
+<script src="/static/i18n.js?v=14" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;

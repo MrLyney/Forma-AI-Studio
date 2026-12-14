@@ -12,7 +12,6 @@ import * as THREE from "/vendor/three/three.module.js";
     const statsEl = document.getElementById("neuralStats");
     const modelBadge = document.getElementById("neuralModelBadge");
     const resetBtn = document.getElementById("neuralResetBtn");
-    const pulseBtn = document.getElementById("neuralPulseBtn");
     if (!stage || !canvas) return;
 
     let renderer = null;
@@ -245,31 +244,12 @@ import * as THREE from "/vendor/three/three.module.js";
             }
         }
 
-        // 4. Luminous White Comet Pulses gliding along Curved Synapses
-        const pulseGeo = new THREE.SphereGeometry(0.022, 12, 12);
-        const pulseMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-        const pulseCount = Math.min(22, curves.length);
-        for (let i = 0; i < pulseCount; i++) {
-            const curve = curves[Math.floor((i / pulseCount) * curves.length)];
-            const pMesh = new THREE.Mesh(pulseGeo, pulseMat);
-            const pGlow = makeGlowSprite(0.18, isDark ? 0.95 : 0.55);
-            pMesh.add(pGlow);
-            rootGroup.add(pMesh);
-            pulses.push({
-                curve,
-                t: Math.random(),
-                speed: 0.28 + (i % 5) * 0.09,
-                mesh: pMesh,
-                glow: pGlow
-            });
-        }
-
         const activeModel = window.formaComposerState?.model && window.formaComposerState.model !== "auto"
             ? window.formaComposerState.model
             : (window.formaUser?.preferences?.model || "Авто");
         if (modelBadge) modelBadge.textContent = activeModel;
         if (statsEl) {
-            statsEl.textContent = `${neuronEntries.length} узлов · ${curves.length} связей · ${pulses.length} импульсов`;
+            statsEl.textContent = `${neuronEntries.length} узлов · ${curves.length} связей`;
         }
     }
 
@@ -355,7 +335,6 @@ import * as THREE from "/vendor/three/three.module.js";
         if (!isDragging) {
             targetRot.y += 0.11 * dt;
         }
-        shockwaveBoost = Math.max(0, shockwaveBoost - shockwaveBoost * Math.min(1, 2.2 * dt));
 
         const damp = 1 - Math.exp(-8 * dt);
         currentRot.x += (targetRot.x - currentRot.x) * damp;
@@ -367,9 +346,9 @@ import * as THREE from "/vendor/three/three.module.js";
         rootGroup.rotation.y = currentRot.y;
 
         if (coreMesh && coreGlow) {
-            const breathe = 1 + Math.sin(elapsed * 2.0) * 0.04 + shockwaveBoost * 0.16;
+            const breathe = 1 + Math.sin(elapsed * 2.0) * 0.04;
             coreMesh.scale.setScalar(breathe);
-            coreGlow.scale.setScalar(5.5 + Math.sin(elapsed * 2.0) * 0.4 + shockwaveBoost * 2.2);
+            coreGlow.scale.setScalar(5.5 + Math.sin(elapsed * 2.0) * 0.4);
         }
 
         if (!isDragging && !isMobileOrTablet() && pointerNdc.x > -2) {
@@ -384,22 +363,14 @@ import * as THREE from "/vendor/three/three.module.js";
         }
 
         const activeNode = hoveredNode || selectedNode;
-        const speedMul = 1 + shockwaveBoost * 2.2;
         for (const n of neuronEntries) {
             const isHov = n === activeNode;
             const pulseWave = Math.sin(elapsed * 2.1 + n.phase) * 0.08;
-            const targetS = n.baseScale * (isHov ? 1.55 : 1 + pulseWave + shockwaveBoost * 0.16);
+            const targetS = n.baseScale * (isHov ? 1.55 : 1 + pulseWave);
             n.mesh.scale.setScalar(n.mesh.scale.x + (targetS - n.mesh.scale.x) * damp);
-            n.glow.material.opacity = isHov ? 0.95 : 0.42 + pulseWave * 0.6 + shockwaveBoost * 0.35;
+            n.glow.material.opacity = isHov ? 0.95 : 0.42 + pulseWave * 0.6;
         }
         if (activeNode) updateTooltipPosition(activeNode);
-
-        for (const p of pulses) {
-            p.t = (p.t + p.speed * speedMul * dt) % 1;
-            p.curve.getPoint(p.t, p.mesh.position);
-            const s = 0.85 + Math.sin(p.t * Math.PI) * 0.4 + shockwaveBoost * 0.45;
-            p.mesh.scale.setScalar(s);
-        }
 
         renderer.render(scene, camera);
         rafId = requestAnimationFrame(renderFrame);
@@ -463,7 +434,6 @@ import * as THREE from "/vendor/three/three.module.js";
                     tooltip.style.opacity = "0";
                 }
             } else {
-                shockwaveBoost = 1.25;
                 if (tappedNode) {
                     selectedNode = tappedNode;
                     updateTooltipPosition(tappedNode);
@@ -490,9 +460,6 @@ import * as THREE from "/vendor/three/three.module.js";
     resetBtn?.addEventListener("click", () => {
         targetRot = { x: 0.22, y: 0.38 };
         targetZoom = 4.95;
-    });
-    pulseBtn?.addEventListener("click", () => {
-        shockwaveBoost = 1.35;
     });
 
     window.addEventListener("forma:neural-start", startNeural);
