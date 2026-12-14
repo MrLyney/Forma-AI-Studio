@@ -27,6 +27,7 @@
         "Открыть меню": { uk: "Відкрити меню", en: "Open menu" },
         "Настройки": { uk: "Налаштування", en: "Settings" },
         "Выйти": { uk: "Вийти", en: "Sign out" },
+        "Гость": { uk: "Гість", en: "Guest" },
         "Гостевой режим": { uk: "Гостьовий режим", en: "Guest mode" },
 
         // Context menus
@@ -257,7 +258,7 @@
     function isProtectedElement(el) {
         if (!el) return true;
         return Boolean(el.closest(
-            ".message-text, .ag-thought-body, .chat-title, .sidebar-file-meta strong, .sidebar-file-meta small, .account-identity, pre, code, textarea, input, script, style"
+            ".message-text, .ag-thought-body, .chat-title, .sidebar-file-meta strong, .sidebar-file-meta small, pre, code, textarea, input, script, style"
         ));
     }
 
