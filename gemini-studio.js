@@ -48,7 +48,7 @@ const MAX_CODE_OUTPUT = 24_000;
 const MAX_CODE_INPUT = 4_000;
 const CODE_RUN_IDLE_TIMEOUT_MS = 2 * 60_000;
 const CODE_RUN_MAX_DURATION_MS = 5 * 60_000;
-const MAX_CHAT_ATTACHMENT_BYTES = 16 * 1024 * 1024;
+const MAX_CHAT_ATTACHMENT_BYTES = 100 * 1024 * 1024;
 const MAX_CHAT_ATTACHMENTS = 10;
 let activeCodeRun = false;
 const codeSessions = new Map();
@@ -246,13 +246,13 @@ function parseChatAttachments(input) {
             return { attachments: [], error: `Файл «${name}» имеет неверный формат данных.` };
         }
         const size = Buffer.byteLength(encodedData, "base64");
-        const maxFileBytes = (isRichDoc ? 8 : isImage ? 5 : 2) * 1024 * 1024;
+        const maxFileBytes = 100 * 1024 * 1024;
         if (size === 0 || size > maxFileBytes) {
             return { attachments: [], error: `Файл «${name}» пуст или превышает допустимый размер.` };
         }
         totalBytes += size;
         if (totalBytes > MAX_CHAT_ATTACHMENT_BYTES) {
-            return { attachments: [], error: "Общий размер вложений превышает 16 МБ." };
+            return { attachments: [], error: "Общий размер вложений превышает 100 МБ." };
         }
 
         if (isImage) {
@@ -804,7 +804,7 @@ const aiRateLimit = createRateLimiter({
     message: "Слишком частые запросы к ИИ. Подождите немного."
 });
 
-app.use(express.json({ limit: "24mb" }));
+app.use(express.json({ limit: "150mb" }));
 app.use("/api/", (req, res, next) => {
     if (req.body && typeof req.body === "object") sanitizeBodyValue(req.body);
     next();
@@ -3033,9 +3033,9 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=16" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=5" defer></script>
-<script src="/static/gemini-client.js?v=37" defer></script>
+<script src="/static/gemini-client.js?v=38" defer></script>
 <script src="/static/ag-ui.js?v=8" defer></script>
-<script src="/static/i18n.js?v=14" defer></script>
+<script src="/static/i18n.js?v=15" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;

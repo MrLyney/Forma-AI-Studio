@@ -1689,10 +1689,7 @@ function addPendingAttachments(files) {
             showToast(`Формат файла «${file.name}» не поддерживается.`);
             continue;
         }
-        const ext = (file.name.split(".").at(-1) || "").toLowerCase();
-        const isImage = file.type.startsWith("image/");
-        const isRich = richExts.has(ext);
-        const maxMb = isRich ? 8 : isImage ? 5 : 2;
+        const maxMb = 100;
         const fileLimit = maxMb * 1024 * 1024;
         if (file.size === 0 || file.size > fileLimit) {
             showToast(`Файл «${file.name}» пуст или превышает ${maxMb} МБ.`);
@@ -1703,8 +1700,8 @@ function addPendingAttachments(files) {
             break;
         }
         const totalBytes = [...pendingAttachments, file].reduce((total, attachment) => total + attachment.size, 0);
-        if (totalBytes > 16 * 1024 * 1024) {
-            showToast("Общий размер вложений превышает 16 МБ.");
+        if (totalBytes > 100 * 1024 * 1024) {
+            showToast("Общий размер вложений превышает 100 МБ.");
             continue;
         }
         pendingAttachments.push(file);

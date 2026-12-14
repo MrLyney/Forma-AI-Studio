@@ -342,6 +342,7 @@
         "Уменьшить": { uk: "Зменшити", en: "Zoom out" },
         "Увеличить": { uk: "Збільшити", en: "Zoom in" },
         "Предпросмотр изображения недоступен.": { uk: "Попередній перегляд зображення недоступний.", en: "Image preview unavailable." },
+        "Общий размер вложений превышает 100 МБ.": { uk: "Загальний розмір вкладень перевищує 100 МБ.", en: "Total attachment size exceeds 100 MB." },
 
         // Suggestion card prompts (data-prompt)
         "У меня дома есть только базовые продукты (яйца, сыр, овощи, макароны). Предложи 3 простых и вкусных варианта ужина за 20 минут.": { uk: "У мене вдома є лише базові продукти (яйця, сир, овочі, макарони). Запропонуй 3 прості та смачні варіанти вечері за 20 хвилин.", en: "I only have basic ingredients at home (eggs, cheese, vegetables, pasta). Suggest 3 simple and tasty dinner ideas under 20 minutes." },
