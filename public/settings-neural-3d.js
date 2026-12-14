@@ -34,6 +34,16 @@ import * as THREE from "/vendor/three/three.module.js";
     let targetZoom = 4.95;
     let currentZoom = 4.95;
     let hoveredNode = null;
+    let selectedNode = null;
+
+    function isMobileOrTablet(e) {
+        if (e && (e.pointerType === "touch" || e.pointerType === "pen")) return true;
+        if (typeof window !== "undefined") {
+            if (window.innerWidth <= 1024) return true;
+            if (window.matchMedia?.("(hover: none), (pointer: coarse)")?.matches) return true;
+        }
+        return false;
+    }
 
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2(-99, -99);
@@ -109,6 +119,7 @@ import * as THREE from "/vendor/three/three.module.js";
         curves.length = 0;
         pulses.length = 0;
         hoveredNode = null;
+        selectedNode = null;
         if (tooltip) tooltip.style.opacity = "0";
     }
 
@@ -342,8 +353,8 @@ import * as THREE from "/vendor/three/three.module.js";
         tooltip.innerHTML = `<strong></strong><small></small>`;
         tooltip.querySelector("strong").textContent = entry.label;
         tooltip.querySelector("small").textContent = entry.detail;
-        tooltip.style.left = `${Math.max(70, Math.min(stage.clientWidth - 70, x))}px`;
-        tooltip.style.top = `${Math.max(46, y - 14)}px`;
+        tooltip.style.left = `${Math.max(56, Math.min(stage.clientWidth - 56, x))}px`;
+        tooltip.style.top = `${Math.max(36, Math.min(stage.clientHeight - 16, y - 12))}px`;
         tooltip.style.opacity = "1";
     }
 
@@ -377,26 +388,27 @@ import * as THREE from "/vendor/three/three.module.js";
             coreGlow.scale.setScalar(5.5 + Math.sin(elapsed * 2.0) * 0.4 + shockwaveBoost * 2.2);
         }
 
-        if (!isDragging && pointerNdc.x > -2) {
+        if (!isDragging && !isMobileOrTablet() && pointerNdc.x > -2) {
             raycaster.setFromCamera(pointerNdc, camera);
             const hits = raycaster.intersectObjects(neuronEntries.map((n) => n.mesh), false);
             const nextHover = hits[0]?.object?.userData?.neuron || null;
             if (nextHover !== hoveredNode) {
                 hoveredNode = nextHover;
                 canvas.style.cursor = hoveredNode ? "pointer" : "grab";
-                if (!hoveredNode && tooltip) tooltip.style.opacity = "0";
+                if (!hoveredNode && !selectedNode && tooltip) tooltip.style.opacity = "0";
             }
         }
 
+        const activeNode = hoveredNode || selectedNode;
         const speedMul = 1 + shockwaveBoost * 2.2;
         for (const n of neuronEntries) {
-            const isHov = n === hoveredNode;
+            const isHov = n === activeNode;
             const pulseWave = Math.sin(elapsed * 2.1 + n.phase) * 0.08;
             const targetS = n.baseScale * (isHov ? 1.55 : 1 + pulseWave + shockwaveBoost * 0.16);
             n.mesh.scale.setScalar(n.mesh.scale.x + (targetS - n.mesh.scale.x) * damp);
             n.glow.material.opacity = isHov ? 0.95 : 0.42 + pulseWave * 0.6 + shockwaveBoost * 0.35;
         }
-        if (hoveredNode) updateTooltipPosition(hoveredNode);
+        if (activeNode) updateTooltipPosition(activeNode);
 
         for (const p of pulses) {
             p.t = (p.t + p.speed * speedMul * dt) % 1;
@@ -447,17 +459,44 @@ import * as THREE from "/vendor/three/three.module.js";
         if (!isDragging) return;
         isDragging = false;
         canvas.releasePointerCapture?.(e.pointerId);
-        canvas.style.cursor = hoveredNode ? "pointer" : "grab";
-        if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 5) {
-            shockwaveBoost = 1.25;
+        const touchMode = isMobileOrTablet(e);
+        if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) < 8) {
+            const rect = canvas.getBoundingClientRect();
+            pointerNdc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+            pointerNdc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+            let tappedNode = null;
+            if (camera && neuronEntries.length) {
+                raycaster.setFromCamera(pointerNdc, camera);
+                const hits = raycaster.intersectObjects(neuronEntries.map((n) => n.mesh), false);
+                tappedNode = hits[0]?.object?.userData?.neuron || null;
+            }
+            if (touchMode) {
+                selectedNode = tappedNode;
+                hoveredNode = tappedNode;
+                if (tappedNode) {
+                    updateTooltipPosition(tappedNode);
+                } else if (tooltip) {
+                    tooltip.style.opacity = "0";
+                }
+            } else {
+                shockwaveBoost = 1.25;
+                if (tappedNode) {
+                    selectedNode = tappedNode;
+                    updateTooltipPosition(tappedNode);
+                } else {
+                    selectedNode = null;
+                }
+            }
         }
+        canvas.style.cursor = hoveredNode || selectedNode ? "pointer" : "grab";
     };
     canvas.addEventListener("pointerup", endDrag);
     canvas.addEventListener("pointercancel", endDrag);
-    canvas.addEventListener("pointerleave", () => {
+    canvas.addEventListener("pointerleave", (e) => {
+        if (isMobileOrTablet(e)) return;
         pointerNdc.set(-99, -99);
         hoveredNode = null;
-        if (tooltip) tooltip.style.opacity = "0";
+        if (!selectedNode && tooltip) tooltip.style.opacity = "0";
     });
     canvas.addEventListener("wheel", (e) => {
         e.preventDefault();

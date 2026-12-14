@@ -2960,7 +2960,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 });
 </script>
 <script src="/static/settings.js?v=11" defer></script>
-<script type="module" src="/static/settings-neural-3d.js?v=2" defer></script>
+<script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
 <script src="/static/gemini-client.js?v=29" defer></script>
 <script src="/static/ag-ui.js?v=5" defer></script>
