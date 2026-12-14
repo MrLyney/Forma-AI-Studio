@@ -440,10 +440,24 @@ function takeInlineFigure(pool, src, alt) {
     return figure;
 }
 
+function safeDataImageUrl(value) {
+    if (typeof value !== "string") return "";
+    const compact = value.trim().replace(/\s+/g, "");
+    return /^data:image\/(?:jpeg|jpg|png|webp|gif|bmp|avif);base64,[a-z0-9+/]+=*$/i.test(compact) ? compact : "";
+}
+
 function safeGeneratedImageUrl(value) {
     if (typeof value !== "string") return "";
     const trimmed = value.trim();
-    if (/^\/uploads\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif)$/i.test(trimmed)) return trimmed;
+    if (/^\/uploads\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(trimmed)) return trimmed;
+    if (/^https?:\/\//i.test(trimmed)) {
+        try {
+            const parsed = new URL(trimmed);
+            if (parsed.origin === window.location.origin && /^\/uploads\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(parsed.pathname)) {
+                return parsed.pathname;
+            }
+        } catch {}
+    }
     if (/^blob:/i.test(trimmed)) {
         try {
             const parsed = new URL(trimmed);
@@ -1496,15 +1510,24 @@ function openAttachmentViewer(attachment) {
     attachmentImageZoom = 1;
     viewerZoomLabel.textContent = "100%";
 
-    if (attachment.kind === "image") {
-        const externalUrl = safeExternalUrl(attachment.url || "") || safeGeneratedImageUrl(attachment.url || "");
-        const hasPreview = typeof attachment.previewData === "string" &&
-            /^data:image\/(?:jpeg|png|webp|gif);base64,[\da-z+/]+=*$/i.test(attachment.previewData);
-        if (!hasPreview && !externalUrl) {
+    const isImageAttachment = attachment.kind === "image" ||
+        String(attachment.mimeType || "").startsWith("image/") ||
+        /\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(attachment.name || "");
+
+    if (isImageAttachment) {
+        const inlineRaw = attachment.data && attachment.mimeType
+            ? `data:${attachment.mimeType};base64,${attachment.data}`
+            : "";
+        const imageSrc = safeDataImageUrl(attachment.previewData) ||
+            safeDataImageUrl(attachment.url) ||
+            safeDataImageUrl(inlineRaw) ||
+            safeGeneratedImageUrl(attachment.url || "") ||
+            safeExternalUrl(attachment.url || "");
+        if (!imageSrc) {
             showToast("Предпросмотр изображения недоступен.");
             return;
         }
-        viewerImage.src = hasPreview ? attachment.previewData : externalUrl;
+        viewerImage.src = imageSrc;
         viewerImageViewport.hidden = false;
     } else if ((attachment.kind === "code" || attachment.kind === "pdf") && typeof attachment.text === "string") {
         const code = viewerCode.querySelector("code");
@@ -1573,7 +1596,7 @@ function toggleAttachmentViewerFullscreen() {
 
 async function openPendingFilePreview(file) {
     if (!file) return;
-    if (file.type.startsWith("image/")) {
+    if (file.type.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name || "")) {
         const objectUrl = URL.createObjectURL(file);
         openAttachmentViewer({ name: file.name, kind: "image", url: objectUrl });
         return;

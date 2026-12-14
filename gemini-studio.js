@@ -3006,9 +3006,9 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=15" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=3" defer></script>
 <script src="/static/accounts.js?v=4" defer></script>
-<script src="/static/gemini-client.js?v=32" defer></script>
+<script src="/static/gemini-client.js?v=33" defer></script>
 <script src="/static/ag-ui.js?v=8" defer></script>
-<script src="/static/i18n.js?v=3" defer></script>
+<script src="/static/i18n.js?v=4" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;
