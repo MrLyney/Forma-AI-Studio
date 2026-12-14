@@ -670,28 +670,26 @@
         }
     }
 
-    document.addEventListener("contextmenu", (event) => {
-        const chatRow = event.target.closest(".chat-row");
+    function openContextForElement(target, x, y) {
+        const chatRow = target.closest?.(".chat-row");
         if (chatRow) {
-            event.preventDefault();
             const title = chatRow.querySelector(".chat-title")?.textContent?.trim() || "Диалог";
             const pinBtn = chatRow.querySelector('.chat-action[data-action="pin"]');
             const isPinned = pinBtn?.title?.toLowerCase().includes("откреп") || Boolean(pinBtn?.querySelector(".fa-thumbtack-slash"));
-            openContextMenu(event.clientX, event.clientY, title, [
+            openContextMenu(x, y, title, [
                 { icon: "fa-regular fa-message", label: "Открыть диалог", onClick: () => chatRow.querySelector('[data-action="open"]')?.click() },
                 { icon: isPinned ? "fa-solid fa-thumbtack-slash" : "fa-solid fa-thumbtack", label: isPinned ? "Открепить" : "Закрепить", onClick: () => pinBtn?.click() },
                 { icon: "fa-solid fa-pen", label: "Переименовать", onClick: () => chatRow.querySelector('.chat-action[data-action="rename"]')?.click() },
                 { divider: true },
                 { icon: "fa-regular fa-trash-can", label: "Удалить", danger: true, onClick: () => chatRow.querySelector('.chat-action[data-action="delete"]')?.click() }
             ]);
-            return;
+            return true;
         }
 
-        const fileItem = event.target.closest(".sidebar-file-item");
+        const fileItem = target.closest?.(".sidebar-file-item");
         if (fileItem) {
             const meta = sidebarFileMetaMap.get(fileItem);
-            if (!meta?.attachment) return;
-            event.preventDefault();
+            if (!meta?.attachment) return false;
             const { chatId, attachment } = meta;
             const actions = [
                 { icon: "fa-solid fa-expand", label: "Открыть файл", onClick: () => window.formaOpenAttachment?.(attachment) },
@@ -702,16 +700,73 @@
             }
             actions.push({ divider: true });
             actions.push({ icon: "fa-regular fa-copy", label: "Копировать имя", onClick: () => navigator.clipboard?.writeText(attachment.name || "").catch(() => {}) });
-            openContextMenu(event.clientX, event.clientY, attachment.name || "Файл", actions);
+            openContextMenu(x, y, attachment.name || "Файл", actions);
+            return true;
+        }
+        return false;
+    }
+
+    document.addEventListener("contextmenu", (event) => {
+        if (openContextForElement(event.target, event.clientX, event.clientY)) {
+            event.preventDefault();
             return;
         }
-
         closeContextMenu();
     });
 
+    // Long-press support for mobile & tablets on chats and files
+    let longPressTimer = 0;
+    let longPressStart = null;
+    let suppressNextClickUntil = 0;
+
+    function clearLongPress() {
+        if (longPressTimer) {
+            clearTimeout(longPressTimer);
+            longPressTimer = 0;
+        }
+        longPressStart = null;
+    }
+
+    document.addEventListener("touchstart", (event) => {
+        clearLongPress();
+        if (event.touches.length !== 1) return;
+        const target = event.target.closest?.(".chat-row, .sidebar-file-item");
+        if (!target) return;
+        const touch = event.touches[0];
+        longPressStart = { x: touch.clientX, y: touch.clientY, target };
+        longPressTimer = setTimeout(() => {
+            if (!longPressStart) return;
+            const opened = openContextForElement(longPressStart.target, longPressStart.x, longPressStart.y);
+            if (opened) {
+                suppressNextClickUntil = Date.now() + 650;
+                navigator.vibrate?.(12);
+            }
+            clearLongPress();
+        }, 480);
+    }, { passive: true });
+
+    document.addEventListener("touchmove", (event) => {
+        if (!longPressStart || event.touches.length !== 1) {
+            clearLongPress();
+            return;
+        }
+        const touch = event.touches[0];
+        if (Math.hypot(touch.clientX - longPressStart.x, touch.clientY - longPressStart.y) > 10) {
+            clearLongPress();
+        }
+    }, { passive: true });
+
+    document.addEventListener("touchend", clearLongPress, { passive: true });
+    document.addEventListener("touchcancel", clearLongPress, { passive: true });
+
     document.addEventListener("click", (event) => {
+        if (Date.now() < suppressNextClickUntil) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+        }
         if (!ctxMenu.hidden && !ctxMenu.contains(event.target)) closeContextMenu();
-    });
+    }, true);
     document.addEventListener("keydown", (event) => {
         if (event.key === "Escape" && !ctxMenu.hidden) closeContextMenu();
     });

@@ -1864,6 +1864,28 @@ html[data-theme="dark"] input[type="date"] {
     .ag-welcome-hero {
         gap: 18px !important;
     }
+
+    .sidebar .chat-actions {
+        display: none !important;
+    }
+
+    .chat-row,
+    .sidebar-file-item {
+        -webkit-touch-callout: none;
+        user-select: none;
+    }
+}
+
+@media (hover: none) {
+    .sidebar .chat-actions {
+        display: none !important;
+    }
+
+    .chat-row,
+    .sidebar-file-item {
+        -webkit-touch-callout: none;
+        user-select: none;
+    }
 }
 
 @media (max-width: 960px) {
@@ -2280,17 +2302,9 @@ html[data-theme="dark"] input[type="date"] {
 
     .chat-row {
         display: grid !important;
-        grid-template-columns: minmax(0, 1fr) auto !important;
+        grid-template-columns: minmax(0, 1fr) !important;
         width: 100% !important;
         overflow: hidden !important;
-    }
-
-    .chat-row.active .chat-actions {
-        max-width: 88px !important;
-        opacity: 1 !important;
-        pointer-events: auto !important;
-        transform: translateX(0) scale(1) !important;
-        margin-right: 2px !important;
     }
 
     .attachment-viewer-head {
