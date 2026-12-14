@@ -165,7 +165,7 @@
         localStorage.setItem(LANG_KEY, safeLang);
 
         setText(document.querySelector("#newChat span"), t.newChat);
-        const searchInput = document.getElementById("chatSearch");
+        const searchInput = document.getElementById("sidebarSearchInput");
         if (searchInput) searchInput.placeholder = t.searchPlaceholder;
         setText(document.querySelector('#sidebarTabChats span'), t.tabChats);
         setText(document.querySelector('#sidebarTabFiles span'), t.tabFiles);

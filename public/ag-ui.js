@@ -309,7 +309,74 @@
     const historyEl = document.getElementById("history");
     const filesEl = document.getElementById("sidebarFiles");
     const sidebarSearch = document.getElementById("sidebarSearchInput");
+    const sidebarSearchClear = document.getElementById("sidebarSearchClear");
     let activeSidebarTab = "chats";
+
+    function normalizeSearchText(str) {
+        return String(str || "")
+            .toLowerCase()
+            .replace(/ё/g, "е")
+            .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+            .replace(/\s+/g, " ")
+            .trim();
+    }
+
+    function editDistance(a, b) {
+        if (a === b) return 0;
+        const m = a.length;
+        const n = b.length;
+        if (!m) return n;
+        if (!n) return m;
+        let prev = Array.from({ length: n + 1 }, (_, j) => j);
+        for (let i = 1; i <= m; i++) {
+            const curr = [i];
+            for (let j = 1; j <= n; j++) {
+                const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+                curr[j] = Math.min(curr[j - 1] + 1, prev[j] + 1, prev[j - 1] + cost);
+            }
+            prev = curr;
+        }
+        return prev[n];
+    }
+
+    function isSubsequence(needle, haystack) {
+        let i = 0;
+        for (let j = 0; j < haystack.length && i < needle.length; j++) {
+            if (haystack[j] === needle[i]) i++;
+        }
+        return i === needle.length;
+    }
+
+    function tokenMatchesText(token, normText, words) {
+        if (!token) return true;
+        if (normText.includes(token)) return true;
+        if (token.length >= 2 && words.some((w) => isSubsequence(token, w))) return true;
+        if (token.length >= 3 && isSubsequence(token, normText.replace(/\s+/g, ""))) return true;
+        const maxDist = token.length >= 7 ? 2 : token.length >= 4 ? 1 : 0;
+        if (maxDist > 0) {
+            for (const w of words) {
+                if (Math.abs(w.length - token.length) <= maxDist && editDistance(token, w) <= maxDist) {
+                    return true;
+                }
+                if (w.length > token.length && w.startsWith(token.slice(0, 2))) {
+                    const prefix = w.slice(0, token.length);
+                    if (editDistance(token, prefix) <= maxDist) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    function fuzzyMatches(text, rawQuery) {
+        const normQuery = normalizeSearchText(rawQuery);
+        if (!normQuery) return true;
+        const normText = normalizeSearchText(text);
+        if (!normText) return false;
+        if (normText.includes(normQuery)) return true;
+        const tokens = normQuery.split(" ").filter(Boolean);
+        const words = normText.split(" ").filter(Boolean);
+        return tokens.every((token) => tokenMatchesText(token, normText, words));
+    }
 
     const sidebarFileMetaMap = new WeakMap();
 
@@ -322,7 +389,7 @@
             (chat.messages || []).forEach((msg) => {
                 (msg.attachments || []).forEach((att) => {
                     if (!att?.name) return;
-                    if (query && !att.name.toLowerCase().includes(query) && !(chat.title || "").toLowerCase().includes(query)) return;
+                    if (query && !fuzzyMatches(`${att.name} ${chat.title || ""}`, query)) return;
                     items.push({ chatId: chat.id, chatTitle: chat.title || "Диалог", attachment: att });
                 });
             });
@@ -365,16 +432,25 @@
     }
 
     function applySidebarFilter() {
-        const q = (sidebarSearch?.value || "").trim().toLowerCase();
+        const raw = sidebarSearch?.value || "";
+        const q = raw.trim();
+        if (sidebarSearchClear) sidebarSearchClear.hidden = raw.length === 0;
         if (activeSidebarTab === "chats" && historyEl) {
             historyEl.querySelectorAll(".chat-row").forEach((row) => {
-                const title = (row.textContent || "").toLowerCase();
-                row.style.display = !q || title.includes(q) ? "" : "none";
+                const title = row.querySelector(".chat-title")?.textContent || row.textContent || "";
+                row.style.display = !q || fuzzyMatches(title, q) ? "" : "none";
             });
         } else if (activeSidebarTab === "files") {
             renderSidebarFiles();
         }
     }
+
+    sidebarSearchClear?.addEventListener("click", () => {
+        if (!sidebarSearch) return;
+        sidebarSearch.value = "";
+        applySidebarFilter();
+        sidebarSearch.focus();
+    });
 
     const sidebarTabBar = document.querySelector(".sidebar-tabs");
     sidebarTabBar?.setAttribute("data-active-tab", activeSidebarTab);
