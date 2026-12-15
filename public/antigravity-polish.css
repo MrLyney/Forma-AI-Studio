@@ -4500,6 +4500,137 @@ html[data-theme="dark"] .scroll-to-bottom-btn {
     color: var(--lime);
 }
 
+.settings-row-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.settings-row-info strong {
+    font-size: 14px;
+    color: var(--ink);
+}
+
+.settings-row-info span {
+    font-size: 13px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.account-action-dialog {
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: var(--white);
+    color: var(--ink);
+    width: min(420px, calc(100vw - 24px));
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.account-action-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(6px);
+}
+
+.account-action-card {
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.account-action-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.account-action-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+.account-field-label {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.account-step-desc {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.45;
+}
+
+.account-dev-code-pill {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--lime) 14%, var(--paper));
+    border: 1px solid color-mix(in srgb, var(--lime) 40%, var(--line));
+    font-size: 12.5px;
+    color: var(--ink);
+}
+
+.account-pass-match {
+    margin: 0;
+    font-size: 12px;
+}
+
+.account-pass-match.is-ok {
+    color: var(--lime);
+}
+
+.account-pass-match.is-bad {
+    color: #e05a5a;
+}
+
+.account-action-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.account-action-primary {
+    background: var(--lime) !important;
+    color: #0e120d !important;
+    border-color: transparent !important;
+    font-weight: 600;
+}
+
+.account-action-primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.account-action-success {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 12px;
+    padding: 12px 0 4px;
+}
+
+.account-success-icon {
+    font-size: 36px;
+    color: var(--lime);
+}
+
+.account-action-success p {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 500;
+}
+
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,

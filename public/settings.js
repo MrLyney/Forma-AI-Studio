@@ -279,27 +279,21 @@ document.getElementById("openMemoryFromSettings")?.addEventListener("click", () 
     window.dispatchEvent(new CustomEvent("forma:open-memory"));
 });
 
-const accountUsernameInput = document.getElementById("accountUsernameInput");
+const accountCurrentNameValue = document.getElementById("accountCurrentNameValue");
 const accountCurrentEmailValue = document.getElementById("accountCurrentEmailValue");
-const accountUsernameMsg = document.getElementById("accountUsernameMsg");
-const accountEmailMsg = document.getElementById("accountEmailMsg");
-const accountPassMsg = document.getElementById("accountPassMsg");
+const accountActionDialog = document.getElementById("accountActionDialog");
+const accountActionTitle = document.getElementById("accountActionTitle");
+const accountActionBody = document.getElementById("accountActionBody");
+const accountActionError = document.getElementById("accountActionError");
+const accountActionClose = document.getElementById("accountActionClose");
 
 function syncAccountSettingsFields() {
-    if (accountUsernameInput && window.formaUser && !window.formaUser.isGuest) {
-        accountUsernameInput.value = window.formaUser.username || "";
+    if (accountCurrentNameValue) {
+        accountCurrentNameValue.textContent = window.formaUser?.username || "—";
     }
     if (accountCurrentEmailValue) {
         accountCurrentEmailValue.textContent = window.formaUser?.email || "—";
     }
-}
-
-function showAccountFieldMsg(el, text, isError = false) {
-    if (!el) return;
-    el.textContent = text;
-    el.classList.toggle("is-error", isError);
-    el.classList.toggle("is-success", !isError);
-    el.hidden = false;
 }
 
 async function postAccountJson(url, method, body) {
@@ -336,98 +330,258 @@ function applyUpdatedUserFromSettings(user) {
     window.dispatchEvent(new CustomEvent("forma:profile-updated", { detail: { user } }));
 }
 
-document.getElementById("accountUsernameForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById("accountSaveUsernameBtn");
-    btn.disabled = true;
-    try {
-        const res = await postAccountJson("/api/auth/account/username", "PATCH", {
-            username: accountUsernameInput.value.trim()
-        });
-        applyUpdatedUserFromSettings(res.user);
-        showAccountFieldMsg(accountUsernameMsg, "Имя профиля успешно обновлено.");
-    } catch (err) {
-        showAccountFieldMsg(accountUsernameMsg, err.message, true);
-    } finally {
-        btn.disabled = false;
-    }
+function clearActionError() {
+    if (!accountActionError) return;
+    accountActionError.textContent = "";
+    accountActionError.hidden = true;
+}
+
+function showActionError(msg) {
+    if (!accountActionError) return;
+    accountActionError.textContent = msg;
+    accountActionError.hidden = false;
+}
+
+function openAccountActionModal(title) {
+    clearActionError();
+    if (accountActionTitle) accountActionTitle.textContent = title;
+    if (accountActionBody) accountActionBody.innerHTML = "";
+    if (accountActionDialog && !accountActionDialog.open) accountActionDialog.showModal();
+}
+
+function renderActionSuccess(message) {
+    clearActionError();
+    accountActionBody.innerHTML = `
+        <div class="account-action-success">
+            <span class="account-success-icon"><i class="fa-solid fa-circle-check"></i></span>
+            <p></p>
+            <button type="button" class="settings-action-btn account-action-primary" id="accountActionDoneBtn">Готово</button>
+        </div>
+    `;
+    accountActionBody.querySelector("p").textContent = message;
+    accountActionBody.querySelector("#accountActionDoneBtn").addEventListener("click", () => accountActionDialog.close());
+}
+
+accountActionClose?.addEventListener("click", () => accountActionDialog.close());
+accountActionDialog?.addEventListener("click", (e) => {
+    if (e.target === accountActionDialog) accountActionDialog.close();
 });
 
-document.getElementById("accountSendEmailCodeBtn")?.addEventListener("click", async () => {
-    const newEmail = document.getElementById("accountNewEmailInput")?.value.trim() || "";
-    const btn = document.getElementById("accountSendEmailCodeBtn");
-    btn.disabled = true;
-    try {
-        const res = await postAccountJson("/api/auth/send-code", "POST", {
-            purpose: "change_email",
-            email: newEmail
-        });
-        showAccountFieldMsg(
-            accountEmailMsg,
-            res.devCode ? `SMTP не настроен — код подтверждения: ${res.devCode}` : `Код отправлен на ${res.email}.`
-        );
-    } catch (err) {
-        showAccountFieldMsg(accountEmailMsg, err.message, true);
-    } finally {
-        btn.disabled = false;
-    }
+document.getElementById("openChangeNameBtn")?.addEventListener("click", () => {
+    openAccountActionModal("Сменить имя профиля");
+    accountActionBody.innerHTML = `
+        <form class="account-settings-form" id="modalNameForm">
+            <label class="account-field-label">Новое имя<input type="text" id="modalNewNameInput" minlength="2" maxlength="32" required></label>
+            <div class="account-action-footer">
+                <button type="button" class="settings-action-btn" id="modalNameCancel">Отмена</button>
+                <button type="submit" class="settings-action-btn account-action-primary" id="modalNameSave">Сохранить</button>
+            </div>
+        </form>
+    `;
+    const input = document.getElementById("modalNewNameInput");
+    input.value = window.formaUser?.username || "";
+    input.focus();
+    document.getElementById("modalNameCancel").addEventListener("click", () => accountActionDialog.close());
+    document.getElementById("modalNameForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        clearActionError();
+        const btn = document.getElementById("modalNameSave");
+        btn.disabled = true;
+        try {
+            const res = await postAccountJson("/api/auth/account/username", "PATCH", { username: input.value.trim() });
+            applyUpdatedUserFromSettings(res.user);
+            renderActionSuccess("Имя профиля успешно изменено.");
+        } catch (err) {
+            showActionError(err.message);
+        } finally {
+            btn.disabled = false;
+        }
+    });
 });
 
-document.getElementById("accountEmailForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById("accountSaveEmailBtn");
-    btn.disabled = true;
-    try {
-        const res = await postAccountJson("/api/auth/account/email", "PATCH", {
-            newEmail: document.getElementById("accountNewEmailInput").value.trim(),
-            verificationCode: document.getElementById("accountEmailCodeInput").value.trim(),
-            currentPassword: document.getElementById("accountEmailPasswordInput").value
+document.getElementById("openChangeEmailBtn")?.addEventListener("click", () => {
+    let targetEmail = "";
+    const renderEmailStep1 = () => {
+        openAccountActionModal("Смена электронной почты");
+        accountActionBody.innerHTML = `
+            <form class="account-settings-form" id="modalEmailStep1">
+                <p class="account-step-desc">Введите новую почту, на которую будет отправлен 6-значный код подтверждения.</p>
+                <label class="account-field-label">Новая почта<input type="email" id="modalNewEmailInput" maxlength="254" placeholder="name@example.com" required></label>
+                <div class="account-action-footer">
+                    <button type="button" class="settings-action-btn" id="modalEmailCancel">Отмена</button>
+                    <button type="submit" class="settings-action-btn account-action-primary" id="modalEmailNext1">Далее</button>
+                </div>
+            </form>
+        `;
+        const input = document.getElementById("modalNewEmailInput");
+        input.focus();
+        document.getElementById("modalEmailCancel").addEventListener("click", () => accountActionDialog.close());
+        document.getElementById("modalEmailStep1").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            clearActionError();
+            targetEmail = input.value.trim();
+            const btn = document.getElementById("modalEmailNext1");
+            btn.disabled = true;
+            try {
+                const res = await postAccountJson("/api/auth/send-code", "POST", { purpose: "change_email", email: targetEmail });
+                renderEmailStep2(res.devCode || "");
+            } catch (err) {
+                showActionError(err.message);
+            } finally {
+                btn.disabled = false;
+            }
         });
-        applyUpdatedUserFromSettings(res.user);
-        document.getElementById("accountEmailForm").reset();
-        showAccountFieldMsg(accountEmailMsg, "Почта успешно изменена.");
-    } catch (err) {
-        showAccountFieldMsg(accountEmailMsg, err.message, true);
-    } finally {
-        btn.disabled = false;
-    }
+    };
+
+    const renderEmailStep2 = (devCode = "") => {
+        clearActionError();
+        accountActionBody.innerHTML = `
+            <form class="account-settings-form" id="modalEmailStep2">
+                <p class="account-step-desc" id="modalEmailSentCopy"></p>
+                ${devCode ? `<p class="account-dev-code-pill">SMTP не настроен — код подтверждения: <strong>${devCode}</strong></p>` : ""}
+                <label class="account-field-label">Код подтверждения (6 цифр)<input type="text" id="modalEmailCodeInput" inputmode="numeric" maxlength="6" placeholder="000000" required></label>
+                <div class="account-action-footer">
+                    <button type="button" class="settings-action-btn" id="modalEmailBack">Назад</button>
+                    <button type="submit" class="settings-action-btn account-action-primary" id="modalEmailNext2" disabled>Далее</button>
+                </div>
+            </form>
+        `;
+        accountActionBody.querySelector("#modalEmailSentCopy").textContent = `Код отправлен на ${targetEmail}. Введите 6 символов ниже:`;
+        const codeInput = document.getElementById("modalEmailCodeInput");
+        const nextBtn = document.getElementById("modalEmailNext2");
+        codeInput.focus();
+        codeInput.addEventListener("input", () => {
+            codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+            nextBtn.disabled = codeInput.value.length !== 6;
+        });
+        document.getElementById("modalEmailBack").addEventListener("click", renderEmailStep1);
+        document.getElementById("modalEmailStep2").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            clearActionError();
+            nextBtn.disabled = true;
+            try {
+                const res = await postAccountJson("/api/auth/account/email", "PATCH", {
+                    newEmail: targetEmail,
+                    verificationCode: codeInput.value.trim()
+                });
+                applyUpdatedUserFromSettings(res.user);
+                renderActionSuccess("Почта успешно изменена.");
+            } catch (err) {
+                showActionError(err.message);
+                nextBtn.disabled = codeInput.value.length !== 6;
+            }
+        });
+    };
+
+    renderEmailStep1();
 });
 
-document.getElementById("accountSendPassCodeBtn")?.addEventListener("click", async () => {
-    const btn = document.getElementById("accountSendPassCodeBtn");
-    btn.disabled = true;
-    try {
-        const res = await postAccountJson("/api/auth/send-code", "POST", {
-            purpose: "change_password"
-        });
-        showAccountFieldMsg(
-            accountPassMsg,
-            res.devCode ? `SMTP не настроен — код подтверждения: ${res.devCode}` : `Код отправлен на ${res.email}.`
-        );
-    } catch (err) {
-        showAccountFieldMsg(accountPassMsg, err.message, true);
-    } finally {
-        btn.disabled = false;
-    }
-});
+document.getElementById("openChangePassBtn")?.addEventListener("click", () => {
+    let oldPass = "";
+    let newPass = "";
 
-document.getElementById("accountPasswordForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const btn = document.getElementById("accountSavePassBtn");
-    btn.disabled = true;
-    try {
-        await postAccountJson("/api/auth/account/password", "PATCH", {
-            currentPassword: document.getElementById("accountCurrentPassInput").value,
-            newPassword: document.getElementById("accountNewPassInput").value,
-            verificationCode: document.getElementById("accountPassCodeInput").value.trim()
+    const renderPassStep1 = () => {
+        openAccountActionModal("Смена пароля");
+        accountActionBody.innerHTML = `
+            <form class="account-settings-form" id="modalPassStep1">
+                <label class="account-field-label">Старый пароль<input type="password" id="modalOldPassInput" maxlength="128" required></label>
+                <label class="account-field-label">Новый пароль (от 10 символов)<input type="password" id="modalNewPassInput" minlength="10" maxlength="128" required></label>
+                <label class="account-field-label">Повторите новый пароль<input type="password" id="modalRepeatPassInput" minlength="10" maxlength="128" required></label>
+                <p class="account-pass-match" id="modalPassMatchNote" hidden></p>
+                <div class="account-action-footer">
+                    <button type="button" class="settings-action-btn" id="modalPassCancel">Отмена</button>
+                    <button type="submit" class="settings-action-btn account-action-primary" id="modalPassConfirm1">Подтвердить</button>
+                </div>
+            </form>
+        `;
+        const oldInput = document.getElementById("modalOldPassInput");
+        const newInput = document.getElementById("modalNewPassInput");
+        const repeatInput = document.getElementById("modalRepeatPassInput");
+        const matchNote = document.getElementById("modalPassMatchNote");
+        const confirmBtn = document.getElementById("modalPassConfirm1");
+        oldInput.focus();
+
+        const checkMatch = () => {
+            if (!repeatInput.value) {
+                matchNote.hidden = true;
+                return false;
+            }
+            const same = newInput.value === repeatInput.value;
+            matchNote.textContent = same ? "Пароли совпадают" : "Новые пароли не совпадают";
+            matchNote.className = `account-pass-match ${same ? "is-ok" : "is-bad"}`;
+            matchNote.hidden = false;
+            return same;
+        };
+        newInput.addEventListener("input", checkMatch);
+        repeatInput.addEventListener("input", checkMatch);
+
+        document.getElementById("modalPassCancel").addEventListener("click", () => accountActionDialog.close());
+        document.getElementById("modalPassStep1").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            clearActionError();
+            if (newInput.value !== repeatInput.value) {
+                showActionError("Новые пароли не совпадают. Проверьте ввод.");
+                repeatInput.focus();
+                return;
+            }
+            oldPass = oldInput.value;
+            newPass = newInput.value;
+            confirmBtn.disabled = true;
+            try {
+                const res = await postAccountJson("/api/auth/send-code", "POST", {
+                    purpose: "change_password",
+                    currentPassword: oldPass
+                });
+                renderPassStep2(res.email || window.formaUser?.email || "", res.devCode || "");
+            } catch (err) {
+                showActionError(err.message);
+            } finally {
+                confirmBtn.disabled = false;
+            }
         });
-        document.getElementById("accountPasswordForm").reset();
-        showAccountFieldMsg(accountPassMsg, "Пароль успешно изменён.");
-    } catch (err) {
-        showAccountFieldMsg(accountPassMsg, err.message, true);
-    } finally {
-        btn.disabled = false;
-    }
+    };
+
+    const renderPassStep2 = (emailAddr, devCode = "") => {
+        clearActionError();
+        accountActionBody.innerHTML = `
+            <form class="account-settings-form" id="modalPassStep2">
+                <p class="account-step-desc" id="modalPassSentCopy"></p>
+                ${devCode ? `<p class="account-dev-code-pill">SMTP не настроен — код подтверждения: <strong>${devCode}</strong></p>` : ""}
+                <label class="account-field-label">Код подтверждения (6 цифр)<input type="text" id="modalPassCodeInput" inputmode="numeric" maxlength="6" placeholder="000000" required></label>
+                <div class="account-action-footer">
+                    <button type="button" class="settings-action-btn" id="modalPassBack">Назад</button>
+                    <button type="submit" class="settings-action-btn account-action-primary" id="modalPassConfirm2" disabled>Подтвердить</button>
+                </div>
+            </form>
+        `;
+        accountActionBody.querySelector("#modalPassSentCopy").textContent = `Мы отправили код на ${emailAddr}. Введите 6 цифр для смены пароля:`;
+        const codeInput = document.getElementById("modalPassCodeInput");
+        const submitBtn = document.getElementById("modalPassConfirm2");
+        codeInput.focus();
+        codeInput.addEventListener("input", () => {
+            codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+            submitBtn.disabled = codeInput.value.length !== 6;
+        });
+        document.getElementById("modalPassBack").addEventListener("click", renderPassStep1);
+        document.getElementById("modalPassStep2").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            clearActionError();
+            submitBtn.disabled = true;
+            try {
+                await postAccountJson("/api/auth/account/password", "PATCH", {
+                    currentPassword: oldPass,
+                    newPassword: newPass,
+                    verificationCode: codeInput.value.trim()
+                });
+                renderActionSuccess("Пароль успешно изменён.");
+            } catch (err) {
+                showActionError(err.message);
+                submitBtn.disabled = codeInput.value.length !== 6;
+            }
+        });
+    };
+
+    renderPassStep1();
 });
 
 const clearAllChatsBtn = document.getElementById("clearAllChatsBtn");

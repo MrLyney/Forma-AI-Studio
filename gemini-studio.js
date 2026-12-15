@@ -1324,6 +1324,15 @@ app.post("/api/auth/send-code", accountSettingsRateLimit, async (req, res) => {
                     return res.status(409).json({ error: "Эта почта уже привязана к другому аккаунту." });
                 }
             } else {
+                const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+                if (typeof req.body?.currentPassword === "string") {
+                    const userRow = authDatabase.prepare("SELECT * FROM users WHERE id = ?").get(account.id);
+                    const expected = Buffer.from(userRow.password_hash, "hex");
+                    const actual = Buffer.from(await scryptAsync(currentPassword, userRow.password_salt, 64, { N: 16384, maxmem: 64 * 1024 * 1024 }));
+                    if (!currentPassword || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+                        return res.status(401).json({ error: "Неверный текущий пароль." });
+                    }
+                }
                 targetEmail = account.email;
             }
         }
@@ -1485,16 +1494,18 @@ app.patch("/api/auth/account/email", requireAuth, accountSettingsRateLimit, asyn
     if (req.user.isGuest) return res.status(403).json({ error: "Доступно только после входа в аккаунт." });
     const newEmail = typeof req.body?.newEmail === "string" ? req.body.newEmail.trim().toLowerCase() : "";
     const verificationCode = typeof req.body?.verificationCode === "string" ? req.body.verificationCode.trim() : "";
-    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : null;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail) || newEmail.length > 254) {
         return res.status(400).json({ error: "Введите корректный новый адрес электронной почты." });
     }
     const row = authDatabase.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
     if (!row) return res.status(404).json({ error: "Аккаунт не найден." });
-    const expected = Buffer.from(row.password_hash, "hex");
-    const actual = Buffer.from(await scryptAsync(currentPassword, row.password_salt, 64, { N: 16384, maxmem: 64 * 1024 * 1024 }));
-    if (!currentPassword || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-        return res.status(401).json({ error: "Неверный текущий пароль." });
+    if (currentPassword !== null) {
+        const expected = Buffer.from(row.password_hash, "hex");
+        const actual = Buffer.from(await scryptAsync(currentPassword, row.password_salt, 64, { N: 16384, maxmem: 64 * 1024 * 1024 }));
+        if (!currentPassword || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+            return res.status(401).json({ error: "Неверный текущий пароль." });
+        }
     }
     const check = verifyEmailCode(newEmail, "change_email", verificationCode);
     if (!check.ok) return res.status(400).json({ error: check.error });
@@ -2702,7 +2713,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=6">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=40">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=41">
 </head>
 <body>
 <div class="app">
@@ -3106,53 +3117,31 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
             </section>
             <section class="settings-view" data-view="account">
                 <div class="settings-card">
-                    <div class="settings-card-head">
-                        <div>
-                            <h3 id="accountSetNameTitle">Имя профиля</h3>
-                            <p id="accountSetNameDesc">Отображается в боковой панели и в меню аккаунта</p>
+                    <div class="settings-row">
+                        <div class="settings-row-info">
+                            <strong id="accountSetNameTitle">Имя профиля</strong>
+                            <span id="accountCurrentNameValue">—</span>
                         </div>
+                        <button class="settings-action-btn" id="openChangeNameBtn" type="button">Сменить</button>
                     </div>
-                    <form class="account-settings-form" id="accountUsernameForm">
-                        <div class="code-send-row">
-                            <input type="text" id="accountUsernameInput" minlength="2" maxlength="32" placeholder="Имя пользователя" required>
-                            <button class="settings-action-btn" id="accountSaveUsernameBtn" type="submit">Сохранить имя</button>
-                        </div>
-                        <p class="account-settings-msg" id="accountUsernameMsg" hidden></p>
-                    </form>
                 </div>
                 <div class="settings-card">
-                    <div class="settings-card-head">
-                        <div>
-                            <h3 id="accountSetEmailTitle">Электронная почта</h3>
-                            <p id="accountSetEmailDesc">Текущая почта: <strong id="accountCurrentEmailValue">—</strong></p>
+                    <div class="settings-row">
+                        <div class="settings-row-info">
+                            <strong id="accountSetEmailTitle">Электронная почта</strong>
+                            <span id="accountCurrentEmailValue">—</span>
                         </div>
+                        <button class="settings-action-btn" id="openChangeEmailBtn" type="button">Сменить</button>
                     </div>
-                    <form class="account-settings-form" id="accountEmailForm">
-                        <div class="code-send-row">
-                            <input type="email" id="accountNewEmailInput" maxlength="254" placeholder="Новая почта" required>
-                            <button class="settings-action-btn" id="accountSendEmailCodeBtn" type="button">Отправить код</button>
-                        </div>
-                        <input type="text" id="accountEmailCodeInput" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-значный код с новой почты" required>
-                        <input type="password" id="accountEmailPasswordInput" maxlength="128" placeholder="Текущий пароль для подтверждения" required>
-                        <button class="settings-action-btn" id="accountSaveEmailBtn" type="submit">Сменить почту</button>
-                        <p class="account-settings-msg" id="accountEmailMsg" hidden></p>
-                    </form>
                 </div>
                 <div class="settings-card">
-                    <div class="settings-card-head">
-                        <div>
-                            <h3 id="accountSetPassTitle">Смена пароля</h3>
-                            <p id="accountSetPassDesc">Код подтверждения будет отправлен на вашу текущую почту</p>
+                    <div class="settings-row">
+                        <div class="settings-row-info">
+                            <strong id="accountSetPassTitle">Пароль</strong>
+                            <span>••••••••••••</span>
                         </div>
-                        <button class="settings-action-btn" id="accountSendPassCodeBtn" type="button">Отправить код</button>
+                        <button class="settings-action-btn" id="openChangePassBtn" type="button">Сменить</button>
                     </div>
-                    <form class="account-settings-form" id="accountPasswordForm">
-                        <input type="password" id="accountCurrentPassInput" maxlength="128" placeholder="Текущий пароль" required>
-                        <input type="password" id="accountNewPassInput" minlength="10" maxlength="128" placeholder="Новый пароль (от 10 символов)" required>
-                        <input type="text" id="accountPassCodeInput" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-значный код с почты" required>
-                        <button class="settings-action-btn" id="accountSavePassBtn" type="submit">Сменить пароль</button>
-                        <p class="account-settings-msg" id="accountPassMsg" hidden></p>
-                    </form>
                 </div>
             </section>
         </div>
@@ -3228,7 +3217,17 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
     setTimeout(() => toast.remove(), 2800);
 });
 </script>
-<script src="/static/settings.js?v=18" defer></script>
+<dialog class="account-action-dialog" id="accountActionDialog" aria-labelledby="accountActionTitle">
+    <div class="account-action-card">
+        <div class="account-action-head">
+            <h3 id="accountActionTitle">Изменение данных</h3>
+            <button type="button" class="settings-close" id="accountActionClose" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="accountActionBody"></div>
+        <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
+    </div>
+</dialog>
+<script src="/static/settings.js?v=19" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=6" defer></script>
 <script src="/static/gemini-client.js?v=47" defer></script>
