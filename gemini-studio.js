@@ -1,6 +1,6 @@
 import "dotenv/config";
 import express from "express";
-import { GoogleGenAI } from "@google/genai";
+import { createLlmService, fallbackTitle } from "./services/llm-service.js";
 import {
     collectGroundingResults,
     enrichGroundingWithPagePreviews,
@@ -54,7 +54,7 @@ const MAX_CHAT_ATTACHMENTS = 10;
 let activeCodeRun = false;
 const codeSessions = new Map();
 const apiKey = process.env.GEMINI_API_KEY;
-const gemini = apiKey ? new GoogleGenAI({ apiKey }) : null;
+const llmService = createLlmService({ apiKey, defaultModel: MODEL, modelNamePattern: MODEL_NAME_PATTERN });
 const DATA_DIRECTORY = process.env.FORMA_DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), "data");
 const UPLOADS_DIRECTORY = join(DATA_DIRECTORY, "uploads");
 const CHATS_FILE = join(DATA_DIRECTORY, "chats.json");
@@ -1377,45 +1377,19 @@ app.get("/uploads/:filename", requireChatAccess, (req, res) => {
 });
 
 app.post("/api/memory/synthesize", requireAuth, aiRateLimit, async (req, res) => {
-    if (!gemini) return res.json({ memory: req.body?.currentMemory || "", changed: false });
+    if (!llmService.isConfigured()) return res.json({ memory: req.body?.currentMemory || "", changed: false });
     const currentMemory = typeof req.body?.currentMemory === "string" ? req.body.currentMemory.trim().slice(0, 12000) : "";
     const userMessage = typeof req.body?.userMessage === "string" ? req.body.userMessage.trim().slice(0, 4000) : "";
     const assistantReply = typeof req.body?.assistantReply === "string" ? req.body.assistantReply.trim().slice(0, 2000) : "";
     if (!userMessage) return res.json({ memory: currentMemory, changed: false });
 
-    try {
-        const response = await gemini.models.generateContent({
-            model: "gemini-3.5-flash-lite",
-            contents: `Ты обновляешь долговременную память AI-ассистента о пользователе.
-Пиши НЕ логами и не пересказом диалогов, а как живое, аккуратное описание самого человека: его имя (если известно), интересы, увлечения, текущие проекты, стиль общения и предпочтения.
-
-Текущая память о пользователе:
-${currentMemory || "(пока пусто)"}
-
-Новое сообщение пользователя:
-"${userMessage}"
-Краткий контекст ответа:
-"${assistantReply.slice(0, 400)}"
-
-Правила:
-1. Если в сообщении пользователя НЕТ новых фактов о самом пользователе, его интересах, предпочтениях, стиле или проектах (например, это просто разовый вопрос «какая погода» или «переведи слово»), ответь ровно словом: NO_CHANGE
-2. Если есть новая полезная информация о пользователе (или пользователь явно просит что-то запомнить/изменить/удалить из памяти), верни обновлённый связный текст памяти на русском языке (короткими абзацами или пунктами, без дат и логов, сохраняя ВСЕ прежние факты и добавляя новое без дублей).
-Ответь ТОЛЬКО текстом обновлённой памяти или словом NO_CHANGE.`,
-            config: { temperature: 0.2, maxOutputTokens: 2048 }
-        });
-        const out = String(response?.text || "").trim();
-        if (!out || /^NO_CHANGE$/i.test(out)) {
-            return res.json({ memory: currentMemory, changed: false });
-        }
-        return res.json({ memory: out.slice(0, 12000), changed: out !== currentMemory });
-    } catch {
-        return res.json({ memory: currentMemory, changed: false });
-    }
+    const synthesized = await llmService.synthesizeUserMemory({ currentMemory, userMessage, assistantReply });
+    return res.json(synthesized);
 });
 
 app.post("/api/memory/rebuild", requireAuth, aiRateLimit, async (req, res) => {
     const currentMemory = typeof req.body?.currentMemory === "string" ? req.body.currentMemory.trim().slice(0, 12000) : "";
-    if (!gemini || req.user.isGuest) return res.json({ memory: currentMemory, totalChats: 0 });
+    if (!llmService.isConfigured() || req.user.isGuest) return res.json({ memory: currentMemory, totalChats: 0 });
     try {
         const allChats = await loadChats(req.user.id);
         const ordered = [...allChats]
@@ -1442,26 +1416,8 @@ app.post("/api/memory/rebuild", requireAuth, aiRateLimit, async (req, res) => {
         }
         if (!blocks.length) return res.json({ memory: currentMemory, totalChats: ordered.length });
 
-        const response = await gemini.models.generateContent({
-            model: "gemini-3.5-flash-lite",
-            contents: `Ты формируешь полную долговременную память AI-ассистента о пользователе на основе ВСЕХ его диалогов (за всё время, без пропусков).
-Пиши НЕ логами и НЕ списком дат, а как связное, живое и структурированное описание самого человека: имя (если упоминалось), интересы, увлечения, проекты, технологии/инструменты, привычки, стиль общения, предпочтения и важные детали из любых диалогов.
-
-Текущая заметка памяти (если есть):
-${currentMemory || "(пока пусто)"}
-
-Все доступные диалоги пользователя:
-${blocks.join("\n\n")}
-
-Правила:
-1. Сохрани АБСОЛЮТНО ВСЕ важные факты, предпочтения, проекты и интересы пользователя из всех диалогов (и старых, и новых), объединив их с текущей заметкой памяти без дублей.
-2. Пиши на русском языке, структурированно (понятные разделы или пункты), без дат, без воды и без упоминания номеров диалогов.
-3. Ответь ТОЛЬКО итоговым текстом памяти.`,
-            config: { temperature: 0.2, maxOutputTokens: 2500 }
-        });
-        const out = String(response?.text || "").trim();
-        if (!out) return res.json({ memory: currentMemory, totalChats: ordered.length });
-        return res.json({ memory: out.slice(0, 12000), totalChats: ordered.length });
+        const updatedMemory = await llmService.rebuildUserMemory({ currentMemory, chatBlocks: blocks });
+        return res.json({ memory: updatedMemory, totalChats: ordered.length });
     } catch {
         return res.json({ memory: currentMemory, totalChats: 0 });
     }
@@ -1566,131 +1522,19 @@ function guestResponseIsRestricted(reply) {
 
 const guestRestrictedReply = "Для генерации кода, таблиц и других структурированных материалов войдите в аккаунт. В гостевом режиме доступен только обычный текстовый диалог.";
 
-function fallbackTitle(message) {
-    return message.trim().split(/\s+/).slice(0, 2).join(" ").replace(/[.!?,:;]+$/, "") || "Новый диалог";
-}
 
-async function generateSearchQueries(message) {
-    if (!gemini) return [];
-    try {
-        const response = await gemini.models.generateContent({
-            model: MODEL,
-            contents: `Ты генератор поисковых запросов для Google/Bing/Wikipedia. Выдели из сообщения пользователя ровно 2 точных поисковых запроса:
-- Расшифровывай сленг, сокращения и транслит (например: "Дбд" -> "Dead by Daylight", "кс2" -> "Counter-Strike 2", "гта 5" -> "Grand Theft Auto V", "лол" -> "League of Legends", "пс5" -> "PlayStation 5").
-- Убирай все вводные слова ("найди", "в интернете", "информация", "об игре", "по", "расскажи", "ссылки", "источники").
-- 1-я строка: точное каноническое название сущности/объекта/темы на языке запроса (2-5 слов, без слов "форум", "рецепт", "найди", "сайт").
-- 2-я строка: ТОЛЬКО англоязычный запрос по той же теме (2-5 слов на английском для StackExchange, Reddit, HackerNews и международных форумов, например "sourdough rye bread baking" или "dead by daylight game").
-Сообщение: "${String(message || "").slice(0, 300)}"
-Ответь ТОЛЬКО 2 строками, без нумерации и кавычек.`,
-            config: { temperature: 0.1, maxOutputTokens: 64 }
-        });
-        return String(response.text || "")
-            .split(/\r?\n/)
-            .map((l) => l.replace(/^[\d.)\-*\s]+/, "").replace(/["'«»]/g, "").trim())
-            .filter((l) => l.length >= 2)
-            .slice(0, 2);
-    } catch {
-        return [];
-    }
-}
-
-async function generateTitle(message, model = MODEL) {
-    if (!gemini) return fallbackTitle(message);
-    try {
-        const response = await gemini.models.generateContent({
-            model,
-            contents: `Придумай краткое название нового чата по первому сообщению пользователя: "${message}". Ответь только названием ровно из 2 слов на языке сообщения, без кавычек, точки и пояснений.`,
-            config: { temperature: 0.2, maxOutputTokens: 24 }
-        });
-        const title = (response.text || "").replace(/[\r\n"“”]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ");
-        return title || fallbackTitle(message);
-    } catch (error) {
-        console.error("Gemini title generation failed:", error.message);
-        return fallbackTitle(message);
-    }
-}
 
 app.get("/api/health", (req, res) => {
-    res.json({ status: "ok", mode: gemini ? "gemini" : "demo", model: gemini ? MODEL : null, localCodeExec: ENABLE_LOCAL_CODE_EXEC });
+    res.json({ status: "ok", mode: llmService.isConfigured() ? "gemini" : "demo", model: llmService.isConfigured() ? MODEL : null, localCodeExec: ENABLE_LOCAL_CODE_EXEC });
 });
 
-let verifiedModelsCache = { models: [], checkedAt: 0, totalProbed: 0 };
-let verifyInFlight = null;
-
-async function verifyAvailableModels({ force = false } = {}) {
-    if (!gemini) return { models: [], checkedAt: 0, totalProbed: 0 };
-    if (!force && verifiedModelsCache.models.length && Date.now() - verifiedModelsCache.checkedAt < 10 * 60_000) {
-        return verifiedModelsCache;
-    }
-    if (!force && verifyInFlight) return verifyInFlight;
-
-    verifyInFlight = (async () => {
-        const pager = await gemini.models.list({ config: { pageSize: 100 } });
-        const rawCandidates = [];
-        for await (const model of pager) {
-            const id = typeof model.name === "string" ? model.name.replace(/^models\//, "") : "";
-            if (!MODEL_NAME_PATTERN.test(id) || !model.supportedActions?.includes("generateContent")) continue;
-            if (/embedding|imagen|veo|lyria|aqa|tts|audio|robotics|image|computer-use|deep-research|nano-banana|antigravity|omni|gemini-2\.5-|gemini-4-argon/i.test(id)) continue;
-            rawCandidates.push({
-                id,
-                name: typeof model.displayName === "string" && model.displayName.trim() ? model.displayName.trim() : id
-            });
-            if (rawCandidates.length >= 40) break;
-        }
-
-        const probeOne = async (candidate) => {
-            if (!force && unavailableModels.has(candidate.id)) return null;
-            if (!force && isModelCoolingDown(candidate.id)) return null;
-            const started = Date.now();
-            try {
-                await Promise.race([
-                    gemini.models.generateContent({
-                        model: candidate.id,
-                        contents: "1",
-                        config: { maxOutputTokens: 1, temperature: 0 }
-                    }),
-                    new Promise((_, reject) => setTimeout(() => reject(new Error("TIMEOUT")), 6500))
-                ]);
-                unavailableModels.delete(candidate.id);
-                modelCooldowns.delete(candidate.id);
-                return {
-                    ...candidate,
-                    verified: true,
-                    latencyMs: Math.max(1, Date.now() - started)
-                };
-            } catch (err) {
-                const msg = String(err?.message || "");
-                markModelFailure(candidate.id, msg);
-                return null;
-            }
-        };
-
-        const results = await Promise.all(rawCandidates.map(probeOne));
-        const working = results.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
-        verifiedModelsCache = {
-            models: working,
-            checkedAt: Date.now(),
-            totalProbed: rawCandidates.length
-        };
-        if (working.length) {
-            cachedAvailableModels = working;
-            cachedModelsFetchedAt = Date.now();
-        }
-        return verifiedModelsCache;
-    })().finally(() => {
-        verifyInFlight = null;
-    });
-
-    return verifyInFlight;
-}
-
 app.get("/api/models", requireAuth, async (req, res) => {
-    if (!gemini) {
+    if (!llmService.isConfigured()) {
         return res.status(503).json({ error: "Список моделей недоступен: настройте GEMINI_API_KEY в локальном .env." });
     }
     try {
         const force = req.query?.force === "1" || req.query?.force === "true";
-        const result = await verifyAvailableModels({ force });
+        const result = await llmService.verifyAvailableModels({ force });
         res.json({
             models: result.models,
             verified: true,
@@ -1999,119 +1843,7 @@ app.delete("/api/chats/:id", async (req, res) => {
     }
 });
 
-let cachedAvailableModels = [];
-let cachedModelsFetchedAt = 0;
-const unavailableModels = new Set();
-const modelCooldowns = new Map();
-let googleSearchCooldownUntil = 0;
 
-function isModelCoolingDown(id) {
-    const until = modelCooldowns.get(id) || 0;
-    if (until && Date.now() >= until) {
-        modelCooldowns.delete(id);
-        return false;
-    }
-    return until > Date.now();
-}
-
-function markModelFailure(id, msg = "") {
-    if (!id) return;
-    if (/404|NOT_FOUND|no longer available/i.test(msg)) {
-        unavailableModels.add(id);
-    } else if (/429|RESOURCE_EXHAUSTED/i.test(msg)) {
-        modelCooldowns.set(id, Date.now() + 5 * 60_000);
-    } else if (/503|UNAVAILABLE|high demand|overloaded/i.test(msg)) {
-        modelCooldowns.set(id, Date.now() + 90_000);
-    }
-}
-
-async function getCachedAvailableModels() {
-    if (!gemini) return [];
-    if (cachedAvailableModels.length && Date.now() - cachedModelsFetchedAt < 5 * 60_000) {
-        return cachedAvailableModels;
-    }
-    try {
-        const pager = await gemini.models.list({ config: { pageSize: 100 } });
-        const models = [];
-        for await (const model of pager) {
-            const id = String(model.name || "").replace(/^models\//, "");
-            if (!id || !MODEL_NAME_PATTERN.test(id)) continue;
-            if (Array.isArray(model.supportedActions) && model.supportedActions.length && !model.supportedActions.includes("generateContent")) {
-                continue;
-            }
-            if (/embedding|imagen|veo|lyria|aqa|tts|audio|robotics|image|computer-use|deep-research|nano-banana|antigravity|omni|gemini-2\.5-|gemini-4-argon/i.test(id)) continue;
-            if (unavailableModels.has(id)) continue;
-            models.push({ id, name: model.displayName || id });
-        }
-        if (models.length) {
-            cachedAvailableModels = models;
-            cachedModelsFetchedAt = Date.now();
-        }
-    } catch {
-        // Keep existing cache or fallback
-    }
-    return cachedAvailableModels;
-}
-
-function selectOptimalResources(message, attachments, availableModels, fallbackModel, requestedModel, requestedStrength, showThinking = false) {
-    const text = String(message || "").trim();
-    const hasFiles = Array.isArray(attachments) && attachments.length > 0;
-    const hasRichOrMultiFiles = hasFiles && (attachments.length > 1 || attachments.some((a) => a.kind === "pdf" || a.kind === "image" || (a.text && a.text.length > 3500)));
-    const isComplexEngineering = /(?:\b(?:architect|architecture|algorithm|optimize|refactor|benchmark|security|concurrency|async|sql|regex|compiler|proof|theorem|debug|stack\s*trace)\b|архитектур|оптимиз|рефактор|алгоритм|доказательств|уязвимост|многопоточ|база\s+данных|спроектируй|подробн\p{L}*\s+разб|пошагов\p{L}*\s+план)/iu.test(text);
-    const isCodeTask = /```|(?:\b(?:function|class|const|let|import|def|SELECT|CREATE|public|int\s+main)\b|код|скрипт|программ|api\b|express|react|python|c\+\+|rust|java|typescript|sql)/iu.test(text);
-    const isSimple = !hasFiles && text.length <= 55 && !isComplexEngineering && !isCodeTask && !isShoppingSearch(text);
-
-    let tier = "medium";
-    let reason = "Сбалансированный режим";
-    if (isSimple && /^(?:привет|здравствуй|хай|hello|hi|ок|понятно|спасибо|как дела|кто ты|что умеешь|переведи|сколько будет)/iu.test(text)) {
-        tier = "eco";
-        reason = "Быстрый ответ без лишних затрат";
-    } else if (isSimple) {
-        tier = "low";
-        reason = "Лёгкий запрос — экономное обдумывание";
-    } else if (hasRichOrMultiFiles || isComplexEngineering || text.length > 480) {
-        tier = hasRichOrMultiFiles || text.length > 900 ? "extra_high" : "high";
-        reason = "Сложная техническая задача — усиленный анализ";
-    } else if (isCodeTask || isShoppingSearch(text) || text.length > 160) {
-        tier = "medium";
-        reason = "Код / исследование — оптимальный баланс";
-    }
-
-    const finalStrength = requestedStrength === "auto" ? tier : (requestedStrength || "medium");
-
-    let finalModel = fallbackModel;
-    if (requestedModel === "auto") {
-        const ids = availableModels
-            .map((m) => m.id)
-            .filter((id) => !unavailableModels.has(id) && !isModelCoolingDown(id) && !/image|preview|exp|computer-use|nano-banana|antigravity|omni|gemini-2\.5-|gemini-4-argon/i.test(id));
-        const pick = (patterns) => patterns.map((re) => ids.find((id) => re.test(id))).find(Boolean);
-        if (showThinking) {
-            if (tier === "eco" || tier === "low") {
-                finalModel = pick([/^gemini-3\.1-flash-lite$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemini-3.*flash/i]) || fallbackModel;
-            } else if (tier === "high" || tier === "extra_high" || tier === "ultra") {
-                finalModel = pick([/^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemini-3\.1-flash-lite$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-4-hydrogen$/i, /^gemini-3.*flash/i]) || fallbackModel;
-            } else {
-                finalModel = pick([/^gemini-3\.1-flash-lite$/i, /^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3.*flash/i]) || fallbackModel;
-            }
-        } else if (tier === "eco" || tier === "low") {
-            finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, /^gemini-3.*flash-lite/i]) || fallbackModel;
-        } else if (tier === "high" || tier === "extra_high" || tier === "ultra") {
-            finalModel = pick([/^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemini-4-hydrogen$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3\.5-flash-lite$/i]) || fallbackModel;
-        } else {
-            finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, /^gemini-3\.8-flash$/i, /^gemini-3.*flash/i]) || fallbackModel;
-        }
-    } else if (requestedModel) {
-        finalModel = requestedModel;
-    }
-
-    return {
-        model: finalModel,
-        thinkingStrength: finalStrength,
-        autoModel: requestedModel === "auto",
-        autoStrength: requestedStrength === "auto",
-        reason
-    };
-}
 
 function detectActiveResponseTask(reply, { isContinuation = false } = {}) {
     if (!reply || !reply.trim()) {
@@ -2202,9 +1934,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const searchRequest = (webSearchEnabled && shouldSearchWeb(originalUserMessage)) || isExplicitWebRequest(originalUserMessage);
         const shoppingSearch = searchRequest && isShoppingSearch(originalUserMessage);
         const visualSearch = searchRequest && wantsVisualImages(originalUserMessage);
-        const availableModels = (requestedModel === "auto" && gemini) ? await getCachedAvailableModels() : [];
+        const availableModels = (requestedModel === "auto" && llmService.isConfigured()) ? await llmService.getCachedAvailableModels() : [];
         const effectiveRequested = requestedModel || (prefModel === "auto" ? "auto" : fallbackModel);
-        const routing = selectOptimalResources(originalUserMessage, attachments, availableModels, fallbackModel, effectiveRequested, requestedStrength, showThinking);
+        const routing = llmService.selectOptimalResources(originalUserMessage, attachments, availableModels, fallbackModel, effectiveRequested, requestedStrength, showThinking, { shoppingSearch });
         requestModel = routing.model;
         const thinkingStrength = routing.thinkingStrength;
         const requestedCodeLineCount = extractRequestedCodeLineCount(originalUserMessage);
@@ -2283,7 +2015,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         let finishReason = "";
         let mode = "demo";
         let title = currentChat.title;
-        if (gemini) {
+        if (llmService.isConfigured()) {
             res.status(200);
             res.setHeader("Content-Type", "text/event-stream");
             res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -2309,7 +2041,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
             let liveSearch = { sources: [], images: [], contextText: "" };
             if (searchRequest && !isContinuation) {
-                const aiQueries = await generateSearchQueries(originalUserMessage);
+                const aiQueries = await llmService.generateSearchQueries(originalUserMessage);
                 liveSearch = await performLiveWebSearch(originalUserMessage, {
                     shoppingSearch,
                     visualSearch,
@@ -2330,7 +2062,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             }
 
             const titlePrompt = message || attachments.map((attachment) => attachment.name).join(", ");
-            const titlePromise = isFirstMessage ? generateTitle(titlePrompt, MODEL) : Promise.resolve(title);
+            const titlePromise = isFirstMessage ? llmService.generateTitle(titlePrompt, MODEL) : Promise.resolve(title);
             const userInstruction = message || "Проанализируй прикреплённые файлы и изображения. Опиши, что в них содержится, и помоги с задачей.";
             const generationInstruction = isContinuation
                 ? "ПРОДОЛЖЕНИЕ ТОГО ЖЕ ОТВЕТА. Продолжи непосредственно с последнего символа предыдущего ответа; предыдущий assistant-текст — это уже выданная часть результата, а не просьба повторить её. Не начинай новый ответ и не переосмысливай задачу. Не повторяй текст, не добавляй приветствие, вступление, анализ, план или заключение. Продолжай исходный запрос пользователя, пока не выполнены все его требования. Если оборвался кодовый блок — продолжай код внутри него и закрой блок только в самом конце полного кода."
@@ -2380,55 +2112,31 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             let shouldContinue = false;
             let lineGoalReached = false;
             let transientRetries = 0;
-            const budgetValue = thinkingStrength && Object.hasOwn(THINKING_BUDGETS, thinkingStrength)
-                ? (showThinking && THINKING_BUDGETS[thinkingStrength] === 0 ? 1024 : THINKING_BUDGETS[thinkingStrength])
-                : null;
-            const fullThinkingConfig = (showThinking || budgetValue !== null)
-                ? {
-                    ...(showThinking ? { includeThoughts: true } : {}),
-                    ...(budgetValue !== null ? { thinkingBudget: budgetValue } : {})
-                }
-                : null;
-            const thoughtsOnlyConfig = showThinking ? { includeThoughts: true } : null;
+            const { fullThinkingConfig, thoughtsOnlyConfig } = llmService.buildThinkingConfigs(thinkingStrength, showThinking);
             do {
                 finishReason = "";
                 segmentReply = "";
                 const segmentStart = reply.length;
-                const baseConfig = {
-                    systemInstruction: requestSystemPrompt,
-                    temperature: 0.75,
-                    maxOutputTokens: 8192
-                };
-                const tryGoogleSearch = !isContinuation && searchRequest && continuationCount === 0 && Date.now() >= googleSearchCooldownUntil;
-                const searchToolConfig = tryGoogleSearch ? { tools: [{ googleSearch: {} }] } : {};
+                const tryGoogleSearch = !isContinuation && searchRequest && continuationCount === 0 && llmService.isGoogleSearchAllowed();
                 let stream;
                 const resolveThinkingConfig = (targetModel, modeFlag) => {
                     if (modeFlag === "off" || modeFlag === false) return null;
                     if (modeFlag === "thoughtsOnly" || /^gemma-/i.test(targetModel)) return thoughtsOnlyConfig;
                     return fullThinkingConfig;
                 };
-                const openStream = async (targetModel, thinkingMode, useGoogleSearch) => {
-                    const tc = resolveThinkingConfig(targetModel, thinkingMode);
-                    return gemini.models.generateContentStream({
-                        model: targetModel,
-                        contents: generationContents,
-                        config: {
-                            ...baseConfig,
-                            ...(useGoogleSearch && tryGoogleSearch ? searchToolConfig : {}),
-                            ...(tc ? { thinkingConfig: tc } : {})
-                        }
-                    });
-                };
-                const candidateQueue = routing.autoModel
-                    ? [
-                        requestModel,
-                        ...(showThinking
-                            ? ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemma-4-26b-a4b-it", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]
-                            : ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-4-hydrogen", "gemma-4-26b-a4b-it"]),
-                        fallbackModel
-                    ].filter((m, idx, arr) => m && arr.indexOf(m) === idx && !unavailableModels.has(m) && !isModelCoolingDown(m))
-                    : [requestModel];
-                if (!candidateQueue.length) candidateQueue.push(requestModel || fallbackModel);
+                const openStream = (targetModel, thinkingMode, useGoogleSearch) => llmService.openChatStream({
+                    model: targetModel,
+                    contents: generationContents,
+                    systemInstruction: requestSystemPrompt,
+                    thinkingConfig: resolveThinkingConfig(targetModel, thinkingMode),
+                    useGoogleSearch: Boolean(useGoogleSearch && tryGoogleSearch)
+                });
+                const candidateQueue = llmService.getCandidateQueue({
+                    autoModel: routing.autoModel,
+                    requestModel,
+                    showThinking,
+                    fallbackModel
+                });
 
                 let lastStreamErr = null;
                 let searchAllowed = tryGoogleSearch;
@@ -2455,12 +2163,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                 continue;
                             }
                             if (searchAllowed && isSearchOrQuotaErr) {
-                                googleSearchCooldownUntil = Date.now() + 10 * 60_000;
+                                llmService.markGoogleSearchCooldown(10 * 60_000);
                                 searchAllowed = false;
                                 continue;
                             }
                             if (isModelDownErr || isSearchOrQuotaErr) {
-                                markModelFailure(requestModel, msg);
+                                llmService.markModelFailure(requestModel, msg);
                                 break;
                             }
                             throw err;
@@ -2525,9 +2233,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     const canRetry = transientRetries < 2 && /503|UNAVAILABLE|high demand|overloaded|429|RESOURCE_EXHAUSTED|404|NOT_FOUND/i.test(msg);
                     if (!canRetry) throw midStreamError;
                     transientRetries++;
-                    markModelFailure(requestModel, msg);
-                    const altCandidates = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemma-4-26b-a4b-it", MODEL]
-                        .filter((m) => m && m !== requestModel && !unavailableModels.has(m) && !isModelCoolingDown(m));
+                    llmService.markModelFailure(requestModel, msg);
+                    const altCandidates = llmService.getFallbackModels(requestModel);
                     if (altCandidates.length) {
                         requestModel = altCandidates[0];
                         sendEvent("routing", { ...routing, model: requestModel, reason: "переключение при нагрузке" });
@@ -2760,7 +2467,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             return chat;
         });
         if (!updatedChat) return res.status(404).json({ error: "Диалог удалён до завершения ответа." });
-        res.json({ mode, model: gemini ? requestModel : null, reply, chat: updatedChat });
+        res.json({ mode, model: llmService.isConfigured() ? requestModel : null, reply, chat: updatedChat });
     } catch (error) {
         console.error("Gemini request failed:", error.message);
         let errorMessage = error?.isUserFacing ? error.message : userFacingGeminiError(error, requestModel);
@@ -3324,6 +3031,6 @@ const isMainModule = process.argv[1] && fileURLToPath(import.meta.url) === proce
 if (isMainModule) {
     app.listen(PORT, HOST, () => {
         console.log(`[FORMA]: Gemini studio listening at http://${HOST}:${PORT}`);
-        console.log(`[FORMA]: ${gemini ? `Model ${MODEL} connected` : "Demo mode; set GEMINI_API_KEY in .env."}`);
+        console.log(`[FORMA]: ${llmService.isConfigured() ? `Model ${MODEL} connected` : "Demo mode; set GEMINI_API_KEY in .env."}`);
     });
 }
