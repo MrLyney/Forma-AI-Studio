@@ -2009,7 +2009,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const fileGenInstruction = !req.user.isGuest
             ? `\n\nСОЗДАНИЕ И ЗАПОЛНЕНИЕ ФАЙЛОВ:
 - При работе с прикреплёнными документами (.txt, .docx, .pdf) изучи структуру и задания, а при заполнении практических/учебных работ строго подчиняйся всем ограничениям пользователя (например: без символов степеней/подстрочных индексов, без визуальных таблиц, естественным языком ученика без шаблонных ИИ-фраз).
-- Если пользователь просит создать или вернуть готовый заполненный файл для скачивания (.txt, .md, .csv, .json, .html, .doc, код и т.д.), выведи его содержимое в одном fenced-блоке \`\`\`file:<имя>\n...\n\`\`\` — он автоматически станет карточкой с предпросмотром и кнопкой скачивания.`
+- Если пользователь просит создать или вернуть готовый заполненный файл для скачивания (.txt, .md, .csv, .json, .html, .doc, код и т.д.), выведи его содержимое в одном fenced-блоке \`\`\`file:<имя>\n...\n\`\`\` — он автоматически станет карточкой с предпросмотром и кнопкой скачивания.
+- СРЕДА ТЕСТИРОВАНИЯ КОДА: старайся писать код максимально самодостаточным, чтобы его можно было сразу нажать «Запустить» и проверить прямо в Forma. Для веб-приложений (будильник, калькулятор, игра, форма, интерфейс) отдавай всё в ОДНОМ блоке \`\`\`html со встроенными <style> и <script> (без внешних CDN-ссылок и без fetch к внешним API; для звука можно использовать Web Audio API). Для Python/JS/C/C++/C#/Java/Rust пиши рабочий завершённый код со стандартным вводом/выводом без несуществующих локальных файлов.`
             : "";
         const weatherResult = !isContinuation ? await fetchLiveWeather(originalUserMessage) : null;
         const weatherContext = weatherResult?.summary ? `\n\n${weatherResult.summary}` : "";
@@ -3047,7 +3048,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=17" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=5" defer></script>
-<script src="/static/gemini-client.js?v=40" defer></script>
+<script src="/static/gemini-client.js?v=41" defer></script>
 <script src="/static/ag-ui.js?v=9" defer></script>
 <script src="/static/i18n.js?v=16" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>

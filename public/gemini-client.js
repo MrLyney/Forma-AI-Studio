@@ -991,9 +991,9 @@ function createRunnerElements(language, source) {
     const frame = document.createElement("iframe");
     frame.className = "code-preview";
     frame.title = "Результат выполнения кода";
-    frame.setAttribute("sandbox", "allow-scripts");
+    frame.setAttribute("sandbox", "allow-scripts allow-forms allow-modals allow-popups");
     frame.allowFullscreen = true;
-    frame.hidden = !["html", "javascript", "js", "css"].includes(language.toLowerCase());
+    frame.hidden = !["html", "htm", "javascript", "js", "css", "svg"].includes(language.toLowerCase());
     const notice = document.createElement("p");
     notice.className = "code-runner-notice";
     notice.hidden = false;
@@ -1185,14 +1185,52 @@ function createRunnerElements(language, source) {
 }
 
 function buildRunnerDocument(language, source) {
-    const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; form-action 'none';\">";
-    const bridge = "<script>const report=(...args)=>parent.postMessage({type:'forma-code-output',text:args.map(value=>{try{return typeof value==='string'?value:JSON.stringify(value)}catch{return String(value)}}).join(' ')} ,'*');console.log=report;console.info=report;console.warn=report;console.error=report;window.onerror=(message)=>report('Error: '+message);</script>";
+    const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; object-src 'none';\">";
+    const bridge = `<script>(() => {
+        const report = (...args) => parent.postMessage({
+            type: "forma-code-output",
+            text: args.map((value) => {
+                try { return typeof value === "string" ? value : JSON.stringify(value); }
+                catch { return String(value); }
+            }).join(" ")
+        }, "*");
+        const memStore = () => {
+            const map = new Map();
+            return {
+                getItem: (k) => (map.has(String(k)) ? map.get(String(k)) : null),
+                setItem: (k, v) => map.set(String(k), String(v)),
+                removeItem: (k) => map.delete(String(k)),
+                clear: () => map.clear(),
+                key: (i) => [...map.keys()][i] ?? null,
+                get length() { return map.size; }
+            };
+        };
+        try { void window.localStorage; } catch {
+            Object.defineProperty(window, "localStorage", { value: memStore(), configurable: true });
+        }
+        try { void window.sessionStorage; } catch {
+            Object.defineProperty(window, "sessionStorage", { value: memStore(), configurable: true });
+        }
+        console.log = report;
+        console.info = report;
+        console.warn = report;
+        console.error = report;
+        window.addEventListener("error", (e) => report("Error: " + (e.message || "Script error")));
+        window.addEventListener("unhandledrejection", (e) => report("Promise Error: " + (e.reason?.message || e.reason || "Rejected")));
+    })();</script>`;
     const normalized = language.toLowerCase();
-    if (normalized === "html") {
-        const prefix = `<!doctype html><head>${policy}${bridge}</head>`;
-        return /<head\b[^>]*>/i.test(source)
-            ? source.replace(/<head\b[^>]*>/i, (head) => head + policy + bridge)
-            : prefix + source;
+    if (normalized === "html" || normalized === "htm") {
+        const prefix = `<!doctype html><html><head>${policy}${bridge}</head>`;
+        if (/<head\b[^>]*>/i.test(source)) {
+            return source.replace(/<head\b[^>]*>/i, (head) => head + policy + bridge);
+        }
+        if (/<html\b[^>]*>/i.test(source)) {
+            return source.replace(/<html\b[^>]*>/i, (htmlTag) => `${htmlTag}<head>${policy}${bridge}</head>`);
+        }
+        return prefix + source;
+    }
+    if (normalized === "svg") {
+        return `<!doctype html><head>${policy}${bridge}<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff}</style></head><body>${source}</body>`;
     }
     if (normalized === "css") {
         return `<!doctype html>${policy}${bridge}<style>${source}</style><main><h2>CSS preview</h2><p>Проверочный текст</p><button>Кнопка</button></main>`;
