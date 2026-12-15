@@ -125,6 +125,11 @@ function showAuth(register = false) {
     onboardingView.hidden = true;
     loginForm.hidden = register;
     registerForm.hidden = !register;
+    const regHint = document.getElementById("registerCodeHint");
+    if (regHint) {
+        regHint.hidden = true;
+        regHint.textContent = "";
+    }
     document.getElementById("accountDialogTitle").textContent = register ? "Создай аккаунт" : "С возвращением";
     document.getElementById("authDescription").textContent = register
         ? "Аккаунт и данные Forma хранятся локально на этом компьютере."
@@ -259,10 +264,49 @@ loginForm.addEventListener("submit", async (event) => {
     }
 });
 
+const registerSendCodeBtn = document.getElementById("registerSendCodeBtn");
+const registerCodeHint = document.getElementById("registerCodeHint");
+
+registerSendCodeBtn?.addEventListener("click", async () => {
+    clearErrors();
+    const emailInput = registerForm.querySelector('input[name="email"]');
+    const email = String(emailInput?.value || "").trim();
+    if (!email) {
+        registerError.textContent = "Сначала введите адрес электронной почты.";
+        registerError.hidden = false;
+        emailInput?.focus();
+        return;
+    }
+    registerSendCodeBtn.disabled = true;
+    try {
+        const res = await accountRequest("/api/auth/send-code", {
+            method: "POST",
+            body: JSON.stringify({ purpose: "register", email })
+        });
+        registerCodeHint.textContent = res.devCode
+            ? `SMTP не настроен — ваш код подтверждения: ${res.devCode}`
+            : `Код подтверждения отправлен на ${res.email}. Проверьте почту.`;
+        registerCodeHint.hidden = false;
+        document.getElementById("registerVerificationCode")?.focus();
+    } catch (error) {
+        registerError.textContent = error.message;
+        registerError.hidden = false;
+    } finally {
+        registerSendCodeBtn.disabled = false;
+    }
+});
+
 registerForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     clearErrors();
     const formData = new FormData(registerForm);
+    const verificationCode = String(formData.get("verificationCode") || "").trim();
+    if (!/^\d{6}$/.test(verificationCode)) {
+        registerError.textContent = "Нажмите «Отправить код» и введите 6-значный код с почты.";
+        registerError.hidden = false;
+        document.getElementById("registerVerificationCode")?.focus();
+        return;
+    }
     const submit = registerForm.querySelector("[type=submit]");
     submit.disabled = true;
     try {
@@ -272,7 +316,8 @@ registerForm.addEventListener("submit", async (event) => {
                 username: formData.get("username"),
                 email: formData.get("email"),
                 dateOfBirth: formData.get("dateOfBirth"),
-                password: formData.get("password")
+                password: formData.get("password"),
+                verificationCode
             })
         });
         migrateLegacyLocalData(result.user, result.migrateLegacyData);

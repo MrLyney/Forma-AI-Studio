@@ -23,7 +23,8 @@ function selectSettingsTab(tabName) {
         neural: ["Нейросвязь", "Интерактивная 3D-топология активной модели и памяти"],
         ai: ["Модели и API", "Живая проверка рабочих моделей на вашем API-ключе"],
         memory: ["Память", "Контекст диалогов и постоянные предпочтения"],
-        appearance: ["Внешний вид", "Тема оформления и цветовой акцент студии"]
+        appearance: ["Внешний вид", "Тема оформления и цветовой акцент студии"],
+        account: ["Аккаунт", "Имя профиля, почта и смена пароля с подтверждением по коду"]
     };
     const [title, subtitle] = titles[tabName] || titles.neural;
     document.getElementById("settingsTitle").textContent = title;
@@ -35,6 +36,7 @@ function selectSettingsTab(tabName) {
         window.dispatchEvent(new CustomEvent("forma:neural-stop"));
     }
     if (tabName === "ai") loadModelCatalog(false);
+    if (tabName === "account") syncAccountSettingsFields();
 }
 
 window.addEventListener("forma:open-settings", () => {
@@ -275,6 +277,157 @@ window.addEventListener("forma:account-ready", (event) => {
 document.getElementById("openMemoryFromSettings")?.addEventListener("click", () => {
     settingsDialog.close();
     window.dispatchEvent(new CustomEvent("forma:open-memory"));
+});
+
+const accountUsernameInput = document.getElementById("accountUsernameInput");
+const accountCurrentEmailValue = document.getElementById("accountCurrentEmailValue");
+const accountUsernameMsg = document.getElementById("accountUsernameMsg");
+const accountEmailMsg = document.getElementById("accountEmailMsg");
+const accountPassMsg = document.getElementById("accountPassMsg");
+
+function syncAccountSettingsFields() {
+    if (accountUsernameInput && window.formaUser && !window.formaUser.isGuest) {
+        accountUsernameInput.value = window.formaUser.username || "";
+    }
+    if (accountCurrentEmailValue) {
+        accountCurrentEmailValue.textContent = window.formaUser?.email || "—";
+    }
+}
+
+function showAccountFieldMsg(el, text, isError = false) {
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("is-error", isError);
+    el.classList.toggle("is-success", !isError);
+    el.hidden = false;
+}
+
+async function postAccountJson(url, method, body) {
+    const resp = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body)
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || "Ошибка выполнения запроса.");
+    return data;
+}
+
+function applyUpdatedUserFromSettings(user) {
+    if (!user) return;
+    window.formaUser = user;
+    const label = document.getElementById("accountLabel");
+    const subLabel = document.getElementById("accountSubLabel");
+    const menuName = document.getElementById("accountMenuName");
+    const menuEmail = document.getElementById("accountMenuEmail");
+    const cardName = document.getElementById("accountCardName");
+    const cardEmail = document.getElementById("accountCardEmail");
+    const cardUsername = document.getElementById("accountCardUsername");
+    const cardEmailDetail = document.getElementById("accountCardEmailDetail");
+    if (label) label.textContent = user.username || "Аккаунт";
+    if (subLabel) subLabel.textContent = user.email || "";
+    if (menuName) menuName.textContent = user.username || "Аккаунт";
+    if (menuEmail) menuEmail.textContent = user.email || "";
+    if (cardName) cardName.textContent = user.username || "Аккаунт";
+    if (cardEmail) cardEmail.textContent = user.email || "";
+    if (cardUsername) cardUsername.textContent = user.username || "Аккаунт";
+    if (cardEmailDetail) cardEmailDetail.textContent = user.email || "";
+    syncAccountSettingsFields();
+    window.dispatchEvent(new CustomEvent("forma:profile-updated", { detail: { user } }));
+}
+
+document.getElementById("accountUsernameForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("accountSaveUsernameBtn");
+    btn.disabled = true;
+    try {
+        const res = await postAccountJson("/api/auth/account/username", "PATCH", {
+            username: accountUsernameInput.value.trim()
+        });
+        applyUpdatedUserFromSettings(res.user);
+        showAccountFieldMsg(accountUsernameMsg, "Имя профиля успешно обновлено.");
+    } catch (err) {
+        showAccountFieldMsg(accountUsernameMsg, err.message, true);
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+document.getElementById("accountSendEmailCodeBtn")?.addEventListener("click", async () => {
+    const newEmail = document.getElementById("accountNewEmailInput")?.value.trim() || "";
+    const btn = document.getElementById("accountSendEmailCodeBtn");
+    btn.disabled = true;
+    try {
+        const res = await postAccountJson("/api/auth/send-code", "POST", {
+            purpose: "change_email",
+            email: newEmail
+        });
+        showAccountFieldMsg(
+            accountEmailMsg,
+            res.devCode ? `SMTP не настроен — код подтверждения: ${res.devCode}` : `Код отправлен на ${res.email}.`
+        );
+    } catch (err) {
+        showAccountFieldMsg(accountEmailMsg, err.message, true);
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+document.getElementById("accountEmailForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("accountSaveEmailBtn");
+    btn.disabled = true;
+    try {
+        const res = await postAccountJson("/api/auth/account/email", "PATCH", {
+            newEmail: document.getElementById("accountNewEmailInput").value.trim(),
+            verificationCode: document.getElementById("accountEmailCodeInput").value.trim(),
+            currentPassword: document.getElementById("accountEmailPasswordInput").value
+        });
+        applyUpdatedUserFromSettings(res.user);
+        document.getElementById("accountEmailForm").reset();
+        showAccountFieldMsg(accountEmailMsg, "Почта успешно изменена.");
+    } catch (err) {
+        showAccountFieldMsg(accountEmailMsg, err.message, true);
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+document.getElementById("accountSendPassCodeBtn")?.addEventListener("click", async () => {
+    const btn = document.getElementById("accountSendPassCodeBtn");
+    btn.disabled = true;
+    try {
+        const res = await postAccountJson("/api/auth/send-code", "POST", {
+            purpose: "change_password"
+        });
+        showAccountFieldMsg(
+            accountPassMsg,
+            res.devCode ? `SMTP не настроен — код подтверждения: ${res.devCode}` : `Код отправлен на ${res.email}.`
+        );
+    } catch (err) {
+        showAccountFieldMsg(accountPassMsg, err.message, true);
+    } finally {
+        btn.disabled = false;
+    }
+});
+
+document.getElementById("accountPasswordForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("accountSavePassBtn");
+    btn.disabled = true;
+    try {
+        await postAccountJson("/api/auth/account/password", "PATCH", {
+            currentPassword: document.getElementById("accountCurrentPassInput").value,
+            newPassword: document.getElementById("accountNewPassInput").value,
+            verificationCode: document.getElementById("accountPassCodeInput").value.trim()
+        });
+        document.getElementById("accountPasswordForm").reset();
+        showAccountFieldMsg(accountPassMsg, "Пароль успешно изменён.");
+    } catch (err) {
+        showAccountFieldMsg(accountPassMsg, err.message, true);
+    } finally {
+        btn.disabled = false;
+    }
 });
 
 const clearAllChatsBtn = document.getElementById("clearAllChatsBtn");

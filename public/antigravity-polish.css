@@ -4455,6 +4455,51 @@ html[data-theme="dark"] .scroll-to-bottom-btn {
     box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
 }
 
+.code-send-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+.code-send-row input {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.account-settings-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.account-settings-form input {
+    width: 100%;
+    min-height: 38px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13.5px;
+    box-sizing: border-box;
+}
+
+.account-settings-msg {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.account-settings-msg.is-error {
+    color: #e05a5a;
+}
+
+.account-settings-msg.is-success {
+    color: var(--lime);
+}
+
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,

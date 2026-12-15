@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import { createLlmService, fallbackTitle } from "./services/llm-service.js";
+import { isSmtpConfigured, sendVerificationEmail } from "./services/mail-service.js";
 import {
     collectGroundingResults,
     enrichGroundingWithPagePreviews,
@@ -21,7 +22,7 @@ import {
     isSupportedUploadFile,
     RICH_DOCUMENT_EXTENSIONS
 } from "./file-extractor.js";
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -93,13 +94,24 @@ authDatabase.exec(`
         guest_id TEXT NOT NULL UNIQUE,
         expires_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS email_verification_codes (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL COLLATE NOCASE,
+        purpose TEXT NOT NULL,
+        code_hash TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+    );
 `);
 authDatabase.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
 authDatabase.prepare("DELETE FROM guest_sessions WHERE expires_at <= ?").run(Date.now());
+authDatabase.prepare("DELETE FROM email_verification_codes WHERE expires_at <= ?").run(Date.now());
 const sessionCleanupInterval = setInterval(() => {
     const now = Date.now();
     authDatabase.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
     authDatabase.prepare("DELETE FROM guest_sessions WHERE expires_at <= ?").run(now);
+    authDatabase.prepare("DELETE FROM email_verification_codes WHERE expires_at <= ?").run(now);
 }, 60 * 60 * 1000);
 sessionCleanupInterval.unref?.();
 const systemPrompt = `Ты Forma — внимательный и дружелюбный AI-ассистент. По умолчанию отвечай на русском языке, ясно и по делу; переходи на язык пользователя, если он пишет на другом языке.
@@ -1112,6 +1124,11 @@ const authRateLimit = createRateLimiter({
     max: AUTH_RATE_LIMIT,
     message: "Слишком много попыток. Попробуйте позже."
 });
+const accountSettingsRateLimit = createRateLimiter({
+    windowMs: AUTH_RATE_WINDOW_MS,
+    max: 20,
+    message: "Слишком много запросов. Попробуйте позже."
+});
 
 function requireAuth(req, res, next) {
     const token = readCookie(req, SESSION_COOKIE);
@@ -1233,11 +1250,102 @@ function validatePreferences(source) {
     return result;
 }
 
+async function issueVerificationCode(email, purpose) {
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+    const code = String(randomInt(100000, 1000000));
+    const codeHash = hashSessionToken(code);
+    const now = Date.now();
+    authDatabase.prepare("DELETE FROM email_verification_codes WHERE email = ? AND purpose = ?").run(normalizedEmail, purpose);
+    authDatabase.prepare(`
+        INSERT INTO email_verification_codes (id, email, purpose, code_hash, attempts, expires_at, created_at)
+        VALUES (?, ?, ?, ?, 0, ?, ?)
+    `).run(randomUUID(), normalizedEmail, purpose, codeHash, now + 10 * 60_000, now);
+    const delivery = await sendVerificationEmail({ to: normalizedEmail, code, purpose });
+    return delivery;
+}
+
+function verifyEmailCode(email, purpose, code) {
+    const normalizedEmail = String(email || "").trim().toLowerCase();
+    const cleanCode = String(code || "").trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+        return { ok: false, error: "Введите 6-значный код подтверждения с почты." };
+    }
+    const row = authDatabase.prepare(`
+        SELECT * FROM email_verification_codes
+        WHERE email = ? AND purpose = ? AND expires_at > ?
+        ORDER BY created_at DESC LIMIT 1
+    `).get(normalizedEmail, purpose, Date.now());
+    if (!row) {
+        return { ok: false, error: "Код подтверждения не найден или истёк. Запросите новый код." };
+    }
+    if (row.attempts >= 5) {
+        authDatabase.prepare("DELETE FROM email_verification_codes WHERE id = ?").run(row.id);
+        return { ok: false, error: "Превышено число попыток. Запросите новый код." };
+    }
+    const providedHash = Buffer.from(hashSessionToken(cleanCode), "hex");
+    const expectedHash = Buffer.from(row.code_hash, "hex");
+    if (providedHash.length !== expectedHash.length || !timingSafeEqual(providedHash, expectedHash)) {
+        authDatabase.prepare("UPDATE email_verification_codes SET attempts = attempts + 1 WHERE id = ?").run(row.id);
+        return { ok: false, error: "Неверный код подтверждения." };
+    }
+    authDatabase.prepare("DELETE FROM email_verification_codes WHERE id = ?").run(row.id);
+    return { ok: true };
+}
+
+app.post("/api/auth/send-code", accountSettingsRateLimit, async (req, res) => {
+    const purpose = String(req.body?.purpose || "").trim();
+    if (!["register", "change_email", "change_password"].includes(purpose)) {
+        return res.status(400).json({ error: "Некорректный тип подтверждения." });
+    }
+    try {
+        let targetEmail = "";
+        if (purpose === "register") {
+            targetEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail) || targetEmail.length > 254) {
+                return res.status(400).json({ error: "Введите корректный адрес электронной почты." });
+            }
+            const exists = authDatabase.prepare("SELECT id FROM users WHERE email = ?").get(targetEmail);
+            if (exists) {
+                return res.status(409).json({ error: "Аккаунт с такой почтой уже существует." });
+            }
+        } else {
+            const account = findAccountFromCookie(req);
+            if (!account) return res.status(401).json({ error: "Войдите в аккаунт." });
+            if (purpose === "change_email") {
+                targetEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+                if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(targetEmail) || targetEmail.length > 254) {
+                    return res.status(400).json({ error: "Введите корректный новый адрес почты." });
+                }
+                if (targetEmail === account.email.toLowerCase()) {
+                    return res.status(400).json({ error: "Новая почта совпадает с текущей." });
+                }
+                const exists = authDatabase.prepare("SELECT id FROM users WHERE email = ? AND id != ?").get(targetEmail, account.id);
+                if (exists) {
+                    return res.status(409).json({ error: "Эта почта уже привязана к другому аккаунту." });
+                }
+            } else {
+                targetEmail = account.email;
+            }
+        }
+        const delivery = await issueVerificationCode(targetEmail, purpose);
+        res.json({
+            ok: true,
+            email: targetEmail,
+            mode: delivery.mode,
+            ...(delivery.devCode ? { devCode: delivery.devCode } : {})
+        });
+    } catch (error) {
+        console.error("Verification code send failed:", error.message);
+        res.status(500).json({ error: "Не удалось отправить код подтверждения на почту." });
+    }
+});
+
 app.post("/api/auth/register", authRateLimit, async (req, res) => {
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
     const username = typeof req.body?.username === "string" ? req.body.username.trim() : "";
     const dateOfBirth = req.body?.dateOfBirth;
     const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const verificationCode = typeof req.body?.verificationCode === "string" ? req.body.verificationCode.trim() : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) {
         return res.status(400).json({ error: "Введите корректный адрес электронной почты." });
     }
@@ -1249,6 +1357,10 @@ app.post("/api/auth/register", authRateLimit, async (req, res) => {
     }
     if (password.length < 10 || password.length > 128) {
         return res.status(400).json({ error: "Пароль должен содержать от 10 до 128 символов." });
+    }
+    if (verificationCode || isSmtpConfigured()) {
+        const check = verifyEmailCode(email, "register", verificationCode);
+        if (!check.ok) return res.status(400).json({ error: check.error });
     }
 
     try {
@@ -1356,6 +1468,64 @@ app.patch("/api/auth/profile", requireAuth, (req, res) => {
     authDatabase.prepare("UPDATE users SET preferences = ? WHERE id = ?").run(JSON.stringify(updated), req.user.id);
     const row = authDatabase.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
     res.json({ user: safeUser(row) });
+});
+
+app.patch("/api/auth/account/username", requireAuth, accountSettingsRateLimit, (req, res) => {
+    if (req.user.isGuest) return res.status(403).json({ error: "Доступно только после входа в аккаунт." });
+    const username = typeof req.body?.username === "string" ? req.body.username.trim() : "";
+    if (!/^[\p{L}\p{N}_.-]{2,32}$/u.test(username)) {
+        return res.status(400).json({ error: "Имя пользователя должно содержать 2–32 буквы, цифры, точку, дефис или подчёркивание." });
+    }
+    authDatabase.prepare("UPDATE users SET username = ? WHERE id = ?").run(username, req.user.id);
+    const row = authDatabase.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
+    res.json({ user: safeUser(row) });
+});
+
+app.patch("/api/auth/account/email", requireAuth, accountSettingsRateLimit, async (req, res) => {
+    if (req.user.isGuest) return res.status(403).json({ error: "Доступно только после входа в аккаунт." });
+    const newEmail = typeof req.body?.newEmail === "string" ? req.body.newEmail.trim().toLowerCase() : "";
+    const verificationCode = typeof req.body?.verificationCode === "string" ? req.body.verificationCode.trim() : "";
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(newEmail) || newEmail.length > 254) {
+        return res.status(400).json({ error: "Введите корректный новый адрес электронной почты." });
+    }
+    const row = authDatabase.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
+    if (!row) return res.status(404).json({ error: "Аккаунт не найден." });
+    const expected = Buffer.from(row.password_hash, "hex");
+    const actual = Buffer.from(await scryptAsync(currentPassword, row.password_salt, 64, { N: 16384, maxmem: 64 * 1024 * 1024 }));
+    if (!currentPassword || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        return res.status(401).json({ error: "Неверный текущий пароль." });
+    }
+    const check = verifyEmailCode(newEmail, "change_email", verificationCode);
+    if (!check.ok) return res.status(400).json({ error: check.error });
+    const conflict = authDatabase.prepare("SELECT id FROM users WHERE email = ? AND id != ?").get(newEmail, req.user.id);
+    if (conflict) return res.status(409).json({ error: "Эта почта уже используется другим аккаунтом." });
+    authDatabase.prepare("UPDATE users SET email = ? WHERE id = ?").run(newEmail, req.user.id);
+    const updated = authDatabase.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
+    res.json({ user: safeUser(updated) });
+});
+
+app.patch("/api/auth/account/password", requireAuth, accountSettingsRateLimit, async (req, res) => {
+    if (req.user.isGuest) return res.status(403).json({ error: "Доступно только после входа в аккаунт." });
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+    const verificationCode = typeof req.body?.verificationCode === "string" ? req.body.verificationCode.trim() : "";
+    if (newPassword.length < 10 || newPassword.length > 128) {
+        return res.status(400).json({ error: "Новый пароль должен содержать от 10 до 128 символов." });
+    }
+    const row = authDatabase.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
+    if (!row) return res.status(404).json({ error: "Аккаунт не найден." });
+    const expected = Buffer.from(row.password_hash, "hex");
+    const actual = Buffer.from(await scryptAsync(currentPassword, row.password_salt, 64, { N: 16384, maxmem: 64 * 1024 * 1024 }));
+    if (!currentPassword || expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        return res.status(401).json({ error: "Неверный текущий пароль." });
+    }
+    const check = verifyEmailCode(row.email, "change_password", verificationCode);
+    if (!check.ok) return res.status(400).json({ error: check.error });
+    const newSalt = randomBytes(16).toString("hex");
+    const newHash = (await scryptAsync(newPassword, newSalt, 64, { N: 16384, maxmem: 64 * 1024 * 1024 })).toString("hex");
+    authDatabase.prepare("UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?").run(newSalt, newHash, req.user.id);
+    res.json({ ok: true });
 });
 
 app.use("/api/code", requireAuth);
@@ -2694,6 +2864,10 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <label>Электронная почта<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
                 <label>Дата рождения<input name="dateOfBirth" type="date" autocomplete="bday" required></label>
                 <label>Пароль <small>не менее 10 символов</small><div class="password-field"><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" title="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
+                <div class="register-code-box" id="registerCodeBox">
+                    <label>Код подтверждения с почты <div class="code-send-row"><input name="verificationCode" id="registerVerificationCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 цифр"><button class="settings-action-btn" id="registerSendCodeBtn" type="button">Отправить код</button></div></label>
+                    <p class="account-privacy" id="registerCodeHint" hidden></p>
+                </div>
                 <p class="account-privacy">Данные хранятся локально на этом компьютере. Пароль сохраняется только в виде криптографического хеша.</p>
                 <p class="account-error" id="registerError" role="alert" hidden></p>
                 <button class="account-submit" type="submit">Создать аккаунт</button>
@@ -2768,6 +2942,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <button class="settings-tab" type="button" data-tab="ai"><i class="fa-solid fa-microchip"></i><span>Модели и API</span></button>
                 <button class="settings-tab" type="button" data-tab="memory"><i class="fa-solid fa-brain"></i><span>Память</span></button>
                 <button class="settings-tab" type="button" data-tab="appearance"><i class="fa-solid fa-palette"></i><span>Внешний вид</span></button>
+                <button class="settings-tab" type="button" data-tab="account"><i class="fa-solid fa-user-shield"></i><span>Аккаунт</span></button>
             </div>
         </aside>
         <div class="settings-main">
@@ -2929,6 +3104,57 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     <div class="settings-theme-grid" id="settingsAccentGrid"></div>
                 </div>
             </section>
+            <section class="settings-view" data-view="account">
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3 id="accountSetNameTitle">Имя профиля</h3>
+                            <p id="accountSetNameDesc">Отображается в боковой панели и в меню аккаунта</p>
+                        </div>
+                    </div>
+                    <form class="account-settings-form" id="accountUsernameForm">
+                        <div class="code-send-row">
+                            <input type="text" id="accountUsernameInput" minlength="2" maxlength="32" placeholder="Имя пользователя" required>
+                            <button class="settings-action-btn" id="accountSaveUsernameBtn" type="submit">Сохранить имя</button>
+                        </div>
+                        <p class="account-settings-msg" id="accountUsernameMsg" hidden></p>
+                    </form>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3 id="accountSetEmailTitle">Электронная почта</h3>
+                            <p id="accountSetEmailDesc">Текущая почта: <strong id="accountCurrentEmailValue">—</strong></p>
+                        </div>
+                    </div>
+                    <form class="account-settings-form" id="accountEmailForm">
+                        <div class="code-send-row">
+                            <input type="email" id="accountNewEmailInput" maxlength="254" placeholder="Новая почта" required>
+                            <button class="settings-action-btn" id="accountSendEmailCodeBtn" type="button">Отправить код</button>
+                        </div>
+                        <input type="text" id="accountEmailCodeInput" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-значный код с новой почты" required>
+                        <input type="password" id="accountEmailPasswordInput" maxlength="128" placeholder="Текущий пароль для подтверждения" required>
+                        <button class="settings-action-btn" id="accountSaveEmailBtn" type="submit">Сменить почту</button>
+                        <p class="account-settings-msg" id="accountEmailMsg" hidden></p>
+                    </form>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3 id="accountSetPassTitle">Смена пароля</h3>
+                            <p id="accountSetPassDesc">Код подтверждения будет отправлен на вашу текущую почту</p>
+                        </div>
+                        <button class="settings-action-btn" id="accountSendPassCodeBtn" type="button">Отправить код</button>
+                    </div>
+                    <form class="account-settings-form" id="accountPasswordForm">
+                        <input type="password" id="accountCurrentPassInput" maxlength="128" placeholder="Текущий пароль" required>
+                        <input type="password" id="accountNewPassInput" minlength="10" maxlength="128" placeholder="Новый пароль (от 10 символов)" required>
+                        <input type="text" id="accountPassCodeInput" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6-значный код с почты" required>
+                        <button class="settings-action-btn" id="accountSavePassBtn" type="submit">Сменить пароль</button>
+                        <p class="account-settings-msg" id="accountPassMsg" hidden></p>
+                    </form>
+                </div>
+            </section>
         </div>
     </div>
 </dialog>
@@ -3002,12 +3228,12 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
     setTimeout(() => toast.remove(), 2800);
 });
 </script>
-<script src="/static/settings.js?v=17" defer></script>
+<script src="/static/settings.js?v=18" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
-<script src="/static/accounts.js?v=5" defer></script>
+<script src="/static/accounts.js?v=6" defer></script>
 <script src="/static/gemini-client.js?v=47" defer></script>
 <script src="/static/ag-ui.js?v=9" defer></script>
-<script src="/static/i18n.js?v=16" defer></script>
+<script src="/static/i18n.js?v=17" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
 </body>
 </html>`;
