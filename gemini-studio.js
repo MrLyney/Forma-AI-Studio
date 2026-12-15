@@ -2007,7 +2007,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const now = new Date();
         const timeContext = `АКТУАЛЬНОЕ ВРЕМЯ И ДАТА: ${now.toLocaleString("ru-RU", { dateStyle: "full", timeStyle: "medium" })} (ISO: ${now.toISOString()}, часовой пояс: ${Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"}). Используй эти данные для любых вопросов о текущей дате, дне недели или времени.`;
         const fileGenInstruction = !req.user.isGuest
-            ? `\n\nСОЗДАНИЕ ФАЙЛОВ ДЛЯ СКАЧИВАНИЯ: Если пользователь просит создать, сгенерировать или дать файл (код, .txt, .md, .csv, .json, .html, .doc и т.д.) с возможностью скачать, выведи его содержимое в одном fenced-блоке с именем файла после префикса \`file:\`, например:\n\`\`\`file:notes.txt\nтекст файла\n\`\`\`\nТакой блок автоматически превратится в карточку с предпросмотром и кнопкой скачивания.`
+            ? `\n\nСОЗДАНИЕ И ЗАПОЛНЕНИЕ ФАЙЛОВ:
+- При работе с прикреплёнными документами (.txt, .docx, .pdf) изучи структуру и задания, а при заполнении практических/учебных работ строго подчиняйся всем ограничениям пользователя (например: без символов степеней/подстрочных индексов, без визуальных таблиц, естественным языком ученика без шаблонных ИИ-фраз).
+- Если пользователь просит создать или вернуть готовый заполненный файл для скачивания (.txt, .md, .csv, .json, .html, .doc, код и т.д.), выведи его содержимое в одном fenced-блоке \`\`\`file:<имя>\n...\n\`\`\` — он автоматически станет карточкой с предпросмотром и кнопкой скачивания.`
             : "";
         const weatherResult = !isContinuation ? await fetchLiveWeather(originalUserMessage) : null;
         const weatherContext = weatherResult?.summary ? `\n\n${weatherResult.summary}` : "";
@@ -2095,16 +2097,20 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         ...attachments
                             .filter((attachment) => attachment.kind === "code")
                             .map((attachment) => ({
-                                text: `Содержимое прикреплённого файла ${attachment.name}:\n\`\`\`${attachment.language || attachment.name.split(".").at(-1)}\n${attachment.summary ? `${attachment.summary}\n\n` : ""}${attachment.text.slice(0, 60_000)}\n\`\`\``
+                                text: `Содержимое файла ${attachment.name}:\n\`\`\`${attachment.language || attachment.name.split(".").at(-1)}\n${attachment.summary ? `${attachment.summary}\n\n` : ""}${attachment.text.replace(/\n{3,}/g, "\n\n").slice(0, 60_000)}\n\`\`\``
                             })),
                         ...attachments
                             .filter((attachment) => attachment.kind === "pdf")
-                            .flatMap((attachment) => [
-                                { text: `Прикреплённый PDF-документ: ${attachment.name}${attachment.text ? `\nИзвлечённый текст:\n${attachment.text.slice(0, 20_000)}` : ""}` },
-                                ...(attachment.rawData && Buffer.byteLength(attachment.rawData, "base64") <= 4 * 1024 * 1024
-                                    ? [{ inlineData: { mimeType: "application/pdf", data: attachment.rawData } }]
-                                    : [])
-                            ]),
+                            .flatMap((attachment) => {
+                                const cleanPdfText = (attachment.text || "").replace(/\n{3,}/g, "\n\n").trim();
+                                const hasRichText = cleanPdfText.length >= 80;
+                                return [
+                                    { text: `PDF-документ: ${attachment.name}${cleanPdfText ? `\nТекст:\n${cleanPdfText.slice(0, 32_000)}` : ""}` },
+                                    ...(!hasRichText && attachment.rawData && Buffer.byteLength(attachment.rawData, "base64") <= 4 * 1024 * 1024
+                                        ? [{ inlineData: { mimeType: "application/pdf", data: attachment.rawData } }]
+                                        : [])
+                                ];
+                            }),
                         ...attachments
                             .filter((attachment) => attachment.kind === "image")
                             .flatMap((attachment) => [
