@@ -2155,7 +2155,7 @@ html[data-theme="dark"] input[type="date"] {
         min-height: 0 !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
-        padding: 8px 0 132px !important;
+        padding: 8px 0 180px !important;
     }
 
     .conversation:has(.messages:empty) {

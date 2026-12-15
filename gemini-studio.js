@@ -2531,8 +2531,8 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 .chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
-<link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=39">
+<link rel="stylesheet" href="/static/scrollbars.css?v=6">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=40">
 </head>
 <body>
 <div class="app">
