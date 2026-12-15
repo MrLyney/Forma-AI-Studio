@@ -2713,7 +2713,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=6">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=41">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=42">
 </head>
 <body>
 <div class="app">
@@ -3116,31 +3116,33 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 </div>
             </section>
             <section class="settings-view" data-view="account">
-                <div class="settings-card">
-                    <div class="settings-row">
-                        <div class="settings-row-info">
-                            <strong id="accountSetNameTitle">Имя профиля</strong>
-                            <span id="accountCurrentNameValue">—</span>
+                <div class="account-panel-section">
+                    <h3 class="account-section-heading" id="accountInfoHeading">Информация об учётной записи</h3>
+                    <div class="account-flat-list">
+                        <div class="account-flat-row">
+                            <span class="account-flat-label" id="accountSetNameTitle">Имя пользователя</span>
+                            <span class="account-flat-value" id="accountCurrentNameValue">—</span>
+                            <button class="account-edit-btn" id="openChangeNameBtn" type="button">Изменить</button>
                         </div>
-                        <button class="settings-action-btn" id="openChangeNameBtn" type="button">Сменить</button>
+                        <div class="account-flat-row">
+                            <span class="account-flat-label" id="accountSetEmailTitle">Электронная почта</span>
+                            <span class="account-flat-value account-email-value-wrap">
+                                <span id="accountCurrentEmailValue">—</span>
+                                <button type="button" class="account-reveal-btn" id="accountRevealEmailBtn">Показать</button>
+                            </span>
+                            <button class="account-edit-btn" id="openChangeEmailBtn" type="button">Изменить</button>
+                        </div>
                     </div>
                 </div>
-                <div class="settings-card">
-                    <div class="settings-row">
-                        <div class="settings-row-info">
-                            <strong id="accountSetEmailTitle">Электронная почта</strong>
-                            <span id="accountCurrentEmailValue">—</span>
+                <hr class="account-section-divider">
+                <div class="account-panel-section">
+                    <h3 class="account-section-heading" id="accountSecurityHeading">Пароль и безопасность</h3>
+                    <div class="account-flat-list">
+                        <div class="account-flat-row">
+                            <span class="account-flat-label" id="accountSetPassTitle">Пароль</span>
+                            <span class="account-flat-value"></span>
+                            <button class="account-edit-btn" id="openChangePassBtn" type="button">Изменить</button>
                         </div>
-                        <button class="settings-action-btn" id="openChangeEmailBtn" type="button">Сменить</button>
-                    </div>
-                </div>
-                <div class="settings-card">
-                    <div class="settings-row">
-                        <div class="settings-row-info">
-                            <strong id="accountSetPassTitle">Пароль</strong>
-                            <span>••••••••••••</span>
-                        </div>
-                        <button class="settings-action-btn" id="openChangePassBtn" type="button">Сменить</button>
                     </div>
                 </div>
             </section>
@@ -3227,7 +3229,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
-<script src="/static/settings.js?v=19" defer></script>
+<script src="/static/settings.js?v=20" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=6" defer></script>
 <script src="/static/gemini-client.js?v=47" defer></script>

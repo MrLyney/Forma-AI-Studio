@@ -4631,6 +4631,122 @@ html[data-theme="dark"] .scroll-to-bottom-btn {
     font-weight: 500;
 }
 
+/* Discord-style flat Account Settings layout */
+.account-panel-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 4px 2px;
+}
+
+.account-section-heading {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--ink);
+    letter-spacing: -0.01em;
+}
+
+.account-flat-list {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.account-flat-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 1fr) auto auto;
+    align-items: center;
+    gap: 14px;
+    min-height: 36px;
+}
+
+.account-flat-label {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ink);
+}
+
+.account-flat-value {
+    font-size: 14px;
+    color: var(--muted);
+    text-align: right;
+    overflow-wrap: anywhere;
+}
+
+.account-email-value-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.account-reveal-btn {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: #5ea3ff;
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.account-reveal-btn:hover {
+    text-decoration: underline;
+}
+
+.account-edit-btn {
+    min-width: 96px;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--white) 72%, var(--paper));
+    color: var(--ink);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.account-edit-btn:hover {
+    background: color-mix(in srgb, var(--ink) 8%, var(--white));
+    border-color: color-mix(in srgb, var(--ink) 20%, var(--line));
+}
+
+.account-section-divider {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 22px 0;
+    width: 100%;
+}
+
+@media (max-width: 640px) {
+    .account-flat-row {
+        grid-template-columns: 1fr auto;
+        row-gap: 4px;
+    }
+
+    .account-flat-value {
+        grid-column: 1;
+        text-align: left;
+    }
+
+    .account-email-value-wrap {
+        justify-content: flex-start;
+    }
+
+    .account-edit-btn {
+        grid-column: 2;
+        grid-row: 1 / span 2;
+        align-self: center;
+        min-width: 84px;
+    }
+}
+
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,
