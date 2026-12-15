@@ -2459,7 +2459,22 @@ input.addEventListener("paste", (event) => {
             );
         })
         .filter(Boolean);
-    if (!pastedImages.length) return;
+    if (!pastedImages.length) {
+        const pastedText = event.clipboardData?.getData("text/plain") || "";
+        const lineCount = pastedText ? pastedText.split(/\r?\n/).length : 0;
+        if ((pastedText.length >= 1200 || lineCount >= 20) && !window.formaUser?.isGuest) {
+            event.preventDefault();
+            const count = pendingAttachments.filter((f) => f.name.startsWith("pasted-text-")).length + 1;
+            const textFile = new File(
+                [pastedText],
+                `pasted-text-${count}.txt`,
+                { type: "text/plain", lastModified: Date.now() }
+            );
+            addPendingAttachments([textFile]);
+            showToast(`Вставленный текст прикреплён как ${textFile.name}`);
+        }
+        return;
+    }
     event.preventDefault();
     if (window.formaUser?.isGuest) {
         showToast("В гостевом режиме нельзя прикреплять изображения. Войдите в аккаунт.");
