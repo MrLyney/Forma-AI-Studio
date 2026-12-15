@@ -281,44 +281,20 @@ document.getElementById("openMemoryFromSettings")?.addEventListener("click", () 
 
 const accountCurrentNameValue = document.getElementById("accountCurrentNameValue");
 const accountCurrentEmailValue = document.getElementById("accountCurrentEmailValue");
-const accountRevealEmailBtn = document.getElementById("accountRevealEmailBtn");
 const accountActionDialog = document.getElementById("accountActionDialog");
 const accountActionTitle = document.getElementById("accountActionTitle");
 const accountActionBody = document.getElementById("accountActionBody");
 const accountActionError = document.getElementById("accountActionError");
 const accountActionClose = document.getElementById("accountActionClose");
-let accountEmailRevealed = false;
-
-function maskEmailAddress(email) {
-    const clean = String(email || "").trim();
-    const at = clean.indexOf("@");
-    if (at <= 0) return clean || "—";
-    const local = clean.slice(0, at);
-    const domain = clean.slice(at);
-    const stars = "*".repeat(Math.min(18, Math.max(6, local.length)));
-    return `${stars}${domain}`;
-}
 
 function syncAccountSettingsFields() {
     if (accountCurrentNameValue) {
         accountCurrentNameValue.textContent = window.formaUser?.username || "—";
     }
-    const rawEmail = window.formaUser?.email || "";
     if (accountCurrentEmailValue) {
-        accountCurrentEmailValue.textContent = rawEmail
-            ? (accountEmailRevealed ? rawEmail : maskEmailAddress(rawEmail))
-            : "—";
-    }
-    if (accountRevealEmailBtn) {
-        accountRevealEmailBtn.hidden = !rawEmail;
-        accountRevealEmailBtn.textContent = accountEmailRevealed ? "Скрыть" : "Показать";
+        accountCurrentEmailValue.textContent = window.formaUser?.email || "—";
     }
 }
-
-accountRevealEmailBtn?.addEventListener("click", () => {
-    accountEmailRevealed = !accountEmailRevealed;
-    syncAccountSettingsFields();
-});
 
 async function postAccountJson(url, method, body) {
     const resp = await fetch(url, {

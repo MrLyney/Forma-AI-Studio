@@ -3126,10 +3126,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                         </div>
                         <div class="account-flat-row">
                             <span class="account-flat-label" id="accountSetEmailTitle">Электронная почта</span>
-                            <span class="account-flat-value account-email-value-wrap">
-                                <span id="accountCurrentEmailValue">—</span>
-                                <button type="button" class="account-reveal-btn" id="accountRevealEmailBtn">Показать</button>
-                            </span>
+                            <span class="account-flat-value" id="accountCurrentEmailValue">—</span>
                             <button class="account-edit-btn" id="openChangeEmailBtn" type="button">Изменить</button>
                         </div>
                     </div>
@@ -3229,7 +3226,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
-<script src="/static/settings.js?v=20" defer></script>
+<script src="/static/settings.js?v=21" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=6" defer></script>
 <script src="/static/gemini-client.js?v=47" defer></script>
