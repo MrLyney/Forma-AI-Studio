@@ -778,7 +778,20 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         header.className = "code-head";
         const label = document.createElement("span");
         label.textContent = language.toUpperCase();
-        const runner = createRunnerElements(language, code.textContent);
+        const runnableLanguages = new Set([
+            "html", "htm", "css", "javascript", "js", "svg",
+            "nodejs", "node", "typescript", "ts",
+            "python", "py", "python3", "py3",
+            "c", "c11", "c17", "cpp", "c++", "cc", "cxx",
+            "c#", "csharp", "cs", "dotnet", "java", "rust", "rs",
+            "go", "golang", "php", "ruby", "rb", "kotlin", "kt", "kts",
+            "swift", "dart", "scala", "lua", "perl", "pl",
+            "r", "rscript", "julia", "jl", "elixir", "ex", "exs",
+            "haskell", "hs", "zig", "bash", "sh", "shell", "zsh",
+            "powershell", "ps1", "pwsh", "sql", "sqlite", "sqlite3"
+        ]);
+        const isRunnable = runnableLanguages.has(language.toLowerCase());
+        const runner = isRunnable ? createRunnerElements(language, code.textContent) : null;
         const copy = document.createElement("button");
         copy.type = "button";
         copy.className = "copy-code";
@@ -798,52 +811,54 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         const actions = header.lastElementChild;
         actions.className = "code-actions";
         actions.appendChild(copy);
-        const run = document.createElement("button");
-        run.type = "button";
-        run.className = "run-code";
-        run.innerHTML = '<i class="fa-solid fa-play"></i> Запустить';
-        const stop = document.createElement("button");
-        stop.type = "button";
-        stop.className = "stop-code";
-        stop.innerHTML = '<i class="fa-solid fa-stop"></i> Остановить';
-        stop.hidden = true;
-        stop.addEventListener("click", async () => {
-            stop.disabled = true;
-            try {
-                await runner.stop();
-            } catch (error) {
-                runner.output.textContent += `\n${error.message}`;
-            } finally {
-                stop.disabled = false;
-            }
-        });
-        runner.panel.addEventListener("runnerstatechange", (event) => {
-            const isRunning = Boolean(event.detail.active);
-            card.classList.toggle("is-running", isRunning);
-            stop.hidden = !isRunning;
-        });
-        run.addEventListener("click", async () => {
-            runner.panel.hidden = false;
-            runner.panel.classList.remove("is-opening");
-            void runner.panel.offsetWidth;
-            runner.panel.classList.add("is-opening");
-            run.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Перезапустить';
-            run.disabled = true;
-            try {
-                runner.panel.setActive(true);
-                await runner.run();
-            } catch (error) {
-                runner.output.textContent = error.message;
-                runner.panel.setActive(false);
-            } finally {
-                run.disabled = false;
-            }
-        });
-        actions.append(run, stop);
+        if (runner) {
+            const run = document.createElement("button");
+            run.type = "button";
+            run.className = "run-code";
+            run.innerHTML = '<i class="fa-solid fa-play"></i> Запустить';
+            const stop = document.createElement("button");
+            stop.type = "button";
+            stop.className = "stop-code";
+            stop.innerHTML = '<i class="fa-solid fa-stop"></i> Остановить';
+            stop.hidden = true;
+            stop.addEventListener("click", async () => {
+                stop.disabled = true;
+                try {
+                    await runner.stop();
+                } catch (error) {
+                    runner.output.textContent += `\n${error.message}`;
+                } finally {
+                    stop.disabled = false;
+                }
+            });
+            runner.panel.addEventListener("runnerstatechange", (event) => {
+                const isRunning = Boolean(event.detail.active);
+                card.classList.toggle("is-running", isRunning);
+                stop.hidden = !isRunning;
+            });
+            run.addEventListener("click", async () => {
+                runner.panel.hidden = false;
+                runner.panel.classList.remove("is-opening");
+                void runner.panel.offsetWidth;
+                runner.panel.classList.add("is-opening");
+                run.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Перезапустить';
+                run.disabled = true;
+                try {
+                    runner.panel.setActive(true);
+                    await runner.run();
+                } catch (error) {
+                    runner.output.textContent = error.message;
+                    runner.panel.setActive(false);
+                } finally {
+                    run.disabled = false;
+                }
+            });
+            actions.append(run, stop);
+        }
         if (pre === root) root = card;
         pre.replaceWith(card);
         card.append(header, pre);
-        card.appendChild(runner.panel);
+        if (runner) card.appendChild(runner.panel);
     });
 
     [...root.querySelectorAll("a")].forEach((anchor) => {

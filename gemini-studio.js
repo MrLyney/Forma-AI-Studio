@@ -317,57 +317,179 @@ function parseChatAttachments(input) {
     return { attachments, error: null };
 }
 
+const CODE_LANGUAGE_ALIASES = new Map([
+    ["py", "python"], ["python3", "python"], ["py3", "python"],
+    ["ts", "typescript"], ["node", "nodejs"],
+    ["c11", "c"], ["c17", "c"],
+    ["c++", "cpp"], ["cc", "cpp"], ["cxx", "cpp"],
+    ["csharp", "c#"], ["cs", "c#"], ["dotnet", "c#"],
+    ["rs", "rust"], ["golang", "go"], ["rb", "ruby"],
+    ["kt", "kotlin"], ["kts", "kotlin"], ["pl", "perl"],
+    ["rscript", "r"], ["jl", "julia"], ["ex", "elixir"], ["exs", "elixir"],
+    ["hs", "haskell"], ["sh", "bash"], ["shell", "bash"], ["zsh", "bash"],
+    ["ps1", "powershell"], ["pwsh", "powershell"],
+    ["sqlite", "sql"], ["sqlite3", "sql"],
+    ["js", "javascript"], ["htm", "html"]
+]);
+
+const BROWSER_CODE_LANGUAGES = new Set(["html", "css", "javascript", "svg"]);
+
+const CODE_RUNNER_SPECS = {
+    python: {
+        ext: ".py",
+        wandboxLanguage: "Python",
+        run: (file) => ["python", ["-I", "-S", file]]
+    },
+    nodejs: {
+        ext: ".js",
+        wandboxLanguage: "JavaScript",
+        run: (file) => ["node", [file]]
+    },
+    typescript: {
+        ext: ".ts",
+        wandboxLanguage: "TypeScript",
+        run: (file) => ["node", [file]]
+    },
+    c: {
+        ext: ".c",
+        wandboxLanguage: "C",
+        compile: (file, output) => ["gcc", ["-std=c17", "-O0", file, "-o", output]],
+        run: (_file, output) => [output, []]
+    },
+    cpp: {
+        ext: ".cpp",
+        wandboxLanguage: "C++",
+        compile: (file, output) => ["g++", ["-std=c++20", "-O0", file, "-o", output]],
+        run: (_file, output) => [output, []]
+    },
+    "c#": {
+        fileName: "Program.cs",
+        buildDir: true,
+        wandboxLanguage: "C#",
+        compile: (file, output) => ["dotnet", [
+            "build", file, "--no-restore", "--configuration", "Release", "--verbosity", "quiet",
+            "--output", output, "--disable-build-servers", "-p:UseSharedCompilation=false"
+        ]],
+        run: (_file, output) => ["dotnet", [join(output, "code-runner.dll")]]
+    },
+    rust: {
+        ext: ".rs",
+        wandboxLanguage: "Rust",
+        compile: (file, output) => ["rustc", ["--edition=2021", file, "-o", output]],
+        run: (_file, output) => [output, []]
+    },
+    java: {
+        buildDir: true,
+        wandboxLanguage: "Java",
+        compile: (file, output) => ["javac", ["-encoding", "UTF-8", "-d", output, file]],
+        run: (_file, output, className) => ["java", ["-cp", output, className]]
+    },
+    go: {
+        ext: ".go",
+        wandboxLanguage: "Go",
+        run: (file) => ["go", ["run", file]]
+    },
+    php: {
+        ext: ".php",
+        wandboxLanguage: "PHP",
+        run: (file) => ["php", [file]]
+    },
+    ruby: {
+        ext: ".rb",
+        wandboxLanguage: "Ruby",
+        run: (file) => ["ruby", [file]]
+    },
+    kotlin: {
+        ext: ".kt",
+        compile: (file, output) => ["kotlinc", [file, "-include-runtime", "-d", output + ".jar"]],
+        run: (_file, output) => ["java", ["-jar", output + ".jar"]]
+    },
+    swift: {
+        ext: ".swift",
+        wandboxLanguage: "Swift",
+        run: (file) => ["swift", [file]]
+    },
+    dart: {
+        ext: ".dart",
+        run: (file) => ["dart", ["run", file]]
+    },
+    scala: {
+        ext: ".scala",
+        wandboxLanguage: "Scala",
+        run: (file) => ["scala", [file]]
+    },
+    lua: {
+        ext: ".lua",
+        wandboxLanguage: "Lua",
+        run: (file) => ["lua", [file]]
+    },
+    perl: {
+        ext: ".pl",
+        wandboxLanguage: "Perl",
+        run: (file) => ["perl", [file]]
+    },
+    r: {
+        ext: ".R",
+        wandboxLanguage: "R",
+        run: (file) => ["Rscript", [file]]
+    },
+    julia: {
+        ext: ".jl",
+        wandboxLanguage: "Julia",
+        run: (file) => ["julia", [file]]
+    },
+    elixir: {
+        ext: ".exs",
+        wandboxLanguage: "Elixir",
+        run: (file) => ["elixir", [file]]
+    },
+    haskell: {
+        ext: ".hs",
+        wandboxLanguage: "Haskell",
+        run: (file) => ["runghc", [file]]
+    },
+    zig: {
+        ext: ".zig",
+        wandboxLanguage: "Zig",
+        run: (file) => ["zig", ["run", file]]
+    },
+    bash: {
+        ext: ".sh",
+        wandboxLanguage: "Bash script",
+        run: (file) => ["bash", [file]]
+    },
+    powershell: {
+        ext: ".ps1",
+        run: (file) => [process.platform === "win32" ? "powershell" : "pwsh", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", file]]
+    },
+    sql: {
+        ext: ".sql",
+        wandboxLanguage: "SQL",
+        run: (file) => ["sqlite3", [":memory:", "-init", file, ".exit"]]
+    }
+};
+
+function normalizeCodeLanguage(language) {
+    const lower = String(language || "").trim().toLowerCase();
+    return CODE_LANGUAGE_ALIASES.get(lower) || lower;
+}
+
+function isSupportedServerCodeLanguage(language) {
+    return Boolean(CODE_RUNNER_SPECS[normalizeCodeLanguage(language)]);
+}
+
 function getCodeRunCommand(language, source, directory) {
     const sourceFile = (name) => join(directory, name);
     const executable = (name) => join(directory, name + (process.platform === "win32" ? ".exe" : ""));
-    const aliases = new Map([
-        ["py", "python"], ["python3", "python"], ["c++", "cpp"], ["cc", "cpp"],
-        ["cxx", "cpp"], ["csharp", "c#"], ["cs", "c#"], ["dotnet", "c#"],
-        ["rs", "rust"], ["js", "javascript"], ["htm", "html"]
-    ]);
-    const normalized = aliases.get(language.toLowerCase()) || language.toLowerCase();
-    const commands = {
-        python: {
-            compile: null,
-            run: (file) => ["python", ["-I", "-S", file]]
-        },
-        c: {
-            compile: (file, output) => ["gcc", ["-std=c17", "-O0", file, "-o", output]],
-            run: (_file, output) => [output, []]
-        },
-        cpp: {
-            compile: (file, output) => ["g++", ["-std=c++20", "-O0", file, "-o", output]],
-            run: (_file, output) => [output, []]
-        },
-        "c#": {
-            compile: (file, output) => ["dotnet", [
-                "build", file, "--no-restore", "--configuration", "Release", "--verbosity", "quiet",
-                "--output", output, "--disable-build-servers", "-p:UseSharedCompilation=false"
-            ]],
-            run: (_file, output) => ["dotnet", [join(output, "code-runner.dll")]]
-        },
-        rust: {
-            compile: (file, output) => ["rustc", ["--edition=2021", file, "-o", output]],
-            run: (_file, output) => [output, []]
-        },
-        java: {
-            compile: (file, output) => ["javac", ["-encoding", "UTF-8", "-d", output, file]],
-            run: (_file, output, className) => ["java", ["-cp", output, className]]
-        }
-    };
-    if (["html", "css", "javascript"].includes(normalized)) {
+    const normalized = normalizeCodeLanguage(language);
+    if (BROWSER_CODE_LANGUAGES.has(normalized)) {
         return { error: "Этот язык запускается во встроенной браузерной среде." };
     }
-    const config = commands[normalized];
+    const config = CODE_RUNNER_SPECS[normalized];
     if (!config) return { error: "Язык не поддерживается для запуска." };
 
-    let fileName = "main";
+    let fileName = config.fileName || `main${config.ext || ".txt"}`;
     let className = "Main";
-    if (normalized === "python") fileName += ".py";
-    if (normalized === "c") fileName += ".c";
-    if (normalized === "cpp") fileName += ".cpp";
-    if (normalized === "rust") fileName += ".rs";
-    if (normalized === "c#") fileName = "Program.cs";
     if (normalized === "java") {
         const packageName = /^\s*package\s+([\w.]+)\s*;/m.exec(source)?.[1];
         const simpleClassName = /\bpublic\s+(?:(?:final|abstract)\s+)?class\s+([A-Za-z_$][\w$]*)/.exec(source)?.[1] || "Main";
@@ -376,32 +498,12 @@ function getCodeRunCommand(language, source, directory) {
     }
 
     const file = sourceFile(fileName);
-    const output = normalized === "c#" || normalized === "java"
-        ? sourceFile("build")
-        : executable("program");
-    if (normalized === "c#") {
-        return {
-            language: normalized,
-            file,
-            output,
-            compile: (projectFile, outputDirectory) => config.compile(projectFile, outputDirectory),
-            run: config.run
-        };
-    }
-    if (normalized === "java") {
-        return {
-            language: normalized,
-            file,
-            output,
-            className,
-            compile: (sourcePath, binaryPath) => ["javac", ["-encoding", "UTF-8", "-d", binaryPath, sourcePath]],
-            run: config.run
-        };
-    }
+    const output = config.buildDir ? sourceFile("build") : executable("program");
     return {
         language: normalized,
         file,
         output,
+        ...(normalized === "java" ? { className } : {}),
         compile: config.compile ? (sourcePath, binaryPath) => config.compile(sourcePath, binaryPath) : null,
         run: config.run
     };
@@ -467,10 +569,65 @@ function createCodeRunEnvironment(directory) {
     };
 }
 
+const wandboxCompilerCache = { compilers: null, expiresAt: 0 };
+
+async function getWandboxCompilerForLanguage(normalizedLanguage) {
+    const spec = CODE_RUNNER_SPECS[normalizedLanguage];
+    if (!spec?.wandboxLanguage) return null;
+    if (!wandboxCompilerCache.compilers || Date.now() > wandboxCompilerCache.expiresAt) {
+        const response = await fetch("https://wandbox.org/api/list.json", {
+            signal: AbortSignal.timeout(10_000)
+        });
+        if (!response.ok) throw new Error(`Wandbox list HTTP ${response.status}`);
+        const list = await response.json();
+        const byLanguage = new Map();
+        for (const item of Array.isArray(list) ? list : []) {
+            if (!item?.language || !item?.name) continue;
+            if (!byLanguage.has(item.language)) byLanguage.set(item.language, []);
+            byLanguage.get(item.language).push(item.name);
+        }
+        wandboxCompilerCache.compilers = byLanguage;
+        wandboxCompilerCache.expiresAt = Date.now() + 30 * 60_000;
+    }
+    const candidates = wandboxCompilerCache.compilers.get(spec.wandboxLanguage) || [];
+    if (!candidates.length) return null;
+    const preferred = candidates.find((name) => !/head/i.test(name));
+    return preferred || candidates[0];
+}
+
+async function runWandboxCode(normalizedLanguage, source) {
+    const compiler = await getWandboxCompilerForLanguage(normalizedLanguage);
+    if (!compiler) return null;
+    const response = await fetch("https://wandbox.org/api/compile.json", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ compiler, code: source }),
+        signal: AbortSignal.timeout(25_000)
+    });
+    if (!response.ok) throw new Error(`Wandbox compile HTTP ${response.status}`);
+    const data = await response.json();
+    const parts = [
+        data.compiler_output,
+        data.compiler_error,
+        data.program_output,
+        data.program_error
+    ].filter((part) => typeof part === "string" && part.length > 0);
+    return {
+        compiler,
+        phase: data.compiler_error && !data.program_output ? "compile" : "run",
+        exitCode: Number.isFinite(Number(data.status)) ? Number(data.status) : (data.compiler_error ? 1 : 0),
+        output: parts.join(parts.length > 1 ? "\n" : "")
+    };
+}
+
 function isCodeRuntimeUnavailable(language, result) {
-    if (result.error === "ENOENT") return true;
-    return ["rust", "rs"].includes(language.toLowerCase()) &&
-        /rustup could not choose a version of rustc|no default is configured/i.test(result.output);
+    if (result?.error === "ENOENT") return true;
+    const normalized = normalizeCodeLanguage(language);
+    const out = String(result?.output || "");
+    if (normalized === "rust" && /rustup could not choose a version of rustc|no default is configured/i.test(out)) return true;
+    if (normalized === "python" && (result?.code === 9009 || /Python was not found/i.test(out))) return true;
+    if (normalized === "c#" && /No \.NET SDKs were found/i.test(out)) return true;
+    return false;
 }
 
 function sendCodeSessionEvent(session, type, data = {}) {
@@ -522,6 +679,31 @@ async function executeInteractiveCodeSession(session, language, source) {
         }
         await writeFile(plan.file, source, "utf8");
 
+        const tryWandboxFallback = async () => {
+            const normalized = normalizeCodeLanguage(language);
+            if (!CODE_RUNNER_SPECS[normalized]?.wandboxLanguage) return false;
+            sendCodeSessionEvent(session, "status", { status: "running" });
+            sendCodeSessionEvent(session, "output", { text: `[Локальный компилятор не найден — запуск в облачной песочнице…]\n` });
+            try {
+                const wb = await runWandboxCode(normalized, source);
+                if (!wb) return false;
+                if (wb.output) sendCodeSessionEvent(session, "output", { text: wb.output });
+                result = {
+                    phase: wb.phase,
+                    exitCode: wb.exitCode,
+                    output: session.output
+                };
+                return true;
+            } catch (wbError) {
+                result = {
+                    phase: "run",
+                    error: `Локальный компилятор для «${language}» не найден, а облачная песочница недоступна (${wbError.message}).`,
+                    output: session.output
+                };
+                return true;
+            }
+        };
+
         if (plan.language === "c#") {
             const project = join(directory, "code-runner.csproj");
             const nugetConfig = join(directory, "NuGet.Config");
@@ -536,6 +718,7 @@ async function executeInteractiveCodeSession(session, language, source) {
                 return;
             }
             if (restore.code !== 0) {
+                if (isCodeRuntimeUnavailable(language, restore) && await tryWandboxFallback()) return;
                 result = {
                     phase: "compile",
                     exitCode: restore.code,
@@ -559,6 +742,7 @@ async function executeInteractiveCodeSession(session, language, source) {
                 return;
             }
             if (compilation.code !== 0) {
+                if (isCodeRuntimeUnavailable(language, compilation) && await tryWandboxFallback()) return;
                 result = {
                     phase: "compile",
                     exitCode: compilation.code,
@@ -578,6 +762,8 @@ async function executeInteractiveCodeSession(session, language, source) {
 
         const [runtime, args] = plan.run(plan.file, plan.output, plan.className);
         sendCodeSessionEvent(session, "status", { status: "running" });
+        let runtimeMissing = false;
+        let runtimeOutput = "";
         await new Promise((resolve) => {
             let settled = false;
             let timedOut = false;
@@ -626,6 +812,7 @@ async function executeInteractiveCodeSession(session, language, source) {
             };
             const collect = (chunk) => {
                 const text = chunk.toString("utf8");
+                runtimeOutput += text;
                 session.recordActivity?.();
                 const remaining = MAX_CODE_OUTPUT - session.output.length;
                 if (remaining > 0) sendCodeSessionEvent(session, "output", { text });
@@ -641,11 +828,26 @@ async function executeInteractiveCodeSession(session, language, source) {
                     sendCodeSessionEvent(session, "output", { text: `\n[Ввод закрыт: ${error.message}]\n` });
                 }
             });
-            child.on("error", (error) => finish(null, isCodeRuntimeUnavailable(language, { error: error.code }) 
-                ? `Компилятор или runtime для «${language}» не найден. Установи его локально и перезапусти Forma.`
-                : error.message));
-            child.on("close", (code) => finish(code));
+            child.on("error", (error) => {
+                if (isCodeRuntimeUnavailable(language, { error: error.code, output: runtimeOutput })) {
+                    runtimeMissing = true;
+                    finish(null, `Компилятор или runtime для «${language}» не найден. Установи его локально и перезапусти Forma.`);
+                    return;
+                }
+                finish(null, error.message);
+            });
+            child.on("close", (code) => {
+                if (code !== 0 && isCodeRuntimeUnavailable(language, { code, output: runtimeOutput })) {
+                    runtimeMissing = true;
+                    finish(code, `Компилятор или runtime для «${language}» не найден. Установи его локально и перезапусти Forma.`);
+                    return;
+                }
+                finish(code);
+            });
         });
+        if (runtimeMissing && !session.cancelled) {
+            await tryWandboxFallback();
+        }
     } catch (error) {
         console.error("Interactive local code run failed:", error.message);
         result = { phase: "run", error: "Не удалось запустить локальный тест кода.", output: session.output };
@@ -1496,12 +1698,8 @@ app.post("/api/code/run", async (req, res) => {
     }
     const language = typeof req.body?.language === "string" ? req.body.language.trim().toLowerCase() : "";
     const source = typeof req.body?.source === "string" ? req.body.source : "";
-    const supportedLanguages = new Set([
-        "python", "py", "python3", "c", "cpp", "c++", "cc", "cxx",
-        "c#", "csharp", "cs", "dotnet", "rust", "rs", "java"
-    ]);
-    if (!supportedLanguages.has(language)) {
-        return res.status(400).json({ error: "Этот язык не поддерживается локальным runner." });
+    if (!isSupportedServerCodeLanguage(language)) {
+        return res.status(400).json({ error: "Этот язык не поддерживается runner." });
     }
     if (!source.trim()) return res.status(400).json({ error: "В блоке нет кода для запуска." });
     if (source.length > MAX_CODE_SIZE) {
@@ -1542,12 +1740,8 @@ app.post("/api/code/sessions", (req, res) => {
     }
     const language = typeof req.body?.language === "string" ? req.body.language.trim().toLowerCase() : "";
     const source = typeof req.body?.source === "string" ? req.body.source : "";
-    const supportedLanguages = new Set([
-        "python", "py", "python3", "c", "cpp", "c++", "cc", "cxx",
-        "c#", "csharp", "cs", "dotnet", "rust", "rs", "java"
-    ]);
-    if (!supportedLanguages.has(language)) {
-        return res.status(400).json({ error: "Этот язык не поддерживается локальным runner." });
+    if (!isSupportedServerCodeLanguage(language)) {
+        return res.status(400).json({ error: "Этот язык не поддерживается runner." });
     }
     if (!source.trim()) return res.status(400).json({ error: "В блоке нет кода для запуска." });
     if (source.length > MAX_CODE_SIZE) {
@@ -2014,7 +2208,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             ? `\n\nСОЗДАНИЕ И ЗАПОЛНЕНИЕ ФАЙЛОВ:
 - При работе с прикреплёнными документами (.txt, .docx, .pdf) изучи структуру и задания, а при заполнении практических/учебных работ строго подчиняйся всем ограничениям пользователя (например: без символов степеней/подстрочных индексов, без визуальных таблиц, естественным языком ученика без шаблонных ИИ-фраз).
 - Только если пользователь явно просит в ТЕКУЩЕМ сообщении создать, заполнить или вернуть готовый файл для скачивания (.txt, .md, .csv, .json, .html, .doc, код и т.д.), выведи его содержимое в одном fenced-блоке \`\`\`file:<имя>\n...\n\`\`\` — он автоматически станет карточкой с предпросмотром и кнопкой скачивания. НЕ создавай \`\`\`file:... блоки по собственной инициативе и не повторяй формат прошлых сообщений, если в текущем сообщении файл не запрашивали.
-- СРЕДА ТЕСТИРОВАНИЯ КОДА: старайся писать код максимально самодостаточным, чтобы его можно было сразу нажать «Запустить» и проверить прямо в Forma. Для веб-приложений (будильник, калькулятор, игра, форма, интерфейс) отдавай всё в ОДНОМ блоке \`\`\`html со встроенными <style> и <script> (без внешних CDN-ссылок и без fetch к внешним API; для звука можно использовать Web Audio API). Для Python/JS/C/C++/C#/Java/Rust пиши рабочий завершённый код со стандартным вводом/выводом без несуществующих локальных файлов.`
+- СРЕДА ТЕСТИРОВАНИЯ КОДА: старайся писать код максимально самодостаточным, чтобы его можно было сразу нажать «Запустить» и проверить прямо в Forma. Для веб-приложений (будильник, калькулятор, игра, форма, интерфейс) отдавай всё в ОДНОМ блоке \`\`\`html со встроенными <style> и <script> (без внешних CDN-ссылок и без fetch к внешним API; для звука можно использовать Web Audio API). Для Python, TypeScript, Node.js, C, C++, C#, Java, Rust, Go, PHP, Ruby, Kotlin, Swift, Dart, Scala, Lua, Perl, R, Julia, Elixir, Haskell, Zig, Bash, PowerShell, SQL пиши рабочий завершённый код со стандартным вводом/выводом без несуществующих локальных файлов.`
             : "";
         const weatherResult = !isContinuation ? await fetchLiveWeather(originalUserMessage) : null;
         const weatherContext = weatherResult?.summary ? `\n\n${weatherResult.summary}` : "";
@@ -3052,7 +3246,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=17" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=5" defer></script>
-<script src="/static/gemini-client.js?v=43" defer></script>
+<script src="/static/gemini-client.js?v=44" defer></script>
 <script src="/static/ag-ui.js?v=9" defer></script>
 <script src="/static/i18n.js?v=16" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>
