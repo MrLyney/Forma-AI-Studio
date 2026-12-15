@@ -4522,10 +4522,10 @@ html[data-theme="dark"] .scroll-to-bottom-btn {
     margin: auto;
     padding: 0;
     border: 1px solid var(--line);
-    border-radius: 18px;
+    border-radius: 20px;
     background: var(--white);
     color: var(--ink);
-    width: min(420px, calc(100vw - 24px));
+    width: min(540px, calc(100vw - 24px));
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
@@ -4589,10 +4589,10 @@ html[data-theme="dark"] .scroll-to-bottom-btn {
 }
 
 .account-action-card {
-    padding: 20px 22px;
+    padding: 26px 28px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 16px;
 }
 
 .account-action-head {

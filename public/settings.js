@@ -387,9 +387,6 @@ function renderActionSuccess(message) {
 }
 
 accountActionClose?.addEventListener("click", () => accountActionDialog.close());
-accountActionDialog?.addEventListener("click", (e) => {
-    if (e.target === accountActionDialog) accountActionDialog.close();
-});
 
 document.getElementById("openChangeNameBtn")?.addEventListener("click", () => {
     openAccountActionModal("Сменить имя профиля");
