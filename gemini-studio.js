@@ -3226,7 +3226,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
-<script src="/static/settings.js?v=22" defer></script>
+<script src="/static/settings.js?v=23" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=6" defer></script>
 <script src="/static/gemini-client.js?v=47" defer></script>

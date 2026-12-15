@@ -433,7 +433,7 @@ document.getElementById("openChangeEmailBtn")?.addEventListener("click", () => {
                     <span class="account-modal-badge"><i class="fa-regular fa-envelope"></i></span>
                     <p class="account-step-desc">Введите новый адрес почты — мы отправим на него 6-значный код подтверждения.</p>
                 </div>
-                <label class="account-field-label">Новая почта<div class="account-input-wrap"><i class="fa-solid fa-at account-input-icon"></i><input type="email" id="modalNewEmailInput" maxlength="254" placeholder="name@example.com" required></div></label>
+                <label class="account-field-label">Новая почта<div class="account-input-wrap"><i class="fa-regular fa-envelope account-input-icon"></i><input type="email" id="modalNewEmailInput" maxlength="254" placeholder="name@example.com" required></div></label>
                 <div class="account-action-footer">
                     <button type="button" class="settings-action-btn" id="modalEmailCancel">Отмена</button>
                     <button type="submit" class="settings-action-btn account-action-primary" id="modalEmailNext1">Далее</button>
