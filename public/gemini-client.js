@@ -897,7 +897,11 @@ function createGeneratedFileCard(rawName, content) {
     downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Скачать</span>';
     downloadBtn.addEventListener("click", (event) => {
         event.stopPropagation();
-        const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+        const blobContent = (ext === "doc" || ext === "docx")
+            ? `<!doctype html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"></head><body><pre style="font-family:Calibri,Arial,sans-serif;font-size:11pt;white-space:pre-wrap;">${text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre></body></html>`
+            : text;
+        const mimeType = (ext === "doc" || ext === "docx") ? "application/msword;charset=utf-8" : "text/plain;charset=utf-8";
+        const blob = new Blob([blobContent], { type: mimeType });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
@@ -1215,6 +1219,11 @@ function buildRunnerDocument(language, source) {
         console.info = report;
         console.warn = report;
         console.error = report;
+        const origAlert = window.alert ? window.alert.bind(window) : null;
+        window.alert = (msg) => {
+            report("Alert: " + msg);
+            try { origAlert?.(msg); } catch {}
+        };
         window.addEventListener("error", (e) => report("Error: " + (e.message || "Script error")));
         window.addEventListener("unhandledrejection", (e) => report("Promise Error: " + (e.reason?.message || e.reason || "Rejected")));
     })();</script>`;

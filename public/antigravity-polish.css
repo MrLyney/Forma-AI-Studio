@@ -4996,6 +4996,18 @@ html[data-theme="dark"] .ag-drop-card {
     transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease;
 }
 
+.ag-generated-file-card,
+.ag-generated-file-card * {
+    cursor: pointer !important;
+}
+
+.message-text .code-runner,
+.message-text .code-preview {
+    pointer-events: auto !important;
+    position: relative;
+    z-index: 2;
+}
+
 .ag-generated-file-card:hover {
     border-color: color-mix(in srgb, var(--lime) 55%, var(--line));
     background: color-mix(in srgb, var(--lime) 8%, var(--white));
@@ -5005,7 +5017,19 @@ html[data-theme="dark"] .ag-generated-file-card {
     background: rgba(255, 255, 255, 0.04);
 }
 
-html[data-theme="dark"] .ag-generated-file-card:hover {
+html[data-theme="dark"] .ag-generated-file-card,
+.ag-generated-file-card * {
+    cursor: pointer !important;
+}
+
+.message-text .code-runner,
+.message-text .code-preview {
+    pointer-events: auto !important;
+    position: relative;
+    z-index: 2;
+}
+
+.ag-generated-file-card:hover {
     background: rgba(255, 255, 255, 0.075);
 }
 
