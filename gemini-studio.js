@@ -2713,7 +2713,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=6">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=43">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=44">
 </head>
 <body>
 <div class="app">
@@ -3226,7 +3226,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
-<script src="/static/settings.js?v=23" defer></script>
+<script src="/static/settings.js?v=24" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=6" defer></script>
 <script src="/static/gemini-client.js?v=47" defer></script>

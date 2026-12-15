@@ -297,11 +297,16 @@ function syncAccountSettingsFields() {
 }
 
 async function postAccountJson(url, method, body) {
-    const resp = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-    });
+    let resp;
+    try {
+        resp = await fetch(url, {
+            method,
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body)
+        });
+    } catch {
+        throw new Error("Нет связи с сервером. Проверь, запущена ли Forma, и попробуй ещё раз.");
+    }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(data.error || "Ошибка выполнения запроса.");
     return data;
@@ -389,7 +394,7 @@ accountActionDialog?.addEventListener("click", (e) => {
 document.getElementById("openChangeNameBtn")?.addEventListener("click", () => {
     openAccountActionModal("Сменить имя профиля");
     accountActionBody.innerHTML = `
-        <form class="account-settings-form" id="modalNameForm">
+        <form class="account-settings-form is-entering" id="modalNameForm">
             <div class="account-modal-hero">
                 <span class="account-modal-badge"><i class="fa-solid fa-user-pen"></i></span>
                 <p class="account-step-desc">Укажите новое имя — оно сразу обновится в боковой панели и профиле.</p>
@@ -427,7 +432,7 @@ document.getElementById("openChangeEmailBtn")?.addEventListener("click", () => {
     const renderEmailStep1 = () => {
         openAccountActionModal("Смена электронной почты");
         accountActionBody.innerHTML = `
-            <form class="account-settings-form" id="modalEmailStep1">
+            <form class="account-settings-form is-entering" id="modalEmailStep1">
                 ${renderStepPills(1, 2)}
                 <div class="account-modal-hero">
                     <span class="account-modal-badge"><i class="fa-regular fa-envelope"></i></span>
@@ -463,7 +468,7 @@ document.getElementById("openChangeEmailBtn")?.addEventListener("click", () => {
     const renderEmailStep2 = (devCode = "") => {
         clearActionError();
         accountActionBody.innerHTML = `
-            <form class="account-settings-form" id="modalEmailStep2">
+            <form class="account-settings-form is-entering" id="modalEmailStep2">
                 ${renderStepPills(2, 2)}
                 <div class="account-modal-hero">
                     <span class="account-modal-badge"><i class="fa-solid fa-envelope-circle-check"></i></span>
@@ -515,7 +520,7 @@ document.getElementById("openChangePassBtn")?.addEventListener("click", () => {
     const renderPassStep1 = () => {
         openAccountActionModal("Смена пароля");
         accountActionBody.innerHTML = `
-            <form class="account-settings-form" id="modalPassStep1">
+            <form class="account-settings-form is-entering" id="modalPassStep1">
                 ${renderStepPills(1, 2)}
                 <div class="account-modal-hero">
                     <span class="account-modal-badge"><i class="fa-solid fa-shield-halved"></i></span>
@@ -582,7 +587,7 @@ document.getElementById("openChangePassBtn")?.addEventListener("click", () => {
     const renderPassStep2 = (emailAddr, devCode = "") => {
         clearActionError();
         accountActionBody.innerHTML = `
-            <form class="account-settings-form" id="modalPassStep2">
+            <form class="account-settings-form is-entering" id="modalPassStep2">
                 ${renderStepPills(2, 2)}
                 <div class="account-modal-hero">
                     <span class="account-modal-badge"><i class="fa-solid fa-envelope-open-text"></i></span>

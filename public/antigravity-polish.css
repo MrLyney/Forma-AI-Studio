@@ -4529,9 +4529,63 @@ html[data-theme="dark"] .scroll-to-bottom-btn {
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
 }
 
+.account-action-dialog[open] {
+    animation: accountModalPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .account-action-dialog::backdrop {
     background: rgba(0, 0, 0, 0.6);
     backdrop-filter: blur(6px);
+}
+
+.account-action-dialog[open]::backdrop {
+    animation: accountBackdropFade 0.22s ease both;
+}
+
+.settings-view.active {
+    animation: accountStepSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.account-settings-form.is-entering {
+    animation: accountStepSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.account-settings-form.is-entering-back {
+    animation: accountStepSlideBack 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.account-action-success {
+    animation: accountStepSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.account-action-success .account-success-icon {
+    animation: accountSuccessPop 0.44s cubic-bezier(0.18, 1.35, 0.32, 1) both;
+}
+
+@keyframes accountModalPopIn {
+    from { opacity: 0; transform: translateY(14px) scale(0.95); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes accountBackdropFade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@keyframes accountStepSlideIn {
+    from { opacity: 0; transform: translateX(14px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes accountStepSlideBack {
+    from { opacity: 0; transform: translateX(-14px); }
+    to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes accountSuccessPop {
+    0% { opacity: 0; transform: scale(0.4); }
+    70% { opacity: 1; transform: scale(1.12); }
+    100% { opacity: 1; transform: scale(1); }
 }
 
 .account-action-card {
