@@ -925,19 +925,65 @@ const WEATHER_CODE_LABELS = {
     71: "Небольшой снег",
     73: "Снег",
     75: "Сильный снег",
+    77: "Снежная крупа",
     80: "Ливень",
-    95: "Гроза"
+    81: "Сильный ливень",
+    82: "Очень сильный ливень",
+    85: "Снегопад",
+    86: "Сильный снегопад",
+    95: "Гроза",
+    96: "Гроза с градом",
+    99: "Сильная гроза с градом"
 };
+
+function normalizeWeatherCity(rawCity) {
+    const c = String(rawCity || "")
+        .replace(/\b(?:сегодня|завтра|сейчас|на|неделю|ли|идёт|идет|today|tomorrow|now)\b/giu, "")
+        .replace(/[?!.,]+/g, "")
+        .trim();
+    if (!c) return "Kyiv";
+    const lower = c.toLowerCase();
+    const aliases = {
+        "украине": "Kyiv",
+        "україні": "Kyiv",
+        "ukraine": "Kyiv",
+        "киеве": "Киев",
+        "києві": "Київ",
+        "харкові": "Харків",
+        "харькове": "Харьков",
+        "одессе": "Одесса",
+        "одесі": "Одеса",
+        "днепре": "Днепр",
+        "дніпрі": "Дніпро",
+        "львове": "Львов",
+        "львові": "Львів",
+        "запорожье": "Запорожье",
+        "запоріжжі": "Запоріжжя",
+        "николаеве": "Николаев",
+        "полтаве": "Полтава",
+        "виннице": "Винница",
+        "херсоне": "Херсон",
+        "чернигове": "Чернигов",
+        "черкассах": "Черкассы",
+        "житомире": "Житомир",
+        "сумах": "Сумы",
+        "ровно": "Ровно",
+        "тернополе": "Тернополь",
+        "ивано-франковске": "Ивано-Франковск",
+        "ужгороде": "Ужгород"
+    };
+    return aliases[lower] || c;
+}
 
 export async function fetchLiveWeather(message) {
     const text = String(message || "").trim();
-    if (!/(?:погод[аыеу]|температур[аеу]|прогноз|дожд[ья]|снег|сніг|weather|forecast|temperature)/i.test(text)) {
+    if (!/(?:погод[аыеу]|температур[аеу]|прогноз|дожд[ья]|снег\p{L}*|сніг\p{L}*|осадк\p{L}*|ветер|вітер|weather|forecast|temperature|snow|rain)/iu.test(text)) {
         return null;
     }
-    const cityMatch = text.match(/(?:погод[аыеу]?\s+(?:в|во|на|для)?\s*|weather\s+(?:in|at|for)?\s*|прогноз\s+(?:в|по|для)?\s*)([A-Za-zА-Яа-яЁёІіЇїЄєҐґ\- ]{2,40})/iu);
-    const city = (cityMatch?.[1] || "Kyiv")
-        .replace(/\b(?:сегодня|завтра|сейчас|на|неделю|today|tomorrow|now)\b/giu, "")
-        .trim() || "Kyiv";
+    const cityMatch =
+        text.match(/(?:погод[аыеу]?\s+(?:в|во|на|для)?\s*|weather\s+(?:in|at|for)?\s*|прогноз\s+(?:в|по|для)?\s*)([A-Za-zА-Яа-яЁёІіЇїЄєҐґ\- ]{2,40})/iu) ||
+        text.match(/(?:^|\s)(?:в|во|у|in|at|for)\s+([A-Za-zА-Яа-яЁёІіЇїЄєҐґ\- ]{2,40})/iu);
+    const city = normalizeWeatherCity(cityMatch?.[1] || "Kyiv");
     try {
         const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ru&format=json`, {
             signal: AbortSignal.timeout(4500)
@@ -947,7 +993,7 @@ export async function fetchLiveWeather(message) {
         const place = geo?.results?.[0];
         if (!place) return null;
         const wxRes = await fetch(
-            `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`,
+            `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,snowfall,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum&timezone=auto&forecast_days=3`,
             { signal: AbortSignal.timeout(4500) }
         );
         if (!wxRes.ok) return null;
@@ -955,11 +1001,14 @@ export async function fetchLiveWeather(message) {
         const cur = wx.current || {};
         const daily = wx.daily || {};
         const cond = WEATHER_CODE_LABELS[cur.weather_code] || `код ${cur.weather_code}`;
+        const precipNote = (cur.snowfall > 0 || cur.rain > 0 || cur.precipitation > 0)
+            ? `снег: ${cur.snowfall ?? 0} см/ч, дождь: ${cur.rain ?? 0} мм, всего осадков: ${cur.precipitation ?? 0} мм`
+            : "осадков сейчас по данным станции: 0 мм";
         const forecastLines = Array.isArray(daily.time)
-            ? daily.time.map((d, i) => `${d}: мин ${daily.temperature_2m_min?.[i]}°C, макс ${daily.temperature_2m_max?.[i]}°C, осадки ${daily.precipitation_probability_max?.[i] ?? 0}%`).join("; ")
+            ? daily.time.map((d, i) => `${d}: мин ${daily.temperature_2m_min?.[i]}°C, макс ${daily.temperature_2m_max?.[i]}°C, вероятность осадков ${daily.precipitation_probability_max?.[i] ?? 0}%, снег ${daily.snowfall_sum?.[i] ?? 0} см`).join("; ")
             : "";
         return {
-            summary: `ЖИВЫЕ ДАННЫЕ ПОГОДЫ (Open-Meteo для ${place.name}, ${place.country || ""}): сейчас ${cur.temperature_2m}°C (ощущается как ${cur.apparent_temperature}°C), ${cond}, влажность ${cur.relative_humidity_2m}%, ветер ${cur.wind_speed_10m} км/ч, локальное время: ${cur.time} (${wx.timezone || ""}). Прогноз: ${forecastLines}.`,
+            summary: `ЖИВЫЕ ДАННЫЕ ПОГОДЫ (Open-Meteo для ${place.name}, ${place.country || ""}): сейчас ${cur.temperature_2m}°C (ощущается как ${cur.apparent_temperature}°C), ${cond}, ${precipNote}, влажность ${cur.relative_humidity_2m}%, ветер ${cur.wind_speed_10m} км/ч, локальное время: ${cur.time} (${wx.timezone || ""}). Прогноз: ${forecastLines}.`,
             source: {
                 title: `Open-Meteo: ${place.name}`,
                 url: "https://open-meteo.com/"
