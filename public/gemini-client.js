@@ -1046,6 +1046,13 @@ function createRunnerElements(language, source) {
     let sessionId = null;
     let eventSource = null;
     let active = false;
+    let activeBlobUrl = "";
+    const revokePreviewUrl = () => {
+        if (activeBlobUrl) {
+            URL.revokeObjectURL(activeBlobUrl);
+            activeBlobUrl = "";
+        }
+    };
     const appendOutput = (text) => {
         output.textContent = (output.textContent + text).slice(-24_000);
         output.scrollTop = output.scrollHeight;
@@ -1108,7 +1115,11 @@ function createRunnerElements(language, source) {
             }
             sessionId = null;
         }
-        if (!frame.hidden) frame.srcdoc = "about:blank";
+        if (!frame.hidden) {
+            revokePreviewUrl();
+            frame.removeAttribute("srcdoc");
+            frame.src = "about:blank";
+        }
         setActive(false);
         status.textContent = "Тест остановлен";
     };
@@ -1126,7 +1137,11 @@ function createRunnerElements(language, source) {
         }
         if (!frame.hidden) {
             setActive(true);
-            frame.srcdoc = buildRunnerDocument(language, source);
+            revokePreviewUrl();
+            const docHtml = buildRunnerDocument(language, source);
+            activeBlobUrl = URL.createObjectURL(new Blob([docHtml], { type: "text/html;charset=utf-8" }));
+            frame.removeAttribute("srcdoc");
+            frame.src = activeBlobUrl;
             status.textContent = "Предпросмотр запущен";
             return;
         }
