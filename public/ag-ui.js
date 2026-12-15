@@ -277,7 +277,19 @@
     });
     window.addEventListener("forma:models-verified", (event) => {
         if (Array.isArray(event.detail?.models) && event.detail.models.length) {
+            const prefModel = window.formaUser?.preferences?.model;
+            if (prefModel && (prefModel === "auto" || event.detail.models.some((m) => m.id === prefModel))) {
+                composerState.model = prefModel;
+            }
             renderModelMenu(event.detail.models);
+        }
+    });
+    window.addEventListener("forma:composer-model-sync", (event) => {
+        const id = event.detail?.model;
+        if (!id) return;
+        const found = id === "auto" ? { id: "auto", name: "Авто" } : availableModels.find((m) => m.id === id);
+        if (composerState.model !== id || modelLabel?.textContent !== shortModelLabel(found?.name || id, id)) {
+            selectModel(id, found?.name || id, false);
         }
     });
     window.addEventListener("forma:routing", (event) => {

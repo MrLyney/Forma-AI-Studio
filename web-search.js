@@ -908,3 +908,64 @@ export function extractMarketOffers(text, grounding) {
         return { text: cleanText, offers: [], invalid: true };
     }
 }
+
+const WEATHER_CODE_LABELS = {
+    0: "Ясно",
+    1: "Преимущественно ясно",
+    2: "Переменная облачность",
+    3: "Пасмурно",
+    45: "Туман",
+    48: "Изморозь",
+    51: "Лёгкая морось",
+    53: "Морось",
+    55: "Сильная морось",
+    61: "Небольшой дождь",
+    63: "Дождь",
+    65: "Сильный дождь",
+    71: "Небольшой снег",
+    73: "Снег",
+    75: "Сильный снег",
+    80: "Ливень",
+    95: "Гроза"
+};
+
+export async function fetchLiveWeather(message) {
+    const text = String(message || "").trim();
+    if (!/(?:погод[аыеу]|температур[аеу]|прогноз|дожд[ья]|снег|сніг|weather|forecast|temperature)/i.test(text)) {
+        return null;
+    }
+    const cityMatch = text.match(/(?:погод[аыеу]?\s+(?:в|во|на|для)?\s*|weather\s+(?:in|at|for)?\s*|прогноз\s+(?:в|по|для)?\s*)([A-Za-zА-Яа-яЁёІіЇїЄєҐґ\- ]{2,40})/iu);
+    const city = (cityMatch?.[1] || "Kyiv")
+        .replace(/\b(?:сегодня|завтра|сейчас|на|неделю|today|tomorrow|now)\b/giu, "")
+        .trim() || "Kyiv";
+    try {
+        const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ru&format=json`, {
+            signal: AbortSignal.timeout(4500)
+        });
+        if (!geoRes.ok) return null;
+        const geo = await geoRes.json();
+        const place = geo?.results?.[0];
+        if (!place) return null;
+        const wxRes = await fetch(
+            `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=3`,
+            { signal: AbortSignal.timeout(4500) }
+        );
+        if (!wxRes.ok) return null;
+        const wx = await wxRes.json();
+        const cur = wx.current || {};
+        const daily = wx.daily || {};
+        const cond = WEATHER_CODE_LABELS[cur.weather_code] || `код ${cur.weather_code}`;
+        const forecastLines = Array.isArray(daily.time)
+            ? daily.time.map((d, i) => `${d}: мин ${daily.temperature_2m_min?.[i]}°C, макс ${daily.temperature_2m_max?.[i]}°C, осадки ${daily.precipitation_probability_max?.[i] ?? 0}%`).join("; ")
+            : "";
+        return {
+            summary: `ЖИВЫЕ ДАННЫЕ ПОГОДЫ (Open-Meteo для ${place.name}, ${place.country || ""}): сейчас ${cur.temperature_2m}°C (ощущается как ${cur.apparent_temperature}°C), ${cond}, влажность ${cur.relative_humidity_2m}%, ветер ${cur.wind_speed_10m} км/ч, локальное время: ${cur.time} (${wx.timezone || ""}). Прогноз: ${forecastLines}.`,
+            source: {
+                title: `Open-Meteo: ${place.name}`,
+                url: "https://open-meteo.com/"
+            }
+        };
+    } catch {
+        return null;
+    }
+}

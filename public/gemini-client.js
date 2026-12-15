@@ -753,8 +753,16 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
             pre.remove();
             return;
         }
-        const match = code.className.match(/language-([\w#+.-]+)/);
+        const match = code.className.match(/language-([^\s]+)/);
         const language = match ? match[1] : "code";
+        if (language.toLowerCase().startsWith("file:")) {
+            const fileCard = createGeneratedFileCard(language.slice(5), code.textContent);
+            if (fileCard) {
+                if (pre === root) root = fileCard;
+                pre.replaceWith(fileCard);
+                return;
+            }
+        }
         if (!match || hljs.getLanguage(language)) hljs.highlightElement(code);
 
         const rich = renderRichBlock(language, code.textContent);
@@ -854,6 +862,65 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
     linkifyPlainUrlsAndCitations(root, sources);
 
     return root;
+}
+
+function createGeneratedFileCard(rawName, content) {
+    const cleanName = String(rawName || "").trim().split(/[\\/]/).pop().replace(/[^\w.\-]+/g, "_") || "file.txt";
+    const ext = cleanName.includes(".") ? cleanName.split(".").at(-1).toLowerCase() : "txt";
+    const text = String(content || "");
+    const linesCount = text ? text.split(/\r?\n/).length : 0;
+    const bytesCount = new Blob([text]).size;
+    const sizeLabel = bytesCount >= 1024 ? `${(bytesCount / 1024).toFixed(1)} KB` : `${bytesCount} B`;
+
+    const card = document.createElement("div");
+    card.className = "ag-generated-file-card";
+    card.setAttribute("role", "button");
+    card.tabIndex = 0;
+    card.title = "Открыть файл";
+
+    const isDoc = ["txt", "md", "doc", "docx", "rtf", "pdf", "csv"].includes(ext);
+    const icon = document.createElement("span");
+    icon.className = "ag-generated-file-icon";
+    icon.innerHTML = `<i class="${isDoc ? "fa-regular fa-file-lines" : "fa-solid fa-file-code"}"></i>`;
+
+    const meta = document.createElement("div");
+    meta.className = "ag-generated-file-meta";
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = cleanName;
+    const subEl = document.createElement("small");
+    subEl.textContent = `${ext.toUpperCase()} · ${linesCount} строк · ${sizeLabel}`;
+    meta.append(titleEl, subEl);
+
+    const downloadBtn = document.createElement("button");
+    downloadBtn.type = "button";
+    downloadBtn.className = "ag-file-download-btn";
+    downloadBtn.innerHTML = '<i class="fa-solid fa-download"></i><span>Скачать</span>';
+    downloadBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = cleanName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    const openPreview = () => {
+        openAttachmentViewer({ name: cleanName, kind: "code", language: ext || "text", text });
+    };
+    card.addEventListener("click", openPreview);
+    card.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openPreview();
+        }
+    });
+
+    card.append(icon, meta, downloadBtn);
+    return card;
 }
 
 function renderMarkdown(target, text, { preservedFigures = null, sources = [] } = {}) {

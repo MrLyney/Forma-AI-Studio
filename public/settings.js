@@ -139,6 +139,9 @@ function syncAiSettings(user = window.formaUser) {
     if (webSearchSetting) webSearchSetting.checked = preferences.webSearchEnabled !== false;
     syncSettingsModelDropdown();
     renderVerifiedCards(preferences.model);
+    if (preferences.model) {
+        window.dispatchEvent(new CustomEvent("forma:composer-model-sync", { detail: { model: preferences.model } }));
+    }
 }
 
 async function selectVerifiedModel(requestedModel) {
@@ -154,6 +157,7 @@ async function selectVerifiedModel(requestedModel) {
             ? "Активный режим: Авто (умный подбор модели)"
             : `Активная модель: ${user.preferences.model} (проверено API)`;
         renderVerifiedCards(user.preferences.model);
+        window.dispatchEvent(new CustomEvent("forma:composer-model-sync", { detail: { model: user.preferences.model } }));
     } catch (error) {
         modelSetting.value = previousModel;
         modelStatus.textContent = "Не удалось сохранить модель: " + error.message;
