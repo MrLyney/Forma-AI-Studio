@@ -7,12 +7,15 @@ export function wantsSourcesVisible(message) {
 }
 
 export function shouldSearchWeb(message) {
-    const explicitWebRequest = isExplicitWebRequest(message) ||
-        /(?:новост[ией]|погод[ауы]|курс\s+(?:валют|доллар|евро)|найд[иу]\s+(?:информац|песн|трек|фото|картинк|товар|ноутбук|телефон|приставк|рецепт|обсужден|ps\s*5))/iu.test(message);
-    const researchTopic = /(?:найд[иу]\s+информац|расскажи\s+о\s+компан|информац\p{L}*\s+(?:о|по)\s+(?:проекте|игр)|кто\s+(?:такой|такая)\s+[A-ZА-ЯЁ]|поищи\s+трек|актуальн\p{L}*\s+(?:верси|релиз|изменен|цен|характеристик)|обсужда\p{L}*\s+на\s+форум|deye\s+\d|victron\s+|growatt\s+|solis\s+)/iu.test(message);
-    const codeRequest = /(?:код|программ|скрипт|функци|ошибк|отлад|компиляц|разработк|javascript|typescript|python|c\+\+|html|css)/iu.test(message);
-    if (codeRequest && !explicitWebRequest && !researchTopic && !isShoppingSearch(message)) return false;
-    return explicitWebRequest || researchTopic || isShoppingSearch(message);
+    const text = String(message || "");
+    const hasUrl = /https?:\/\/[^\s<>)"']+/i.test(text);
+    if (hasUrl) return true;
+    const explicitWebRequest = isExplicitWebRequest(text) ||
+        /(?:новост[ией]|погод[ауы]|курс\s+(?:валют|доллар|евро)|найд[иу]\s+(?:информац|песн|трек|фото|картинк|товар|ноутбук|телефон|приставк|рецепт|обсужден|ps\s*5)|стать[яюи]\b|обзор\b|паблик|блог|зацени|посмотри\s+(?:сайт|ссылк|репозитор|проект)|открой\s+(?:сайт|ссылк)|проанализируй\s+(?:сайт|ссылк|репозитор|проект)|что\s+на\s+сайте|\b(?:github|gitlab|habr|хабр|reddit|реддит|youtube|ютуб|wikipedia|википеди|stackoverflow|steam|dtf|vc\.ru|rbc|unian|pravda|bbc|cnn|huggingface|npm|pypi|crates\.io|twitch|telegram|t\.me)\b|гитхаб|репозитори)/iu.test(text);
+    const researchTopic = /(?:найд[иу]\s+информац|расскажи\s+о\s+компан|информац\p{L}*\s+(?:о|по)\s+(?:проекте|игр)|кто\s+(?:такой|такая)\s+[A-ZА-ЯЁ]|поищи\s+трек|актуальн\p{L}*\s+(?:верси|релиз|изменен|цен|характеристик)|обсужда\p{L}*\s+на\s+форум|deye\s+\d|victron\s+|growatt\s+|solis\s+)/iu.test(text);
+    const codeRequest = /(?:код|программ|скрипт|функци|ошибк|отлад|компиляц|разработк|javascript|typescript|python|c\+\+|html|css)/iu.test(text);
+    if (codeRequest && !explicitWebRequest && !researchTopic && !isShoppingSearch(text)) return false;
+    return explicitWebRequest || researchTopic || isShoppingSearch(text);
 }
 
 export function isShoppingSearch(message) {
@@ -377,7 +380,8 @@ function scoreSearchResult(item, tokens) {
 }
 
 async function fetchDirectUrlsFromMessage(message) {
-    const urls = [...new Set((String(message || "").match(/https:\/\/[^\s<>)"']+/gi) || []).map(safeGroundingUrl).filter(Boolean))].slice(0, 2);
+    const rawMatches = String(message || "").match(/https?:\/\/[^\s<>)"']+/gi) || [];
+    const urls = [...new Set(rawMatches.map((raw) => safeGroundingUrl(raw.replace(/[.,;:!?]+$/, "").replace(/^http:\/\//i, "https://"))).filter(Boolean))].slice(0, 4);
     if (!urls.length) return [];
     const results = [];
     for (const url of urls) {
@@ -645,6 +649,106 @@ export async function performLiveWebSearch(query, { shoppingSearch = false, visu
     return { ...result, contextText };
 }
 
+async function fetchGitHubPageContext(url, signal) {
+    try {
+        const parsed = new URL(url);
+        if (parsed.hostname.replace(/^www\./, "") !== "github.com") return null;
+        const blobMatch = /^\/([a-z0-9_.-]+)\/([a-z0-9_.-]+)\/blob\/([^/]+)\/(.+)$/i.exec(parsed.pathname);
+        if (blobMatch) {
+            const rawUrl = `https://raw.githubusercontent.com/${blobMatch[1]}/${blobMatch[2]}/${blobMatch[3]}/${blobMatch[4]}`;
+            const rawResp = await fetch(rawUrl, { signal, headers: { "User-Agent": "FormaStudio/1.0" } });
+            if (!rawResp.ok) return null;
+            const text = (await rawResp.text()).slice(0, 5500);
+            return {
+                title: `${blobMatch[1]}/${blobMatch[2]}: ${blobMatch[4]}`,
+                excerpt: `Файл ${blobMatch[4]} из репозитория ${blobMatch[1]}/${blobMatch[2]}:\n${text}`
+            };
+        }
+        const repoMatch = /^\/([a-z0-9_.-]+)\/([a-z0-9_.-]+)(?:\/(?:tree\/[^/]+\/?|releases.*|issues.*|pulls.*)?)?$/i.exec(parsed.pathname);
+        if (!repoMatch) return null;
+        const [, owner, repo] = repoMatch;
+        const headers = { "User-Agent": "FormaStudio/1.0", Accept: "application/vnd.github+json" };
+        const [repoResp, langsResp, contentsResp, readmeResp] = await Promise.all([
+            fetch(`https://api.github.com/repos/${owner}/${repo}`, { signal, headers }).catch(() => null),
+            fetch(`https://api.github.com/repos/${owner}/${repo}/languages`, { signal, headers }).catch(() => null),
+            fetch(`https://api.github.com/repos/${owner}/${repo}/contents`, { signal, headers }).catch(() => null),
+            fetch(`https://raw.githubusercontent.com/${owner}/${repo}/HEAD/README.md`, { signal, headers: { "User-Agent": "FormaStudio/1.0" } }).catch(() => null)
+        ]);
+        const info = repoResp?.ok ? await repoResp.json().catch(() => null) : null;
+        const langs = langsResp?.ok ? await langsResp.json().catch(() => null) : null;
+        const contents = contentsResp?.ok ? await contentsResp.json().catch(() => null) : null;
+        const readme = readmeResp?.ok ? (await readmeResp.text().catch(() => "")).slice(0, 3200) : "";
+        if (!info && !readme) return null;
+
+        const langSummary = langs && typeof langs === "object"
+            ? Object.entries(langs).slice(0, 8).map(([k, v]) => `${k} (${Math.round(v / 1024)} KB)`).join(", ")
+            : "";
+        const filesSummary = Array.isArray(contents)
+            ? contents.slice(0, 25).map((item) => `${item.type === "dir" ? "[dir]" : "[file]"} ${item.name}`).join(", ")
+            : "";
+        const parts = [
+            info?.full_name ? `GitHub-репозиторий: ${info.full_name}` : "",
+            info?.description ? `Описание: ${info.description}` : "",
+            info?.language ? `Основной язык: ${info.language}` : "",
+            langSummary ? `Языки в коде: ${langSummary}` : "",
+            typeof info?.stargazers_count === "number" ? `Звёзды: ${info.stargazers_count}, форки: ${info.forks_count ?? 0}` : "",
+            info?.license?.name ? `Лицензия: ${info.license.name}` : "",
+            filesSummary ? `Файлы в корне: ${filesSummary}` : "",
+            readme ? `README.md:\n${readme}` : ""
+        ].filter(Boolean);
+        return {
+            title: info?.full_name || `${owner}/${repo}`,
+            excerpt: parts.join("\n").slice(0, 5800)
+        };
+    } catch {
+        return null;
+    }
+}
+
+function extractStructuredJsonLd(html) {
+    const blocks = [...String(html || "").matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)];
+    const notes = [];
+    for (const match of blocks.slice(0, 4)) {
+        try {
+            const raw = match[1].trim();
+            if (!raw || raw.length > 25_000) continue;
+            const parsed = JSON.parse(raw);
+            const items = Array.isArray(parsed) ? parsed : [parsed];
+            for (const item of items) {
+                if (!item || typeof item !== "object") continue;
+                const name = item.headline || item.name;
+                const price = item.offers?.price ?? item.offers?.[0]?.price;
+                const currency = item.offers?.priceCurrency ?? item.offers?.[0]?.priceCurrency;
+                const date = item.datePublished || item.dateModified;
+                const summary = [
+                    name ? String(name) : "",
+                    price != null ? `Цена: ${price} ${currency || ""}`.trim() : "",
+                    date ? `Дата: ${date}` : ""
+                ].filter(Boolean).join(" | ");
+                if (summary) notes.push(summary);
+            }
+        } catch {}
+    }
+    return notes.join("; ").slice(0, 600);
+}
+
+async function fetchJinaReaderText(url, signal) {
+    try {
+        const resp = await fetch(`https://r.jina.ai/${url}`, {
+            signal,
+            headers: {
+                "User-Agent": "FormaStudio/1.0",
+                Accept: "text/plain",
+                "X-Return-Format": "markdown"
+            }
+        });
+        if (!resp.ok) return "";
+        return (await resp.text()).replace(/\n{3,}/g, "\n\n").trim().slice(0, 5500);
+    } catch {
+        return "";
+    }
+}
+
 export async function enrichGroundingWithPagePreviews(groundedResults, limit = 8) {
     if (!groundedResults?.sources?.length) return;
     if (!Array.isArray(groundedResults.images)) groundedResults.images = [];
@@ -678,8 +782,15 @@ export async function enrichGroundingWithPagePreviews(groundedResults, limit = 8
 
     await Promise.allSettled(targets.map(async (source) => {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 3000);
+        const timer = setTimeout(() => controller.abort(), 5500);
         try {
+            const ghData = await fetchGitHubPageContext(source.url, controller.signal);
+            if (ghData) {
+                if (ghData.title) source.title = ghData.title.slice(0, 180);
+                if (ghData.excerpt) source.pageExcerpt = ghData.excerpt;
+                return;
+            }
+
             const wikiMatch = /^https:\/\/([a-z-]+)\.wikipedia\.org\/wiki\/([^?#]+)/i.exec(source.url);
             if (wikiMatch && (!source.imageUrl || !source.pageExcerpt)) {
                 try {
@@ -694,46 +805,66 @@ export async function enrichGroundingWithPagePreviews(groundedResults, limit = 8
                             source.imageUrl = wikiImg;
                         }
                         if (summary?.extract && !source.pageExcerpt) {
-                            source.pageExcerpt = String(summary.extract).slice(0, 1800);
+                            source.pageExcerpt = String(summary.extract).slice(0, 2400);
                         }
                     }
                 } catch {}
             }
 
-            const resp = await fetch(source.url, {
-                signal: controller.signal,
-                headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" },
-                redirect: "follow"
-            });
-            if (!resp.ok || !isSafePublicHostname(new URL(resp.url).hostname)) return;
-            const ctype = (resp.headers.get("content-type") || "").toLowerCase();
-            if (!ctype.includes("text/html")) return;
-            const html = (await resp.text()).slice(0, 220_000);
-            const resolvedImg = source.imageUrl || extractBestPageImage(html, resp.url);
-            if (resolvedImg) {
-                source.imageUrl = resolvedImg;
-                if (groundedResults.images.length < 12 && !groundedResults.images.some((img) => img.url === resolvedImg)) {
-                    groundedResults.images.push({
-                        title: source.title,
-                        domain: source.domain,
-                        url: resolvedImg,
-                        sourceUrl: source.url
-                    });
+            let extractedText = "";
+            try {
+                const resp = await fetch(source.url, {
+                    signal: controller.signal,
+                    headers: {
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                        "Accept-Language": "ru-RU,ru;q=0.9,uk;q=0.8,en;q=0.7"
+                    },
+                    redirect: "follow"
+                });
+                if (resp.ok && isSafePublicHostname(new URL(resp.url).hostname)) {
+                    const ctype = (resp.headers.get("content-type") || "").toLowerCase();
+                    if (ctype.includes("text/html")) {
+                        const html = (await resp.text()).slice(0, 280_000);
+                        const pageTitle = decodeHtmlEntities(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1] || "").replace(/\s+/g, " ").trim();
+                        if (pageTitle && (!source.title || source.title === source.domain)) {
+                            source.title = pageTitle.slice(0, 180);
+                        }
+                        const resolvedImg = source.imageUrl || extractBestPageImage(html, resp.url);
+                        if (resolvedImg) {
+                            source.imageUrl = resolvedImg;
+                            if (groundedResults.images.length < 12 && !groundedResults.images.some((img) => img.url === resolvedImg)) {
+                                groundedResults.images.push({
+                                    title: source.title,
+                                    domain: source.domain,
+                                    url: resolvedImg,
+                                    sourceUrl: source.url
+                                });
+                            }
+                        }
+                        const metaDesc = extractMetaContent(html, ["description", "og:description"]);
+                        const structured = extractStructuredJsonLd(html);
+                        const visibleText = html
+                            .replace(/<(script|style|noscript|svg|header|footer|nav)\b[\s\S]*?<\/\1>/gi, " ")
+                            .replace(/<[^>]+>/g, " ")
+                            .replace(/&nbsp;/gi, " ")
+                            .replace(/&amp;/gi, "&")
+                            .replace(/&quot;/gi, '"')
+                            .replace(/\s+/g, " ")
+                            .trim()
+                            .slice(0, 4200);
+                        extractedText = [metaDesc, structured, visibleText].filter(Boolean).join(" — ").slice(0, 5000);
+                    } else if (ctype.includes("application/json") || ctype.includes("text/plain")) {
+                        extractedText = (await resp.text()).slice(0, 5000);
+                    }
                 }
+            } catch {}
+
+            if (!extractedText || extractedText.length < 250) {
+                const jinaText = await fetchJinaReaderText(source.url, controller.signal);
+                if (jinaText.length > extractedText.length) extractedText = jinaText;
             }
-            const metaDesc = extractMetaContent(html, ["description", "og:description"]);
-            const visibleText = html
-                .replace(/<(script|style|noscript|svg|header|footer|nav)\b[\s\S]*?<\/\1>/gi, " ")
-                .replace(/<[^>]+>/g, " ")
-                .replace(/&nbsp;/gi, " ")
-                .replace(/&amp;/gi, "&")
-                .replace(/&quot;/gi, '"')
-                .replace(/\s+/g, " ")
-                .trim()
-                .slice(0, 2200);
-            const combined = [metaDesc, visibleText].filter(Boolean).join(" — ").slice(0, 2400);
-            if (combined && combined.length > (source.snippet || "").length) {
-                source.pageExcerpt = combined;
+            if (extractedText && extractedText.length > (source.snippet || "").length) {
+                source.pageExcerpt = extractedText;
             }
         } catch {
             // Ignore unreachable or slow pages gracefully
