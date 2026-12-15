@@ -4896,6 +4896,120 @@ html[data-theme="dark"] .scroll-to-bottom-btn {
     color: var(--lime) !important;
 }
 
+/* Global Modal, Popover & Micro-Interaction Polish */
+dialog.account-dialog[open],
+dialog.memory-dialog[open],
+dialog.rename-dialog[open],
+dialog.settings-dialog[open],
+dialog.custom-dialog[open] {
+    animation: accountModalPopIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+dialog.account-dialog[open]::backdrop,
+dialog.memory-dialog[open]::backdrop,
+dialog.rename-dialog[open]::backdrop,
+dialog.settings-dialog[open]::backdrop,
+dialog.custom-dialog[open]::backdrop {
+    animation: accountBackdropFade 0.22s ease both;
+}
+
+#loginForm:not([hidden]),
+#registerForm:not([hidden]),
+#onboardingView:not([hidden]) {
+    animation: accountStepSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.register-code-box {
+    padding: 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: color-mix(in srgb, var(--paper) 72%, var(--white));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.register-code-box input[name="verificationCode"] {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    text-align: center;
+}
+
+.account-menu:not([hidden]),
+.account-profile-card:not([hidden]),
+.attachment-menu:not([hidden]) {
+    animation: formaPopoverRise 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+    transform-origin: bottom left;
+}
+
+@keyframes formaPopoverRise {
+    from { opacity: 0; transform: translateY(8px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.suggestion,
+.topic-pill,
+.ag-generated-file-card,
+.code-card,
+.settings-choice-card,
+.settings-action-btn,
+.settings-tab,
+.chat-row,
+.attach-button,
+.send {
+    transition:
+        transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 0.16s ease,
+        border-color 0.16s ease,
+        box-shadow 0.2s ease,
+        opacity 0.16s ease;
+}
+
+.suggestion:hover,
+.ag-generated-file-card:hover {
+    transform: translateY(-2px);
+}
+
+.suggestion:active,
+.topic-pill:active,
+.settings-action-btn:active,
+.account-edit-btn:active,
+.attach-button:active,
+.send:not(:disabled):active {
+    transform: scale(0.96);
+}
+
+.memory-input,
+.rename-input,
+.account-form input {
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.memory-input:focus,
+.rename-input:focus,
+.account-form input:focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--lime) 70%, var(--line)) !important;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--lime) 18%, transparent) !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    dialog[open],
+    dialog[open]::backdrop,
+    .account-settings-form.is-entering,
+    .account-settings-form.is-entering-back,
+    .account-action-success,
+    .settings-view.active,
+    .account-menu,
+    .account-profile-card,
+    .attachment-menu,
+    .scroll-to-bottom-btn.is-clicking {
+        animation: none !important;
+    }
+}
+
 @media (max-width: 640px) {
     .account-flat-row {
         grid-template-columns: 1fr auto;
