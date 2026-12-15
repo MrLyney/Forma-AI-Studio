@@ -6,6 +6,9 @@ import { join } from "node:path";
 
 const tempDataDir = await mkdtemp(join(tmpdir(), "forma-acct-test-"));
 process.env.FORMA_DATA_DIR = tempDataDir;
+process.env.SMTP_HOST = "";
+process.env.SMTP_USER = "";
+process.env.SMTP_PASS = "";
 
 const { app, authDatabase } = await import("../gemini-studio.js");
 

@@ -349,6 +349,25 @@ function openAccountActionModal(title) {
     if (accountActionDialog && !accountActionDialog.open) accountActionDialog.showModal();
 }
 
+function wireModalPasswordToggles(root) {
+    root.querySelectorAll(".account-modal-eye").forEach((btn) => {
+        btn.addEventListener("click", () => {
+            const input = btn.closest(".account-input-wrap")?.querySelector("input");
+            if (!input) return;
+            const show = input.type === "password";
+            input.type = show ? "text" : "password";
+            btn.querySelector("i").className = show ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
+        });
+    });
+}
+
+function renderStepPills(step, total) {
+    return `<div class="account-step-bar" aria-label="Шаг ${step} из ${total}">
+        <span class="account-step-text">Шаг ${step} из ${total}</span>
+        <div class="account-step-dots">${Array.from({ length: total }, (_, i) => `<span class="${i + 1 <= step ? "is-active" : ""}"></span>`).join("")}</div>
+    </div>`;
+}
+
 function renderActionSuccess(message) {
     clearActionError();
     accountActionBody.innerHTML = `
@@ -371,7 +390,11 @@ document.getElementById("openChangeNameBtn")?.addEventListener("click", () => {
     openAccountActionModal("Сменить имя профиля");
     accountActionBody.innerHTML = `
         <form class="account-settings-form" id="modalNameForm">
-            <label class="account-field-label">Новое имя<input type="text" id="modalNewNameInput" minlength="2" maxlength="32" required></label>
+            <div class="account-modal-hero">
+                <span class="account-modal-badge"><i class="fa-solid fa-user-pen"></i></span>
+                <p class="account-step-desc">Укажите новое имя — оно сразу обновится в боковой панели и профиле.</p>
+            </div>
+            <label class="account-field-label">Новое имя<div class="account-input-wrap"><i class="fa-regular fa-user account-input-icon"></i><input type="text" id="modalNewNameInput" minlength="2" maxlength="32" required></div></label>
             <div class="account-action-footer">
                 <button type="button" class="settings-action-btn" id="modalNameCancel">Отмена</button>
                 <button type="submit" class="settings-action-btn account-action-primary" id="modalNameSave">Сохранить</button>
@@ -405,8 +428,12 @@ document.getElementById("openChangeEmailBtn")?.addEventListener("click", () => {
         openAccountActionModal("Смена электронной почты");
         accountActionBody.innerHTML = `
             <form class="account-settings-form" id="modalEmailStep1">
-                <p class="account-step-desc">Введите новую почту, на которую будет отправлен 6-значный код подтверждения.</p>
-                <label class="account-field-label">Новая почта<input type="email" id="modalNewEmailInput" maxlength="254" placeholder="name@example.com" required></label>
+                ${renderStepPills(1, 2)}
+                <div class="account-modal-hero">
+                    <span class="account-modal-badge"><i class="fa-regular fa-envelope"></i></span>
+                    <p class="account-step-desc">Введите новый адрес почты — мы отправим на него 6-значный код подтверждения.</p>
+                </div>
+                <label class="account-field-label">Новая почта<div class="account-input-wrap"><i class="fa-solid fa-at account-input-icon"></i><input type="email" id="modalNewEmailInput" maxlength="254" placeholder="name@example.com" required></div></label>
                 <div class="account-action-footer">
                     <button type="button" class="settings-action-btn" id="modalEmailCancel">Отмена</button>
                     <button type="submit" class="settings-action-btn account-action-primary" id="modalEmailNext1">Далее</button>
@@ -437,21 +464,26 @@ document.getElementById("openChangeEmailBtn")?.addEventListener("click", () => {
         clearActionError();
         accountActionBody.innerHTML = `
             <form class="account-settings-form" id="modalEmailStep2">
-                <p class="account-step-desc" id="modalEmailSentCopy"></p>
+                ${renderStepPills(2, 2)}
+                <div class="account-modal-hero">
+                    <span class="account-modal-badge"><i class="fa-solid fa-envelope-circle-check"></i></span>
+                    <p class="account-step-desc" id="modalEmailSentCopy"></p>
+                </div>
                 ${devCode ? `<p class="account-dev-code-pill">SMTP не настроен — код подтверждения: <strong>${devCode}</strong></p>` : ""}
-                <label class="account-field-label">Код подтверждения (6 цифр)<input type="text" id="modalEmailCodeInput" inputmode="numeric" maxlength="6" placeholder="000000" required></label>
+                <label class="account-field-label">Код подтверждения<input type="text" class="account-otp-input" id="modalEmailCodeInput" inputmode="numeric" maxlength="6" placeholder="••••••" required></label>
                 <div class="account-action-footer">
                     <button type="button" class="settings-action-btn" id="modalEmailBack">Назад</button>
                     <button type="submit" class="settings-action-btn account-action-primary" id="modalEmailNext2" disabled>Далее</button>
                 </div>
             </form>
         `;
-        accountActionBody.querySelector("#modalEmailSentCopy").textContent = `Код отправлен на ${targetEmail}. Введите 6 символов ниже:`;
+        accountActionBody.querySelector("#modalEmailSentCopy").textContent = `Мы отправили 6-значный код на ${targetEmail}. Введите его ниже:`;
         const codeInput = document.getElementById("modalEmailCodeInput");
         const nextBtn = document.getElementById("modalEmailNext2");
         codeInput.focus();
         codeInput.addEventListener("input", () => {
             codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+            codeInput.classList.toggle("is-complete", codeInput.value.length === 6);
             nextBtn.disabled = codeInput.value.length !== 6;
         });
         document.getElementById("modalEmailBack").addEventListener("click", renderEmailStep1);
@@ -484,9 +516,14 @@ document.getElementById("openChangePassBtn")?.addEventListener("click", () => {
         openAccountActionModal("Смена пароля");
         accountActionBody.innerHTML = `
             <form class="account-settings-form" id="modalPassStep1">
-                <label class="account-field-label">Старый пароль<input type="password" id="modalOldPassInput" maxlength="128" required></label>
-                <label class="account-field-label">Новый пароль (от 10 символов)<input type="password" id="modalNewPassInput" minlength="10" maxlength="128" required></label>
-                <label class="account-field-label">Повторите новый пароль<input type="password" id="modalRepeatPassInput" minlength="10" maxlength="128" required></label>
+                ${renderStepPills(1, 2)}
+                <div class="account-modal-hero">
+                    <span class="account-modal-badge"><i class="fa-solid fa-shield-halved"></i></span>
+                    <p class="account-step-desc">Введите текущий и новый пароль. На следующем шаге мы отправим код на вашу почту.</p>
+                </div>
+                <label class="account-field-label">Старый пароль<div class="account-input-wrap"><i class="fa-solid fa-lock account-input-icon"></i><input type="password" id="modalOldPassInput" maxlength="128" required><button type="button" class="account-modal-eye" aria-label="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
+                <label class="account-field-label">Новый пароль (от 10 символов)<div class="account-input-wrap"><i class="fa-solid fa-key account-input-icon"></i><input type="password" id="modalNewPassInput" minlength="10" maxlength="128" required><button type="button" class="account-modal-eye" aria-label="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
+                <label class="account-field-label">Повторите новый пароль<div class="account-input-wrap"><i class="fa-solid fa-check-double account-input-icon"></i><input type="password" id="modalRepeatPassInput" minlength="10" maxlength="128" required><button type="button" class="account-modal-eye" aria-label="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
                 <p class="account-pass-match" id="modalPassMatchNote" hidden></p>
                 <div class="account-action-footer">
                     <button type="button" class="settings-action-btn" id="modalPassCancel">Отмена</button>
@@ -494,6 +531,7 @@ document.getElementById("openChangePassBtn")?.addEventListener("click", () => {
                 </div>
             </form>
         `;
+        wireModalPasswordToggles(accountActionBody);
         const oldInput = document.getElementById("modalOldPassInput");
         const newInput = document.getElementById("modalNewPassInput");
         const repeatInput = document.getElementById("modalRepeatPassInput");
@@ -545,21 +583,26 @@ document.getElementById("openChangePassBtn")?.addEventListener("click", () => {
         clearActionError();
         accountActionBody.innerHTML = `
             <form class="account-settings-form" id="modalPassStep2">
-                <p class="account-step-desc" id="modalPassSentCopy"></p>
+                ${renderStepPills(2, 2)}
+                <div class="account-modal-hero">
+                    <span class="account-modal-badge"><i class="fa-solid fa-envelope-open-text"></i></span>
+                    <p class="account-step-desc" id="modalPassSentCopy"></p>
+                </div>
                 ${devCode ? `<p class="account-dev-code-pill">SMTP не настроен — код подтверждения: <strong>${devCode}</strong></p>` : ""}
-                <label class="account-field-label">Код подтверждения (6 цифр)<input type="text" id="modalPassCodeInput" inputmode="numeric" maxlength="6" placeholder="000000" required></label>
+                <label class="account-field-label">Код подтверждения<input type="text" class="account-otp-input" id="modalPassCodeInput" inputmode="numeric" maxlength="6" placeholder="••••••" required></label>
                 <div class="account-action-footer">
                     <button type="button" class="settings-action-btn" id="modalPassBack">Назад</button>
                     <button type="submit" class="settings-action-btn account-action-primary" id="modalPassConfirm2" disabled>Подтвердить</button>
                 </div>
             </form>
         `;
-        accountActionBody.querySelector("#modalPassSentCopy").textContent = `Мы отправили код на ${emailAddr}. Введите 6 цифр для смены пароля:`;
+        accountActionBody.querySelector("#modalPassSentCopy").textContent = `Мы отправили 6-значный код на ${emailAddr}. Введите его для смены пароля:`;
         const codeInput = document.getElementById("modalPassCodeInput");
         const submitBtn = document.getElementById("modalPassConfirm2");
         codeInput.focus();
         codeInput.addEventListener("input", () => {
             codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 6);
+            codeInput.classList.toggle("is-complete", codeInput.value.length === 6);
             submitBtn.disabled = codeInput.value.length !== 6;
         });
         document.getElementById("modalPassBack").addEventListener("click", renderPassStep1);
