@@ -474,7 +474,7 @@ import * as THREE from "/vendor/three/three.module.js";
                 antialias: true,
                 powerPreference: "high-performance"
             });
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
             renderer.outputColorSpace = THREE.SRGBColorSpace;
             renderer.toneMapping = THREE.ACESFilmicToneMapping;
             renderer.toneMappingExposure = 1.05;
@@ -538,7 +538,7 @@ import * as THREE from "/vendor/three/three.module.js";
         const h = stage.clientHeight;
         if (!w || !h) return;
         if (renderer && camera) {
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
             renderer.setSize(w, h, false);
             camera.aspect = w / h;
             camera.updateProjectionMatrix();
