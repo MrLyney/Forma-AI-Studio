@@ -2890,11 +2890,19 @@ function syncScrollToBottomButton() {
     if (!scrollToBottomButton || !conversation) return;
     const distanceFromBottom = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight;
     const hasMessages = Boolean(messages?.childElementCount);
-    scrollToBottomButton.hidden = !hasMessages || distanceFromBottom <= 140;
+    const visible = hasMessages && distanceFromBottom > 120;
+    scrollToBottomButton.hidden = false;
+    scrollToBottomButton.classList.toggle("is-visible", visible);
+    scrollToBottomButton.setAttribute("aria-hidden", visible ? "false" : "true");
+    scrollToBottomButton.tabIndex = visible ? 0 : -1;
 }
 
 conversation?.addEventListener("scroll", syncScrollToBottomButton, { passive: true });
 scrollToBottomButton?.addEventListener("click", () => {
+    scrollToBottomButton.classList.remove("is-clicking");
+    void scrollToBottomButton.offsetWidth;
+    scrollToBottomButton.classList.add("is-clicking");
+    setTimeout(() => scrollToBottomButton.classList.remove("is-clicking"), 500);
     conversation?.scrollTo({ top: conversation.scrollHeight, behavior: "smooth" });
 });
 if (typeof ResizeObserver === "function" && messages) {

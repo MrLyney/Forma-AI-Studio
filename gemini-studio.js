@@ -2825,7 +2825,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/accounts.css?v=7">
 <link rel="stylesheet" href="/static/scrollbars.css?v=5">
-<link rel="stylesheet" href="/static/antigravity-polish.css?v=38">
+<link rel="stylesheet" href="/static/antigravity-polish.css?v=39">
 </head>
 <body>
 <div class="app">
@@ -2919,8 +2919,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 </section>
                 <div class="messages" id="messages"></div>
             </div>
-            <button class="scroll-to-bottom-btn" id="scrollToBottomButton" type="button" aria-label="Прокрутить к последнему сообщению" title="В конец диалога" hidden><i class="fa-solid fa-arrow-down"></i></button>
-            <div class="composer-wrap"><form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Опиши задачу, вставь код или задай вопрос" aria-label="Сообщение"></textarea><div class="attachment-list" id="attachmentList" hidden></div><div class="composer-tools"><div class="composer-left-tools">
+            <div class="composer-wrap"><button class="scroll-to-bottom-btn" id="scrollToBottomButton" type="button" aria-label="Прокрутить к последнему сообщению" title="В конец диалога" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-arrow-down"></i></button><form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Опиши задачу, вставь код или задай вопрос" aria-label="Сообщение"></textarea><div class="attachment-list" id="attachmentList" hidden></div><div class="composer-tools"><div class="composer-left-tools">
                 <div class="attachment-picker account-feature"><button class="attach-button" id="attachButton" type="button" title="Прикрепить файл или изображение" aria-label="Прикрепить файл или изображение" aria-haspopup="menu" aria-expanded="false" aria-controls="attachmentMenu"><i class="fa-solid fa-paperclip"></i></button><div class="attachment-menu" id="attachmentMenu" role="menu" aria-label="Тип вложения" hidden><button type="button" class="attachment-menu-option" id="attachFileOption" role="menuitem"><i class="fa-solid fa-file-code"></i><span>Файл</span></button><button type="button" class="attachment-menu-option" id="attachImageOption" role="menuitem"><i class="fa-regular fa-image"></i><span>Изображение</span></button></div></div><input id="attachmentInput" type="file" accept=".py,.pyw,.pyi,.c,.h,.cc,.cpp,.cxx,.hpp,.hxx,.hh,.cs,.fs,.vb,.java,.kt,.kts,.scala,.groovy,.rs,.go,.rb,.erb,.php,.phtml,.js,.mjs,.cjs,.jsx,.ts,.tsx,.mts,.cts,.html,.htm,.xhtml,.css,.scss,.sass,.less,.json,.jsonc,.json5,.jsonl,.ndjson,.md,.mdx,.rst,.txt,.log,.csv,.tsv,.sql,.sqlite,.sh,.bash,.zsh,.fish,.ps1,.bat,.cmd,.yml,.yaml,.xml,.svg,.toml,.ini,.cfg,.conf,.properties,.env,.swift,.dart,.vue,.svelte,.astro,.prisma,.graphql,.gql,.proto,.tf,.tfvars,.hcl,.lua,.r,.rmd,.jl,.pl,.ex,.exs,.erl,.hs,.clj,.zig,.nim,.srt,.vtt,.tex,.bib,.ics,.eml,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.rtf,.ipynb" multiple hidden>
                 <div class="ag-dropdown" id="agModelDropdown">
                     <button class="ag-tool-pill ag-model-pill" id="agModelButton" type="button" data-ag-trigger aria-expanded="false" aria-haspopup="menu" title="Модель и уровень мышления">
@@ -3299,7 +3298,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=17" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=5" defer></script>
-<script src="/static/gemini-client.js?v=46" defer></script>
+<script src="/static/gemini-client.js?v=47" defer></script>
 <script src="/static/ag-ui.js?v=9" defer></script>
 <script src="/static/i18n.js?v=16" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>

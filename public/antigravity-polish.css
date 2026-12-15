@@ -2513,15 +2513,15 @@ html[data-theme="dark"] input[type="date"] {
         justify-content: center !important;
         padding: 0 !important;
         line-height: 1 !important;
-        right: 12px !important;
-        left: auto !important;
-        transform: none !important;
-        bottom: 108px !important;
-        width: 26px !important;
-        height: 26px !important;
+        left: 50% !important;
+        right: auto !important;
+        bottom: calc(100% + 10px) !important;
+        width: 30px !important;
+        height: 30px !important;
     }
 
-    .scroll-to-bottom-btn svg {
+    .scroll-to-bottom-btn svg,
+    .scroll-to-bottom-btn i {
         display: block !important;
         width: 13px !important;
         height: 13px !important;
@@ -4354,42 +4354,105 @@ html[data-theme="dark"] .web-result-image.is-site-icon {
     position: relative;
 }
 
+.composer-wrap {
+    position: relative;
+}
+
 .scroll-to-bottom-btn {
     position: absolute;
     left: 50%;
-    bottom: 112px;
-    z-index: 20;
-    width: 34px;
-    height: 34px;
-    display: grid;
-    place-items: center;
+    bottom: calc(100% + 12px);
+    z-index: 25;
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     border: 1px solid var(--line);
     border-radius: 50%;
     background: var(--white);
     color: var(--ink);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
-    transform: translateX(-50%);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12);
+    transform: translateX(-50%) translateY(8px) scale(0.88);
+    opacity: 0;
+    pointer-events: none;
     cursor: pointer;
-    transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.18s var(--ease-out), opacity 0.18s ease;
+    overflow: visible;
+    transition:
+        opacity 0.22s ease,
+        transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+        background-color 0.16s ease,
+        border-color 0.16s ease,
+        box-shadow 0.2s ease;
+}
+
+.scroll-to-bottom-btn.is-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(-50%) translateY(0) scale(1);
 }
 
 .scroll-to-bottom-btn[hidden] {
     display: none !important;
 }
 
+.scroll-to-bottom-btn::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--lime) 75%, var(--ink));
+    opacity: 0;
+    pointer-events: none;
+}
+
 .scroll-to-bottom-btn:hover {
-    border-color: color-mix(in srgb, var(--lime) 55%, var(--line));
+    border-color: color-mix(in srgb, var(--lime) 60%, var(--line));
     background: var(--paper);
+    transform: translateX(-50%) translateY(-2px) scale(1.05);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.18);
 }
 
 .scroll-to-bottom-btn:active {
-    transform: translateX(-50%) scale(0.96);
+    transform: translateX(-50%) translateY(1px) scale(0.92);
+}
+
+.scroll-to-bottom-btn.is-clicking {
+    animation: formaScrollBtnPulse 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-to-bottom-btn.is-clicking i,
+.scroll-to-bottom-btn.is-clicking svg {
+    animation: formaScrollArrowDive 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-to-bottom-btn.is-clicking::after {
+    animation: formaScrollBtnRipple 0.48s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes formaScrollBtnPulse {
+    0% { transform: translateX(-50%) translateY(0) scale(1); }
+    30% { transform: translateX(-50%) translateY(4px) scale(0.88); }
+    68% { transform: translateX(-50%) translateY(-2px) scale(1.08); }
+    100% { transform: translateX(-50%) translateY(0) scale(1); }
+}
+
+@keyframes formaScrollArrowDive {
+    0% { transform: translateY(0); opacity: 1; }
+    38% { transform: translateY(6px); opacity: 0.25; }
+    42% { transform: translateY(-6px); opacity: 0; }
+    100% { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes formaScrollBtnRipple {
+    0% { transform: scale(0.9); opacity: 0.75; }
+    100% { transform: scale(1.55); opacity: 0; }
 }
 
 html[data-theme="dark"] .scroll-to-bottom-btn {
     background: var(--white);
     border-color: var(--line);
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
 }
 
 button:focus-visible,
