@@ -916,14 +916,32 @@ const CSP_POLICY = [
     "form-action 'self'"
 ].join("; ");
 
+const SANDBOX_PREVIEW_CSP = [
+    "default-src 'none'",
+    "script-src 'unsafe-inline' 'unsafe-eval'",
+    "style-src 'unsafe-inline' data:",
+    "img-src data: blob: https:",
+    "media-src data: blob:",
+    "font-src data:",
+    "connect-src 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'self'"
+].join("; ");
+
 app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-    res.setHeader("Content-Security-Policy", CSP_POLICY);
+    if (req.path.startsWith("/sandbox/preview/")) {
+        res.setHeader("X-Frame-Options", "SAMEORIGIN");
+        res.setHeader("Content-Security-Policy", SANDBOX_PREVIEW_CSP);
+        res.setHeader("Cache-Control", "no-store");
+    } else {
+        res.setHeader("X-Frame-Options", "DENY");
+        res.setHeader("Content-Security-Policy", CSP_POLICY);
+    }
     if (req.path.startsWith("/api/")) {
         res.setHeader("Cache-Control", "no-store");
     }
@@ -1683,6 +1701,41 @@ app.get("/api/models", requireAuth, async (req, res) => {
         console.error("Gemini model verification failed:", error.message);
         res.status(502).json({ error: "Не удалось проверить доступные модели Gemini. Проверьте доступ API и попробуйте снова." });
     }
+});
+
+const codePreviewStore = new Map();
+
+app.post("/api/code/preview", (req, res) => {
+    if (!req.user || req.user.isGuest) {
+        return res.status(403).json({ error: "Предпросмотр доступен после входа в аккаунт." });
+    }
+    const html = typeof req.body?.html === "string" ? req.body.html : "";
+    if (!html.trim()) return res.status(400).json({ error: "Нет HTML-кода для предпросмотра." });
+    if (html.length > MAX_CODE_SIZE * 2) {
+        return res.status(413).json({ error: "Размер HTML-предпросмотра превышает лимит." });
+    }
+    const id = randomUUID();
+    codePreviewStore.set(id, html);
+    if (codePreviewStore.size > 120) {
+        const oldestKey = codePreviewStore.keys().next().value;
+        if (oldestKey) codePreviewStore.delete(oldestKey);
+    }
+    const expiry = setTimeout(() => codePreviewStore.delete(id), 15 * 60_000);
+    expiry.unref?.();
+    res.json({ url: `/sandbox/preview/${id}` });
+});
+
+const PREVIEW_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+app.get("/sandbox/preview/:id", (req, res) => {
+    if (!PREVIEW_UUID_RE.test(req.params.id)) {
+        return res.status(400).type("text/plain").send("Invalid preview ID");
+    }
+    const html = codePreviewStore.get(req.params.id);
+    if (typeof html !== "string") {
+        return res.status(404).type("text/plain").send("Preview expired");
+    }
+    res.status(200).type("text/html; charset=utf-8").send(html);
 });
 
 app.use("/api/code", (req, res, next) => {
@@ -3246,7 +3299,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/settings.js?v=17" defer></script>
 <script type="module" src="/static/settings-neural-3d.js?v=7" defer></script>
 <script src="/static/accounts.js?v=5" defer></script>
-<script src="/static/gemini-client.js?v=44" defer></script>
+<script src="/static/gemini-client.js?v=46" defer></script>
 <script src="/static/ag-ui.js?v=9" defer></script>
 <script src="/static/i18n.js?v=16" defer></script>
 <script type="module" src="/static/forma-3d.js?v=2" defer></script>

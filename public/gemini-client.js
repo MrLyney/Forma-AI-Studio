@@ -1154,9 +1154,17 @@ function createRunnerElements(language, source) {
             setActive(true);
             revokePreviewUrl();
             const docHtml = buildRunnerDocument(language, source);
-            activeBlobUrl = URL.createObjectURL(new Blob([docHtml], { type: "text/html;charset=utf-8" }));
+            const previewResp = await fetch("/api/code/preview", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ html: docHtml })
+            });
+            const previewData = await previewResp.json().catch(() => ({}));
+            if (!previewResp.ok || !previewData.url) {
+                throw new Error(previewData.error || "Не удалось запустить HTML-предпросмотр.");
+            }
             frame.removeAttribute("srcdoc");
-            frame.src = activeBlobUrl;
+            frame.src = previewData.url;
             status.textContent = "Предпросмотр запущен";
             return;
         }
