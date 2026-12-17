@@ -1,3 +1,4 @@
+import { titleInstruction, titleStream, subjectTitle } from "./services/chat-title.js";
 import "dotenv/config";
 import express from "express";
 import { createLlmService, fallbackTitle } from "./services/llm-service.js";
@@ -2243,7 +2244,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             }
 
             const titlePrompt = message || attachments.map((attachment) => attachment.name).join(", ");
-            const titlePromise = isFirstMessage ? llmService.generateTitle(titlePrompt, MODEL) : Promise.resolve(title);
+            const autoTitle = isFirstMessage && currentChat.title === "Новый диалог";
+            const heading = titleStream(autoTitle);
             const userInstruction = message || "Проанализируй прикреплённые файлы и изображения. Опиши, что в них содержится, и помоги с задачей.";
             const generationInstruction = isContinuation
                 ? "ПРОДОЛЖЕНИЕ ТОГО ЖЕ ОТВЕТА. Продолжи непосредственно с последнего символа предыдущего ответа; предыдущий assistant-текст — это уже выданная часть результата, а не просьба повторить её. Не начинай новый ответ и не переосмысливай задачу. Не повторяй текст, не добавляй приветствие, вступление, анализ, план или заключение. Продолжай исходный запрос пользователя, пока не выполнены все его требования. Если оборвался кодовый блок — продолжай код внутри него и закрой блок только в самом конце полного кода."
@@ -2308,7 +2310,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 const openStream = (targetModel, thinkingMode, useGoogleSearch) => llmService.openChatStream({
                     model: targetModel,
                     contents: generationContents,
-                    systemInstruction: requestSystemPrompt,
+                    systemInstruction: requestSystemPrompt + (autoTitle ? titleInstruction : ""),
                     thinkingConfig: resolveThinkingConfig(targetModel, thinkingMode),
                     useGoogleSearch: Boolean(useGoogleSearch && tryGoogleSearch)
                 });
@@ -2376,14 +2378,16 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                     thoughtAdded = true;
                                     if (showThinking) sendEvent("thought", { text: part.text, durationMs: thoughtDurationMs });
                                 } else {
-                                    reply += part.text;
-                                    segmentReply += part.text;
+                                    const visible = heading.read(part.text);
+                                    if (!visible) continue;
+                                    reply += visible;
+                                    segmentReply += visible;
                                     chunkAdded = true;
-                                    if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: part.text });
+                                    if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: visible });
                                 }
                             }
                         } else {
-                            const text = chunk.text;
+                            const text = heading.read(chunk.text || "");
                             if (text) {
                                 reply += text;
                                 segmentReply += text;
@@ -2408,6 +2412,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                 sendEvent("status", activeStatus);
                             }
                         }
+                    }
+                    const tail = heading.read("", true);
+                    if (tail) {
+                        segmentReply += tail;
+                        reply += tail;
+                        if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: tail });
                     }
                 } catch (midStreamError) {
                     const msg = String(midStreamError?.message || "");
@@ -2544,7 +2554,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 (requestedCodeLineCount !== null &&
                     (isContinuation ? previousAssistantText + reply : reply).includes("```") &&
                     !lineGoalReached));
-            title = await titlePromise;
+            if (autoTitle) title = heading.title || subjectTitle(titlePrompt, reply);
             mode = "gemini";
 
             const uploadedImageUrls = await persistUploadedImages(attachments);
@@ -2618,7 +2628,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             reply = attachments.length
                 ? "Сервер работает в демо-режиме и не может анализировать вложения. Добавь GEMINI_API_KEY в локальный .env, чтобы включить Gemini."
                 : "Сервер работает в демо-режиме. Добавь GEMINI_API_KEY в локальный .env, чтобы включить Gemini.";
-            if (isFirstMessage) title = fallbackTitle(message || attachments.map((attachment) => attachment.name).join(", "));
+            if (isFirstMessage && currentChat.title === "Новый диалог") title = subjectTitle(message || attachments.map((attachment) => attachment.name).join(", "));
         }
 
         const updatedChat = await updateChats(req.user.id, (chats) => {
