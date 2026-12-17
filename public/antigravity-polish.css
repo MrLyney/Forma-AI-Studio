@@ -6883,3 +6883,11 @@ html[data-theme="dark"] .attachment-menu-option:hover,
 html[data-theme="dark"] .chat-row:hover {
     background: color-mix(in srgb, var(--ink) 7%, transparent) !important;
 }
+
+@media (min-width: 769px) {
+    .message.assistant .message-content > .message-text:not(:has(pre, table, figure, img, .code-card)) {
+        width: fit-content;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+}
