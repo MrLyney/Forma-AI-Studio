@@ -76,22 +76,23 @@ Forma не просто рисует красивые блоки кода — о
 
 ## Скрипты и устройство проекта
 
-- `npm start` — запуск сервера (`node gemini-studio.js`)
+- `npm start` — запуск сервера (`node src/server/app.js`)
 - `npm run dev` (или `npm run ai`) — режим разработки с автоперезагрузкой
 - `npm test` — запуск модульных тестов (`node --test`)
 
 Основные модули:
-- `gemini-studio.js` — серверная часть на Express 5, авторизация, SSE-стриминг, изолированный HTML-предпросмотр и запуск кода
-- `services/llm-service.js` — изолированный сервис интеграции с Gemini SDK, авто-роутинг моделей, cooldown-ы и синтез памяти
-- `web-search.js` — живой веб-поиск, чтение GitHub/сайтов/форумов и прогноз погоды
-- `file-extractor.js` — извлечение текста и таблиц из PDF, DOCX, XLSX, IPYNB и текстовых файлов
-- `public/` — клиентский интерфейс, 3D-сцены (`Three.js`), локализация и стили
+- `src/server/app.js` — серверная часть на Express 5: авторизация, SSE-стриминг, изолированный HTML-предпросмотр и запуск кода
+- `src/services/llm-service.js` — изолированный сервис интеграции с Gemini SDK, авто-роутинг моделей, cooldown-ы и синтез памяти
+- `src/utils/web-search.js` — живой веб-поиск, чтение GitHub/сайтов/форумов и прогноз погоды
+- `src/utils/file-extractor.js` — извлечение текста и таблиц из PDF, DOCX, XLSX, IPYNB и текстовых файлов
+- `public/scripts/` — клиентские скрипты; `public/styles/` — стили интерфейса
+- `ai-docs/` — инструкции для ИИ-разработчика и проектная документация (архитектура, API, интеграция)
 - `test/` — тесты безопасности, LLM-сервиса, поиска и парсинга файлов
 
-### Документация для разработчиков и покупателей
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архитектура, схемы потоков данных (`UI → Express → LLM → SSE`), изоляция песочницы и безопасность
-- [docs/API.md](docs/API.md) — полный справочник REST и SSE-эндпоинтов
-- [docs/INTEGRATION.md](docs/INTEGRATION.md) — гайд по замене LLM-провайдера, хранилища и деплою за 5 минут
+### Документация и AI-инструкции
+- [ai-docs/architecture.md](ai-docs/architecture.md) — архитектура, схемы потоков данных (`UI → Express → LLM → SSE`), изоляция песочницы и безопасность
+- [ai-docs/api.md](ai-docs/api.md) — полный справочник REST и SSE-эндпоинтов
+- [ai-docs/integration.md](ai-docs/integration.md) — гайд по замене LLM-провайдера, хранилища и деплою за 5 минут
 
 > Локальные данные (`.env`, `/data/`, `/uploads/`) добавлены в `.gitignore` и не попадают в репозиторий.
 

@@ -10,7 +10,7 @@ process.env.SMTP_HOST = "";
 process.env.SMTP_USER = "";
 process.env.SMTP_PASS = "";
 
-const { app, authDatabase } = await import("../gemini-studio.js");
+const { app, authDatabase } = await import("../src/server/app.js");
 
 let server;
 let baseUrl;

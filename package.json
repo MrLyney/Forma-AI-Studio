@@ -1,11 +1,11 @@
 {
   "name": "forma-ai",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Forma AI Studio — локальная AI-студия на Node.js и Gemini API",
-  "main": "gemini-studio.js",
+  "main": "src/server/app.js",
   "scripts": {
-    "start": "node gemini-studio.js",
-    "dev": "concurrently -k \"nodemon --ignore data/** --ignore public/** gemini-studio.js\" \"browser-sync start --proxy http://127.0.0.1:4000 --listen 127.0.0.1 --files public/**/*.js,public/**/*.css,gemini-studio.js --port 4001 --ui-port 4002 --no-open --reload-delay 500\"",
+    "start": "node src/server/app.js",
+    "dev": "concurrently -k \"nodemon --ignore data/** --ignore public/** src/server/app.js\" \"browser-sync start --proxy http://127.0.0.1:4000 --listen 127.0.0.1 --files public/**/*.js,public/**/*.css,src/**/*.js --port 4001 --ui-port 4002 --no-open --reload-delay 500\"",
     "ai": "npm run dev",
     "test": "node --test"
   },
@@ -17,12 +17,14 @@
     "@fortawesome/fontawesome-free": "^7.3.1",
     "@google/genai": "^3.7.0",
     "@highlightjs/cdn-assets": "^11.12.0",
+    "@supabase/supabase-js": "^2.120.1",
     "dompurify": "^3.5.1",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "highlight.js": "^11.12.0",
     "katex": "^0.19.1",
     "marked": "^18.4.0",
+    "playwright-core": "^1.66.1",
     "three": "^0.187.0"
   },
   "devDependencies": {

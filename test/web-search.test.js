@@ -7,12 +7,13 @@ import {
     FORUM_DOMAINS,
     isSafePublicHostname,
     isShoppingSearch,
+    resolveInlineImages,
     safeGroundingUrl,
     shouldSearchWeb,
     userFacingGeminiError,
     wantsSourcesVisible,
     wantsVisualImages
-} from "../web-search.js";
+} from "../src/utils/web-search.js";
 
 test("recognizes the requested PS5 search as a grounded shopping query", () => {
     const query = "Найди мне PS 5 в Запорожье за 29000 гривен";
@@ -150,4 +151,19 @@ test("exposes 50+ forums and routes baking, coding, and gaming topics", () => {
     assert.equal(detectForumCategory("Ошибка CORS в Express Node.js на форуме").category, "coding");
     assert.equal(detectForumCategory("Лучшие перки в игре Dead by Daylight на форуме").category, "gaming");
     assert.equal(shouldSearchWeb("Поищи на форумах отзывы о закваске для хлеба"), true);
+});
+
+test("triggers search for broad factual/weather queries and filters irrelevant images", async () => {
+    assert.equal(shouldSearchWeb("Что такое квантовый компьютер"), true);
+    assert.equal(shouldSearchWeb("Какая погода в Киеве на завтра"), true);
+    assert.equal(shouldSearchWeb("Привет!"), false);
+
+    const out = await resolveInlineImages("Вот фото: ![PlayStation 5](forma-img:PlayStation 5 Slim)", {
+        images: [
+            { title: "Site Logo", url: "https://example.com/brand-logo.png" },
+            { title: "Sony PlayStation 5 Slim console", url: "https://example.com/ps5-slim.jpg" }
+        ]
+    });
+    assert.match(out, /https:\/\/example\.com\/ps5-slim\.jpg/);
+    assert.doesNotMatch(out, /brand-logo\.png/);
 });

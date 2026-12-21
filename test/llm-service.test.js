@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLlmService, fallbackTitle } from "../services/llm-service.js";
+import { collectGeminiApiKeys, createLlmService, fallbackTitle } from "../src/services/llm-service.js";
 
 test("fallbackTitle extracts up to two clean words", () => {
     assert.equal(fallbackTitle("Привет, как дела?"), "Привет, как");
@@ -85,4 +85,80 @@ test("synthesizeUserMemory and generateTitle work with an injected SDK client", 
     });
     assert.equal(mem.changed, true);
     assert.match(mem.memory, /Node\.js/);
+});
+
+test("rotates across multiple API keys and fails over automatically on 429", async () => {
+    const calls = [];
+    const mkClient = (id, shouldFail429 = false) => ({
+        models: {
+            async generateContentStream() {
+                calls.push(id);
+                if (shouldFail429) {
+                    throw new Error("429 RESOURCE_EXHAUSTED");
+                }
+                return { ok: true, id };
+            }
+        }
+    });
+    const llm = createLlmService({
+        clients: [mkClient("k1", true), mkClient("k2"), mkClient("k3")],
+        defaultModel: "gemini-3.5-flash-lite"
+    });
+    assert.equal(llm.getKeyPoolSize(), 3);
+
+    // 1st call starts on k1 -> 429 -> fails over immediately to k2
+    const r1 = await llm.openChatStream({ model: "gemini-3.5-flash-lite", contents: [], systemInstruction: "" });
+    assert.equal(r1.id, "k2");
+
+    // 2nd call skips cooled-down k1 and uses k3 (round-robin + cooldown)
+    const r2 = await llm.openChatStream({ model: "gemini-3.5-flash-lite", contents: [], systemInstruction: "" });
+    assert.equal(r2.id, "k3");
+
+    // collectGeminiApiKeys parses comma-separated and deduplicates
+    const parsed = collectGeminiApiKeys({ apiKeys: ["keyA", "keyB", "keyA"], apiKey: "keyC" });
+    assert.deepEqual(parsed.slice(0, 3), ["keyA", "keyB", "keyC"]);
+});
+
+test("generateSidePanelArticle synthesizes own-words overview in user language without markdown images", async () => {
+    const llm = createLlmService({
+        client: {
+            models: {
+                async generateContent({ contents }) {
+                    assert.match(contents, /ПЕРЕСКАЗЫВАЙ СВОИМИ СЛОВАМИ/);
+                    return {
+                        text: "### Суть проекта\n![bad](https://cdn.example/x.jpg)\nMeccha Chameleon — казуальные прятки с маскировкой под окружение [1]."
+                    };
+                }
+            }
+        },
+        defaultModel: "gemini-3.5-flash-lite"
+    });
+    const article = await llm.generateSidePanelArticle({
+        userMessage: "Что за игра Меха Хамелеон?",
+        assistantReply: "Это игра в прятки Meccha Chameleon [1].",
+        sources: [{ title: "MECCHA CHAMELEON on Steam", domain: "store.steampowered.com", pageExcerpt: "Paint yourself to blend in!" }]
+    });
+    assert.match(article, /### Суть проекта/);
+    assert.match(article, /прятки с маскировкой/);
+    assert.doesNotMatch(article, /!\[/);
+
+    const llmEn = createLlmService({
+        client: {
+            models: {
+                async generateContent({ contents }) {
+                    assert.match(contents, /Write 100% in ENGLISH/);
+                    assert.match(contents, /WRITE IN YOUR OWN WORDS/);
+                    return { text: "### Overview\nPukey Goddess Shot Trick is an indie adventure game [1]." };
+                }
+            }
+        },
+        defaultModel: "gemini-3.5-flash-lite"
+    });
+    const articleEn = await llmEn.generateSidePanelArticle({
+        userMessage: "Find an info for me about game Drunken Goddess Reflux",
+        assistantReply: "You are looking for PUKEY GODDESS SHOT TRICK.",
+        sources: [{ title: "PUKEY GODDESS SHOT TRICK on Steam", domain: "store.steampowered.com", pageExcerpt: "..." }],
+        language: "en"
+    });
+    assert.match(articleEn, /### Overview/);
 });

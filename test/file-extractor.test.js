@@ -6,7 +6,7 @@ import {
     extractPdfText,
     isSupportedUploadFile,
     summarizeCsvOrTsv
-} from "../file-extractor.js";
+} from "../src/utils/file-extractor.js";
 
 function createTestZip(files) {
     const localParts = [];

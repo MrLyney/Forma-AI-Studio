@@ -3,6 +3,7 @@ node_modules/
 .env.*
 !.env.example
 AI_DEVELOPER_PROMPT.md
+ai-docs/presentation-notes.md
 npm-debug.log*
 *.log
 /data/
