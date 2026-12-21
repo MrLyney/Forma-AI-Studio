@@ -1,0 +1,25 @@
+name: Publish Forma AI Studio v1.7.0
+on:
+  push:
+    branches: [publish-v1.7.0]
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'MrLyney/Forma-AI-Studio'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish verified source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: MrLyney/Forma-AI-Studio
+        run: |
+          set -eu
+          test "$(gh api repos/$GH_REPO/git/ref/heads/main --jq .object.sha)" = "9af7303567c3e211a3b77ceb764c09a3bddb3af6"
+          gh api repos/$GH_REPO/contents/notes.md?ref="$GITHUB_SHA" -H 'Accept: application/vnd.github.raw+json' > notes.md
+          test -s notes.md
+          gh api repos/$GH_REPO/zipball/9af7303567c3e211a3b77ceb764c09a3bddb3af6 > forma-ai-v1.7.0.zip
+          unzip -tq forma-ai-v1.7.0.zip
+          gh release create v1.7.0 forma-ai-v1.7.0.zip --target 9af7303567c3e211a3b77ceb764c09a3bddb3af6 --title 'Forma AI Studio v1.7.0 — Global Research & Chat Update' --notes-file notes.md
+          gh release view v1.7.0 --json url,isDraft,tagName
