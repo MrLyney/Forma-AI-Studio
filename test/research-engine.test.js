@@ -1673,3 +1673,105 @@ test("42. Cancel deduplication, server disconnect guard, and voice barge-in/canc
     assert.equal(chat.messages.length, 2);
     assert.equal(chat.messages[1].text, "Часть ответа дополнение");
 });
+
+test("43. Voice chat automatic 3-language detection (RU/UK/EN), STT service, and /api/voice/transcribe route", async () => {
+    const { createLlmService, detectSupportedVoiceLang } = await import("../src/services/llm-service.js");
+    assert.equal(detectSupportedVoiceLang("Привет, какая сегодня погода?"), "ru");
+    assert.equal(detectSupportedVoiceLang("Яка сьогодні погода у Києві?"), "uk");
+    assert.equal(detectSupportedVoiceLang("Доброго ранку, як справи?"), "uk");
+    assert.equal(detectSupportedVoiceLang("What is the weather in London today?"), "en");
+    assert.equal(detectSupportedVoiceLang("Покажи останні новини, будь ласка", "ru"), "uk");
+
+    let capturedMime = "";
+    const mockSttClient = {
+        models: {
+            generateContent: async ({ contents }) => {
+                capturedMime = contents?.[0]?.parts?.[0]?.inlineData?.mimeType || "";
+                return {
+                    text: JSON.stringify({
+                        transcript: "Доброго ранку, підкажи курс євро",
+                        language: "uk",
+                        isNoiseOrSilence: false
+                    })
+                };
+            }
+        }
+    };
+    const svc = createLlmService({ client: mockSttClient, defaultModel: "gemini-3.5-flash-lite" });
+    const sttRes = await svc.transcribeVoiceAudio({
+        audioBase64: "AAAA",
+        mimeType: "audio/webm;codecs=opus",
+        hintLanguage: "ru"
+    });
+    assert.equal(capturedMime, "audio/webm");
+    assert.equal(sttRes.language, "uk");
+    assert.equal(sttRes.isNoiseOrSilence, false);
+    assert.match(sttRes.transcript, /Доброго ранку/);
+
+    const [appSrc, voiceSrc, clientSrc] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("public/scripts/v2-workspace.js"), "utf8"),
+        readFile(resolvePath("public/scripts/gemini-client.js"), "utf8")
+    ]);
+    assert.match(appSrc, /app\.post\("\/api\/voice\/transcribe"/);
+    assert.match(voiceSrc, /detectVoiceSpeechLang/);
+    assert.match(voiceSrc, /\/api\/voice\/transcribe/);
+    assert.match(clientSrc, /formaPendingVoiceLang/);
+
+    const prevDir = process.env.FORMA_DATA_DIR;
+    const prevSupa = process.env.SUPABASE_URL;
+    const prevGeminiKey = process.env.GEMINI_API_KEY;
+    const prevGeminiKey2 = process.env.GEMINI_API_KEY_2;
+    const prevGeminiKey3 = process.env.GEMINI_API_KEY_3;
+    const tempDir = await mkdtemp(join(tmpdir(), "forma-voice-lang-"));
+    process.env.FORMA_DATA_DIR = tempDir;
+    delete process.env.SUPABASE_URL;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_2;
+    delete process.env.GEMINI_API_KEY_3;
+    let server;
+    let authDatabase;
+    try {
+        const mod = await import(`../src/server/app.js?voicelang=${Date.now()}`);
+        authDatabase = mod.authDatabase;
+        server = mod.app.listen(0, "127.0.0.1");
+        await new Promise((r) => server.once("listening", r));
+        const { port } = server.address();
+        const baseUrl = `http://127.0.0.1:${port}`;
+
+        const guestRes = await fetch(`${baseUrl}/api/guest/session`);
+        const cookie = (guestRes.headers.get("set-cookie") || "").split(";")[0];
+
+        const badRes = await fetch(`${baseUrl}/api/voice/transcribe`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", cookie },
+            body: JSON.stringify({ audioBase64: "" })
+        });
+        assert.equal(badRes.status, 400);
+
+        const okRes = await fetch(`${baseUrl}/api/voice/transcribe`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", cookie },
+            body: JSON.stringify({ audioBase64: "AAAA", mimeType: "audio/webm", hintLanguage: "en" })
+        });
+        assert.equal(okRes.status, 200);
+        const okJson = await okRes.json();
+        assert.equal(okJson.configured, false);
+        assert.equal(okJson.language, "en");
+    } finally {
+        server?.closeAllConnections?.();
+        if (server) await new Promise((r) => server.close(r));
+        authDatabase?.close?.();
+        if (prevDir === undefined) delete process.env.FORMA_DATA_DIR;
+        else process.env.FORMA_DATA_DIR = prevDir;
+        if (prevSupa === undefined) delete process.env.SUPABASE_URL;
+        else process.env.SUPABASE_URL = prevSupa;
+        if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevGeminiKey;
+        if (prevGeminiKey2 === undefined) delete process.env.GEMINI_API_KEY_2;
+        else process.env.GEMINI_API_KEY_2 = prevGeminiKey2;
+        if (prevGeminiKey3 === undefined) delete process.env.GEMINI_API_KEY_3;
+        else process.env.GEMINI_API_KEY_3 = prevGeminiKey3;
+        await rm(tempDir, { recursive: true, force: true });
+    }
+});

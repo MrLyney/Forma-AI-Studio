@@ -3241,6 +3241,8 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         renderHistory();
         syncSendState();
     }
+    const pendingVoiceLang = ["ru", "uk", "en"].includes(window.formaPendingVoiceLang) ? window.formaPendingVoiceLang : "";
+    window.formaPendingVoiceLang = "";
     let response;
     try {
         response = await fetch("/api/chat", {
@@ -3258,6 +3260,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 ...(typeof composerState.webSearch === "boolean" ? { webSearch: composerState.webSearch } : {}),
                 ...(typeof composerState.showThinking === "boolean" ? { showThinking: composerState.showThinking } : {}),
                 ...(composerState.thinkingStrength ? { thinkingStrength: composerState.thinkingStrength } : {}),
+                ...(pendingVoiceLang ? { voiceLanguage: pendingVoiceLang } : {}),
                 language: typeof window.formaGetLang === "function" ? window.formaGetLang() : (document.documentElement.lang || "ru"),
                 memory: (window.formaUser?.isGuest || incognito) ? "" : localStorage.getItem(scopedStorageKey(memoryKey)) || ""
             })

@@ -1,7 +1,7 @@
 import { titleInstruction, titleStream, subjectTitle } from "../services/chat-title.js";
 import "dotenv/config";
 import express from "express";
-import { createLlmService, fallbackTitle } from "../services/llm-service.js";
+import { createLlmService, detectSupportedVoiceLang, fallbackTitle } from "../services/llm-service.js";
 import { parseExternalConversationsPayload } from "../services/chat-importer.js";
 import {
     buildAdaptiveRoleInstruction,
@@ -2473,6 +2473,29 @@ app.post("/api/chats/:id/stop", async (req, res) => {
     res.json({ chat: updatedChat });
 });
 
+app.post("/api/voice/transcribe", async (req, res) => {
+    const audioBase64 = typeof req.body?.audioBase64 === "string" ? req.body.audioBase64.trim() : "";
+    const mimeType = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim() : "audio/webm";
+    const hintLanguage = ["ru", "uk", "en"].includes(String(req.body?.hintLanguage || "").toLowerCase())
+        ? String(req.body.hintLanguage).toLowerCase()
+        : "";
+    if (!audioBase64 || audioBase64.length > 6_000_000) {
+        return res.status(400).json({ error: "Некорректные аудиоданные." });
+    }
+    if (!llmService.isConfigured()) {
+        return res.json({ configured: false, transcript: "", language: hintLanguage || "ru", isNoiseOrSilence: true });
+    }
+    if (req.user.isGuest) {
+        return res.json({ configured: false, transcript: "", language: hintLanguage || "ru", isNoiseOrSilence: true });
+    }
+    recordGeminiUsageCall(1);
+    const result = await llmService.transcribeVoiceAudio({ audioBase64, mimeType, hintLanguage });
+    if (!result) {
+        return res.status(503).json({ configured: true, fallback: true, error: "Не удалось распознать речь." });
+    }
+    return res.json({ configured: true, ...result });
+});
+
 app.post("/api/chats/:id/truncate", async (req, res) => {
     const chatId = req.params.id;
     if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
@@ -2815,15 +2838,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const uiLanguage = ["ru", "uk", "en"].includes(String(req.body?.language || "").toLowerCase())
                 ? String(req.body.language).toLowerCase()
                 : "";
-            const detectResponseLanguage = (msg, uiLang) => {
-                const text = String(msg || "").trim();
-                if (/[іїєґ]/iu.test(text)) return "uk";
-                if (/[а-яё]/iu.test(text)) return "ru";
-                if (/[a-z]{3,}/i.test(text)) return "en";
-                if (["en", "uk", "ru"].includes(uiLang)) return uiLang;
-                return "ru";
-            };
-            const responseLanguage = detectResponseLanguage(originalUserMessage, uiLanguage);
+            const voiceLanguage = ["ru", "uk", "en"].includes(String(req.body?.voiceLanguage || "").toLowerCase())
+                ? String(req.body.voiceLanguage).toLowerCase()
+                : "";
+            const responseLanguage = detectSupportedVoiceLang(originalUserMessage, voiceLanguage || uiLanguage);
             const languageLockInstruction = responseLanguage === "en"
                 ? "\n\n[STRICT LANGUAGE LOCK]: The user is communicating in ENGLISH. Write your ENTIRE reply (explanations, headings, lists, image captions, source notes) strictly in ENGLISH. NEVER answer in Russian even though internal instructions or metadata keys are in Russian."
                 : responseLanguage === "uk"

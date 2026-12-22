@@ -24,6 +24,34 @@ export const FACT_EXTRACTION_SCHEMA = {
     required: ["claims", "missing_info"]
 };
 
+export const VOICE_STT_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+        transcript: { type: Type.STRING },
+        language: { type: Type.STRING },
+        isNoiseOrSilence: { type: Type.BOOLEAN }
+    },
+    required: ["transcript", "language", "isNoiseOrSilence"]
+};
+
+const UKRAINIAN_VOICE_WORDS_RE = /(?:^|[^\p{L}\p{N}])(?:що|як|чи|це|він|вона|вони|будь ласка|дякую|привіт|доброго|ранок|вечір|справи|можна|чому|коли|де|скільк\p{L}*|треба|немає|нічого|зараз|сьогодні|українськ\p{L}*|будь|хочу|скажи|розкажи|покажи|знайди|порівняй)(?=$|[^\p{L}\p{N}])/iu;
+
+export function detectSupportedVoiceLang(text, preferredLang = "") {
+    const clean = String(text || "").trim();
+    const safePreferred = ["ru", "uk", "en"].includes(String(preferredLang || "").toLowerCase())
+        ? String(preferredLang).toLowerCase()
+        : "";
+    if (clean) {
+        if (/[іїєґ]/iu.test(clean)) return "uk";
+        if (UKRAINIAN_VOICE_WORDS_RE.test(clean) && !/[ыэъё]/iu.test(clean)) return "uk";
+        if (/[а-яё]/iu.test(clean)) {
+            return safePreferred === "uk" && !/[ыэъё]/iu.test(clean) ? "uk" : "ru";
+        }
+        if (/[a-z]{2,}/i.test(clean)) return "en";
+    }
+    return safePreferred || "ru";
+}
+
 export const DEFAULT_MODEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
 
 export const DEFAULT_THINKING_BUDGETS = {
@@ -1021,6 +1049,72 @@ Instructions:
         }
     }
 
+    async function transcribeVoiceAudio({ audioBase64, mimeType = "audio/webm", hintLanguage = "" } = {}) {
+        if (!ai) return null;
+        const cleanData = typeof audioBase64 === "string" ? audioBase64.replace(/^data:[^;]+;base64,/i, "").trim() : "";
+        if (!cleanData || cleanData.length > 8_000_000) return null;
+        let cleanMime = String(mimeType || "audio/webm").split(";")[0].trim().toLowerCase();
+        if (cleanMime === "audio/mp3") cleanMime = "audio/mpeg";
+        if (cleanMime === "audio/x-wav") cleanMime = "audio/wav";
+        if (!/^audio\/(webm|ogg|mp4|mpeg|wav|aac|flac)$/i.test(cleanMime)) return null;
+
+        const safeHint = ["ru", "uk", "en"].includes(String(hintLanguage || "").toLowerCase())
+            ? String(hintLanguage).toLowerCase()
+            : "";
+        const candidates = [
+            defaultModel,
+            ...getFallbackModels(defaultModel)
+        ].filter((m, idx, arr) => m && !/^gemma-/i.test(m) && arr.indexOf(m) === idx && !unavailableModels.has(m) && !isModelCoolingDown(m));
+        if (!candidates.length) candidates.push(defaultModel);
+
+        const promptText = `Transcribe this short user voice utterance accurately.
+The speaker can switch freely at any moment between ONLY three supported languages: Russian ("ru"), Ukrainian ("uk"), and English ("en").
+Strict rules:
+1. Automatically identify which of the 3 languages ("ru", "uk", "en") is spoken in this audio.
+2. Transcribe verbatim in the EXACT spoken language and script (Russian Cyrillic for "ru", Ukrainian Cyrillic with і/ї/є/ґ for "uk", English Latin script for "en").
+3. NEVER translate into another language and NEVER transliterate English words into Cyrillic or vice versa.
+4. Set language strictly to one of: "ru", "uk", "en".
+5. If the audio is silent, breathing, coughing, clicks, or unintelligible background noise without clear spoken words, set isNoiseOrSilence=true and transcript="".${safeHint ? `\nPrevious conversation language hint (override freely if speaker switched languages): ${safeHint}` : ""}`;
+
+        for (const modelId of candidates) {
+            try {
+                const response = await runWithKeyPool((c) => c.models.generateContent({
+                    model: modelId,
+                    contents: [{
+                        role: "user",
+                        parts: [
+                            { inlineData: { mimeType: cleanMime, data: cleanData } },
+                            { text: promptText }
+                        ]
+                    }],
+                    config: {
+                        temperature: 0.0,
+                        responseMimeType: "application/json",
+                        responseSchema: VOICE_STT_SCHEMA,
+                        maxOutputTokens: 512,
+                        thinkingConfig: { thinkingBudget: 0 }
+                    }
+                }));
+                const parsed = JSON.parse(String(response?.text || "{}").trim());
+                const transcript = String(parsed?.transcript || "").replace(/\s+/g, " ").trim().slice(0, 4000);
+                const isNoiseOrSilence = parsed?.isNoiseOrSilence === true || transcript.length < 2;
+                const modelLang = ["ru", "uk", "en"].includes(String(parsed?.language || "").toLowerCase())
+                    ? String(parsed.language).toLowerCase()
+                    : safeHint;
+                const language = detectSupportedVoiceLang(transcript, modelLang);
+                return {
+                    transcript: isNoiseOrSilence ? "" : transcript,
+                    language,
+                    isNoiseOrSilence
+                };
+            } catch (err) {
+                const msg = String(err?.message || "");
+                markModelFailure(modelId, msg);
+            }
+        }
+        return null;
+    }
+
     return {
         defaultModel,
         isConfigured,
@@ -1052,6 +1146,7 @@ Instructions:
         generateCanvasEdit,
         generateTitle,
         synthesizeUserMemory,
-        rebuildUserMemory
+        rebuildUserMemory,
+        transcribeVoiceAudio
     };
 }
