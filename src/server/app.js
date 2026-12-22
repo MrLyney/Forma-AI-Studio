@@ -2425,6 +2425,39 @@ function detectActiveResponseTask(reply, { isContinuation = false } = {}) {
     return { task: "writing", label: isContinuation ? "Продолжаю ответ…" : "Заполняю ответ…" };
 }
 
+function applyStopToChatMessages(chat, { message = "", partialText = "", continuation = false } = {}) {
+    if (!chat || !Array.isArray(chat.messages)) return null;
+    const cleanMessage = typeof message === "string" ? message.trim().slice(0, 12000) : "";
+    const cleanPartial = typeof partialText === "string" ? partialText.slice(0, 50000) : "";
+    const last = chat.messages.at(-1);
+    const prev = chat.messages.at(-2);
+    if (continuation) {
+        if (last?.role === "assistant") {
+            if (cleanPartial && !last.text.endsWith(cleanPartial)) {
+                last.text += cleanPartial;
+            }
+            last.incomplete = true;
+        }
+    } else if (
+        last?.role === "assistant"
+        && last.incomplete === true
+        && (!cleanMessage || (prev?.role === "user" && prev.text === cleanMessage))
+    ) {
+        if (cleanPartial.trim() && cleanPartial.length > String(last.text || "").length) {
+            last.text = cleanPartial;
+        }
+    } else {
+        if (cleanMessage && !(last?.role === "user" && last.text === cleanMessage)) {
+            chat.messages.push({ role: "user", text: cleanMessage, attachments: [] });
+        }
+        if (cleanPartial.trim()) {
+            chat.messages.push({ role: "assistant", text: cleanPartial, incomplete: true });
+        }
+    }
+    chat.updatedAt = Date.now();
+    return chat;
+}
+
 app.post("/api/chats/:id/stop", async (req, res) => {
     const chatId = req.params.id;
     if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
@@ -2434,22 +2467,7 @@ app.post("/api/chats/:id/stop", async (req, res) => {
     const updatedChat = await updateChats(req.user.id, (chats) => {
         const chat = chats.find((item) => item.id === chatId);
         if (!chat) return null;
-        if (continuation) {
-            const last = chat.messages.at(-1);
-            if (last?.role === "assistant") {
-                if (partialText) last.text += partialText;
-                last.incomplete = true;
-            }
-        } else {
-            if (message && chat.messages.at(-1)?.text !== message) {
-                chat.messages.push({ role: "user", text: message, attachments: [] });
-            }
-            if (partialText.trim()) {
-                chat.messages.push({ role: "assistant", text: partialText, incomplete: true });
-            }
-        }
-        chat.updatedAt = Date.now();
-        return chat;
+        return applyStopToChatMessages(chat, { message, partialText, continuation });
     });
     if (!updatedChat) return res.status(404).json({ error: "Диалог не найден." });
     res.json({ chat: updatedChat });
@@ -2787,6 +2805,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             res.setHeader("Cache-Control", "no-cache, no-transform");
             res.setHeader("Connection", "keep-alive");
             res.flushHeaders?.();
+            let clientAborted = false;
+            const markClientAborted = () => {
+                if (!res.writableEnded) clientAborted = true;
+            };
+            req.on("aborted", markClientAborted);
+            res.on("close", markClientAborted);
 
             const uiLanguage = ["ru", "uk", "en"].includes(String(req.body?.language || "").toLowerCase())
                 ? String(req.body.language).toLowerCase()
@@ -2806,7 +2830,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     ? "\n\n[МОВНЕ ПРАВИЛО]: Відповідай користувачу виключно українською мовою."
                     : "";
 
-            const sendEvent = (event, data) => res.write(`event: ${event}\n` + `data: ${JSON.stringify(data)}\n\n`);
+            const sendEvent = (event, data) => {
+                if (clientAborted || res.destroyed || res.writableEnded) return false;
+                return res.write(`event: ${event}\n` + `data: ${JSON.stringify(data)}\n\n`);
+            };
             sendEvent("status", {
                 task: isContinuation ? "continuing" : "thinking",
                 label: isContinuation ? "Продолжаю ответ…" : "Анализирую запрос…"
@@ -3018,6 +3045,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     ]
                 }
             ];
+            if (clientAborted || res.destroyed || res.writableEnded) {
+                return res.end();
+            }
             if (
                 searchRequest &&
                 !isContinuation &&
@@ -3116,6 +3146,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             let continuationCount = 0;
             // Step A (temp 0.0, responseSchema) -> 0ms JS validateClaims() -> Step B Writer (temp 0.45)
             let twoStageWriterUsed = false;
+            if (clientAborted || res.destroyed || res.writableEnded) {
+                return res.end();
+            }
             if (
                 searchRequest
                 && !isContinuation
@@ -3193,11 +3226,13 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             let lineGoalReached = false;
             let transientRetries = 0;
             const { fullThinkingConfig, thoughtsOnlyConfig } = llmService.buildThinkingConfigs(thinkingStrength, showThinking);
+            if (clientAborted || res.destroyed || res.writableEnded) return res.end();
             if (forceDeterministicNoSourceReply) {
                 reply = buildUnfoundLookupReply();
                 finishReason = "STOP";
                 sendEvent("chunk", { text: reply });
             } else do {
+                if (clientAborted || res.destroyed || res.writableEnded) break;
                 finishReason = "";
                 segmentReply = "";
                 const segmentStart = reply.length;
@@ -3283,6 +3318,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
                 try {
                     for await (const chunk of stream) {
+                        if (clientAborted || res.destroyed || res.writableEnded) break;
                         finishReason = chunk.candidates?.[0]?.finishReason || finishReason;
                         collectGroundingResults(chunk.candidates?.[0], groundedResults);
                         publishSources();
@@ -3438,7 +3474,11 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         }]
                     }
                 );
-            } while (shouldContinue);
+            } while (shouldContinue && !clientAborted && !res.destroyed && !res.writableEnded);
+
+            if (clientAborted || res.destroyed || res.writableEnded) {
+                return res.end();
+            }
 
             reply = isContinuation ? reply : reply.trim();
             if (
@@ -3533,6 +3573,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 : { reply: normalizeAssistantOutputText(prunedExport.reply) };
             reply = postVerified.reply;
             const finalCitationExport = prunedExport.searchResults;
+            if (clientAborted || res.destroyed || res.writableEnded) {
+                return res.end();
+            }
             if (
                 searchRequest
                 && !isContinuation
@@ -3603,10 +3646,11 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 return res.end();
             }
 
+            if (clientAborted || res.destroyed || res.writableEnded) {
+                return res.end();
+            }
+
             const uploadedImageUrls = await persistUploadedImages(attachments);
-            if (isIncognito) {
-            return res.json({ mode, incognito: true, model: llmService.isConfigured() ? requestModel : null, reply, chat: null });
-        }
 
         const updatedChat = await updateChats(req.user.id, (chats) => {
                 const chat = chats.find((item) => item.id === chatId);
@@ -4470,7 +4514,7 @@ app.use((err, req, res, _next) => {
     }
 });
 
-export { app, authDatabase, updateChats };
+export { app, authDatabase, updateChats, applyStopToChatMessages };
 
 const isMainModule = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMainModule) {

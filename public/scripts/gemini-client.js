@@ -3155,6 +3155,7 @@ async function sendMessage(raw) {
             input.style.height = input.scrollHeight + "px";
         }
         if (error?.name !== "AbortError") {
+            window.dispatchEvent(new CustomEvent("forma:reply-error", { detail: { chatId, message: error?.message || "" } }));
             showToast("Ошибка");
         }
     } finally {
@@ -3162,6 +3163,60 @@ async function sendMessage(raw) {
         syncSendState();
         if (activeId === chatId || !chatId) input.focus();
     }
+}
+
+async function handleChatAbortStop({ chatId, message = "", partialText = "", continuation = false, incognito = false, optimisticAttachments = [] }) {
+    if (activeId === chatId) document.getElementById("typing")?.remove();
+    if (chatId) activeGenerations.delete(chatId);
+    syncSendState();
+    if (incognito || chatId === "incognito") {
+        if (!incognitoChat) incognitoChat = { id: "incognito", title: "Инкогнито (временный чат)", messages: [], updatedAt: Date.now(), incognito: true };
+        const cleanMsg = String(message || "").trim();
+        const last = incognitoChat.messages.at(-1);
+        if (!continuation && cleanMsg && !(last?.role === "user" && last.text === cleanMsg)) {
+            incognitoChat.messages.push({ role: "user", text: cleanMsg, attachments: optimisticAttachments });
+        }
+        if (partialText && String(partialText).trim()) {
+            if (continuation && last?.role === "assistant") {
+                last.text += partialText;
+                last.incomplete = true;
+            } else {
+                incognitoChat.messages.push({ role: "assistant", text: partialText, incomplete: true });
+            }
+        }
+        incognitoChat.updatedAt = Date.now();
+        if (activeId === "incognito") {
+            messages.replaceChildren();
+            for (const item of incognitoChat.messages) {
+                renderMessage(item.role, item.text, {
+                    chatId: "incognito",
+                    incomplete: item.incomplete === true,
+                    attachments: item.attachments || [],
+                    searchResults: item.searchResults || {},
+                    offers: item.offers || []
+                });
+            }
+        }
+    } else if (chatId) {
+        try {
+            const stopped = await api(`/api/chats/${chatId}/stop`, {
+                method: "POST",
+                body: JSON.stringify({ message, partialText, continuation })
+            });
+            if (stopped?.chat) {
+                const idx = chats.findIndex((c) => c.id === chatId);
+                if (idx >= 0) chats[idx] = stopped.chat;
+                else chats.unshift(stopped.chat);
+                cacheChats();
+                renderHistory();
+                if (activeId === chatId) openChat(chatId, false, { skipRise: true });
+            }
+        } catch {}
+    }
+    window.dispatchEvent(new CustomEvent("forma:reply-aborted", { detail: { chatId, incognito, partialText } }));
+    const abortErr = new Error("Генерация остановлена.");
+    abortErr.name = "AbortError";
+    throw abortErr;
 }
 
 async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, incognito = false, optimisticAttachments = [], onStatus, onChunk, job = null } = {}) {
@@ -3209,24 +3264,14 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         });
     } catch (err) {
         if (err?.name === "AbortError") {
-            if (activeId === chatId) document.getElementById("typing")?.remove();
-            try {
-                const stopped = await api(`/api/chats/${chatId}/stop`, {
-                    method: "POST",
-                    body: JSON.stringify({ message, partialText: continuation ? "" : jobState.streamedReply, continuation })
-                });
-                if (stopped?.chat) {
-                    const idx = chats.findIndex((c) => c.id === chatId);
-                    if (idx >= 0) chats[idx] = stopped.chat;
-                    else chats.unshift(stopped.chat);
-                    cacheChats();
-                    renderHistory();
-                    if (activeId === chatId) openChat(chatId, false, { skipRise: true });
-                }
-            } catch {}
-            const abortErr = new Error("Генерация остановлена.");
-            abortErr.name = "AbortError";
-            throw abortErr;
+            await handleChatAbortStop({
+                chatId,
+                message,
+                partialText: continuation ? "" : jobState.streamedReply,
+                continuation,
+                incognito,
+                optimisticAttachments
+            });
         }
         throw err;
     }
@@ -3349,24 +3394,14 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         } catch (streamErr) {
             if (previewFrame) cancelAnimationFrame(previewFrame);
             if (streamErr?.name === "AbortError") {
-                if (activeId === chatId) document.getElementById("typing")?.remove();
-                try {
-                    const stopped = await api(`/api/chats/${chatId}/stop`, {
-                        method: "POST",
-                        body: JSON.stringify({ message, partialText: continuation ? "" : jobState.streamedReply, continuation })
-                    });
-                    if (stopped?.chat) {
-                        const idx = chats.findIndex((c) => c.id === chatId);
-                        if (idx >= 0) chats[idx] = stopped.chat;
-                        else chats.unshift(stopped.chat);
-                        cacheChats();
-                        renderHistory();
-                        if (activeId === chatId) openChat(chatId, false, { skipRise: true });
-                    }
-                } catch {}
-                const abortErr = new Error("Генерация остановлена.");
-                abortErr.name = "AbortError";
-                throw abortErr;
+                await handleChatAbortStop({
+                    chatId,
+                    message,
+                    partialText: continuation ? "" : jobState.streamedReply,
+                    continuation,
+                    incognito,
+                    optimisticAttachments
+                });
             }
             throw streamErr;
         }
@@ -3515,6 +3550,7 @@ async function continueResponse(chatId) {
         liveContinuation.remove();
         if (activeId === chatId) openChat(chatId, false);
         if (error?.name !== "AbortError") {
+            window.dispatchEvent(new CustomEvent("forma:reply-error", { detail: { chatId, message: error?.message || "" } }));
             showToast("Ошибка");
         }
     } finally {

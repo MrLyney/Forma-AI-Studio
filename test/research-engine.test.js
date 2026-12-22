@@ -1594,6 +1594,35 @@ test("41. v2.0.0 workspace intelligence: ChatGPT/Claude importer, intents, jaile
 
             const chatsAfterInc = await (await fetch(`${baseUrl}/api/chats`, { headers: { cookie } })).json();
             assert.equal(chatsAfterInc.length, 1); // Only the imported ChatGPT chat, NOT incognito!
+
+            const createdChatRes = await fetch(`${baseUrl}/api/chats`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: "{}"
+            });
+            const createdChat = await createdChatRes.json();
+            assert.equal(createdChatRes.status, 201);
+
+            const stopRes1 = await fetch(`${baseUrl}/api/chats/${createdChat.id}/stop`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ message: "Лишний вопрос голосом", partialText: "Начало ответа" })
+            });
+            assert.equal(stopRes1.status, 200);
+            const stopJson1 = await stopRes1.json();
+            assert.equal(stopJson1.chat.messages.length, 2);
+            assert.equal(stopJson1.chat.messages[0].role, "user");
+            assert.equal(stopJson1.chat.messages[1].incomplete, true);
+
+            const stopRes2 = await fetch(`${baseUrl}/api/chats/${createdChat.id}/stop`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ message: "Лишний вопрос голосом", partialText: "Начало ответа и ещё пара слов" })
+            });
+            assert.equal(stopRes2.status, 200);
+            const stopJson2 = await stopRes2.json();
+            assert.equal(stopJson2.chat.messages.length, 2);
+            assert.equal(stopJson2.chat.messages[1].text, "Начало ответа и ещё пара слов");
         } finally {
             server?.closeAllConnections?.();
             if (server) await new Promise((r) => server.close(r));
@@ -1612,4 +1641,35 @@ test("41. v2.0.0 workspace intelligence: ChatGPT/Claude importer, intents, jaile
         else process.env.GEMINI_API_KEY_3 = prevGeminiKey3;
         await rm(tempDir, { recursive: true, force: true });
     }
+});
+
+test("42. Cancel deduplication, server disconnect guard, and voice barge-in/cancel recovery", async () => {
+    const [appSrc, clientSrc, voiceSrc] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("public/scripts/gemini-client.js"), "utf8"),
+        readFile(resolvePath("public/scripts/v2-workspace.js"), "utf8")
+    ]);
+    assert.match(appSrc, /function applyStopToChatMessages/);
+    assert.match(appSrc, /req\.on\("aborted",\s*markClientAborted\)/);
+    assert.match(appSrc, /res\.on\("close",\s*markClientAborted\)/);
+    assert.match(clientSrc, /async function handleChatAbortStop/);
+    assert.match(clientSrc, /forma:reply-aborted/);
+    assert.match(clientSrc, /forma:reply-error/);
+    assert.match(voiceSrc, /isLikelyTtsEcho/);
+    assert.match(voiceSrc, /bargeIn:\s*true/);
+    assert.match(voiceSrc, /recoverVoiceAfterStop/);
+
+    const { applyStopToChatMessages } = await import("../src/server/app.js");
+    const chat = { id: "c1", messages: [], updatedAt: 0 };
+    applyStopToChatMessages(chat, { message: "Привет форма", partialText: "Часть" });
+    applyStopToChatMessages(chat, { message: "Привет форма", partialText: "Часть ответа" });
+    assert.equal(chat.messages.length, 2);
+    assert.equal(chat.messages[0].text, "Привет форма");
+    assert.equal(chat.messages[1].text, "Часть ответа");
+    assert.equal(chat.messages[1].incomplete, true);
+
+    applyStopToChatMessages(chat, { partialText: " дополнение", continuation: true });
+    applyStopToChatMessages(chat, { partialText: " дополнение", continuation: true });
+    assert.equal(chat.messages.length, 2);
+    assert.equal(chat.messages[1].text, "Часть ответа дополнение");
 });

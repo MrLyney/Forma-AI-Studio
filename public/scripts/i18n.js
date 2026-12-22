@@ -574,6 +574,8 @@
         "Живой голосовой диалог (авто-отправка и озвучивание)": { uk: "Живий голосовий діалог (автонадсилання та озвучення)", en: "Hands-free voice chat (auto-send & speak)" },
         "Живой диалог": { uk: "Живий діалог", en: "Voice chat" },
         "Живой диалог включён: говорите — я отвечу голосом.": { uk: "Живий діалог увімкнено: говоріть — я відповім голосом.", en: "Hands-free voice mode active: speak and I will reply aloud." },
+        "Голосовой ввод поддерживается в Chrome, Edge и Safari.": { uk: "Голосове введення підтримується в Chrome, Edge та Safari.", en: "Voice input is supported in Chrome, Edge, and Safari." },
+        "Доступ к микрофону запрещён.": { uk: "Доступ до мікрофона заборонено.", en: "Microphone access denied." },
         "Файлы проекта и диалогов": { uk: "Файли проєкту та діалогів", en: "Project and chat files" },
         "Не удалось прочитать файл.": { uk: "Не вдалося прочитати файл.", en: "Failed to read file." },
         "Не удалось прикрепить файл.": { uk: "Не вдалося прикріпити файл.", en: "Failed to attach file." },
