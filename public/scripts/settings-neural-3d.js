@@ -244,21 +244,27 @@ import * as THREE from "/vendor/three/three.module.js";
             }
         }
 
-        const pluralRu = (n, one, few, many) => {
+        const tr = window.formaT || ((s) => s);
+        const lang = window.formaGetLang?.() || "ru";
+        const pluralNodesLinks = (n, kind) => {
+            if (lang === "en") return kind === "node" ? (n === 1 ? "node" : "nodes") : (n === 1 ? "link" : "links");
             const abs = Math.abs(n) % 100;
             const mod10 = abs % 10;
-            if (abs > 10 && abs < 20) return many;
-            if (mod10 > 1 && mod10 < 5) return few;
-            if (mod10 === 1) return one;
-            return many;
+            const forms = lang === "uk"
+                ? (kind === "node" ? ["вузол", "вузли", "вузлів"] : ["зв’язок", "зв’язки", "зв’язків"])
+                : (kind === "node" ? ["узел", "узла", "узлов"] : ["связь", "связи", "связей"]);
+            if (abs > 10 && abs < 20) return forms[2];
+            if (mod10 > 1 && mod10 < 5) return forms[1];
+            if (mod10 === 1) return forms[0];
+            return forms[2];
         };
 
-        const activeModel = window.formaComposerState?.model && window.formaComposerState.model !== "auto"
+        const rawActiveModel = window.formaComposerState?.model && window.formaComposerState.model !== "auto"
             ? window.formaComposerState.model
-            : (window.formaUser?.preferences?.model || "Авто");
-        if (modelBadge) modelBadge.textContent = activeModel;
+            : (window.formaUser?.preferences?.model || "auto");
+        if (modelBadge) modelBadge.textContent = rawActiveModel === "auto" ? tr("Авто") : rawActiveModel;
         if (statsEl) {
-            statsEl.textContent = `${neuronEntries.length} ${pluralRu(neuronEntries.length, "узел", "узла", "узлов")} · ${curves.length} ${pluralRu(curves.length, "связь", "связи", "связей")}`;
+            statsEl.textContent = `${neuronEntries.length} ${pluralNodesLinks(neuronEntries.length, "node")} · ${curves.length} ${pluralNodesLinks(curves.length, "link")}`;
         }
     }
 
@@ -473,6 +479,30 @@ import * as THREE from "/vendor/three/three.module.js";
 
     window.addEventListener("forma:neural-start", startNeural);
     window.addEventListener("forma:neural-stop", stopNeural);
+    window.addEventListener("forma:language-changed", () => {
+        if (!statsEl && !modelBadge) return;
+        const tr = window.formaT || ((s) => s);
+        const lang = window.formaGetLang?.() || "ru";
+        const pluralNodesLinks = (n, kind) => {
+            if (lang === "en") return kind === "node" ? (n === 1 ? "node" : "nodes") : (n === 1 ? "link" : "links");
+            const abs = Math.abs(n) % 100;
+            const mod10 = abs % 10;
+            const forms = lang === "uk"
+                ? (kind === "node" ? ["вузол", "вузли", "вузлів"] : ["зв’язок", "зв’язки", "зв’язків"])
+                : (kind === "node" ? ["узел", "узла", "узлов"] : ["связь", "связи", "связей"]);
+            if (abs > 10 && abs < 20) return forms[2];
+            if (mod10 > 1 && mod10 < 5) return forms[1];
+            if (mod10 === 1) return forms[0];
+            return forms[2];
+        };
+        if (statsEl && isActive) {
+            statsEl.textContent = `${neuronEntries.length} ${pluralNodesLinks(neuronEntries.length, "node")} · ${curves.length} ${pluralNodesLinks(curves.length, "link")}`;
+        }
+        const rawActiveModel = window.formaComposerState?.model && window.formaComposerState.model !== "auto"
+            ? window.formaComposerState.model
+            : (window.formaUser?.preferences?.model || "auto");
+        if (modelBadge) modelBadge.textContent = rawActiveModel === "auto" ? tr("Авто") : rawActiveModel;
+    });
     window.addEventListener("resize", () => {
         if (isActive) resize();
     });

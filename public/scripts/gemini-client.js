@@ -402,6 +402,7 @@ function showWelcome() {
 
 function showToast(text) {
     document.querySelector(".toast")?.remove();
+    const localized = typeof window.formaT === "function" ? window.formaT(String(text || "")) : String(text || "");
     const toast = document.createElement("div");
     toast.className = "toast error-toast";
     toast.setAttribute("role", "alert");
@@ -410,7 +411,7 @@ function showToast(text) {
     icon.className = "fa-solid fa-circle-exclamation";
     icon.setAttribute("aria-hidden", "true");
     const message = document.createElement("span");
-    message.textContent = text;
+    message.textContent = localized;
     toast.append(icon, message);
     document.body.appendChild(toast);
     clearTimeout(toastTimer);
@@ -2039,7 +2040,8 @@ function buildFollowupSuggestions(text, searchResults) {
     const hasTable = /\|[^\n]+\|\r?\n\|[\s:-]+\|/m.test(text);
     const hasCode = /```/.test(text);
     const hasSources = Array.isArray(searchResults?.sources) && searchResults.sources.length > 0;
-    const isEn = !/[а-яёіїєґ]/i.test(text.slice(0, 300));
+    const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+    const isEn = uiLang === "en" || (uiLang !== "uk" && uiLang !== "ru" && !/[а-яёіїєґ]/i.test(text.slice(0, 300)));
     if (isEn) {
         if (hasCode) {
             return [
@@ -2048,7 +2050,7 @@ function buildFollowupSuggestions(text, searchResults) {
                 { icon: "fa-gauge-high", label: "Optimize", prompt: "Suggest performance or readability improvements." }
             ];
         }
-        if (hasSources) {
+        if (hasSources && !hasTable) {
             return [
                 { icon: "fa-table", label: "Comparison table", prompt: "Summarize the key differences as a comparison table." },
                 { icon: "fa-chart-column", label: "Visual chart", prompt: "Create a chart or diagram summarizing these key metrics." },
@@ -2059,6 +2061,27 @@ function buildFollowupSuggestions(text, searchResults) {
             { icon: "fa-table", label: "Make a table", prompt: "Turn this into a structured comparison table." },
             { icon: "fa-diagram-project", label: "Diagram", prompt: "Show this visually using a mermaid diagram." },
             { icon: "fa-list-check", label: "TL;DR", prompt: "Summarize the answer in 3 concise key points." }
+        ];
+    }
+    if (uiLang === "uk") {
+        if (hasCode) {
+            return [
+                { icon: "fa-vial", label: "Напиши тести", prompt: "Напиши юніт-тести для цього коду." },
+                { icon: "fa-diagram-project", label: "Блок-схема", prompt: "Побудуй mermaid-схему архітектури та потоку роботи цього коду." },
+                { icon: "fa-wand-magic-sparkles", label: "Покращ код", prompt: "Перевір код на граничні випадки та запропонуй покращення." }
+            ];
+        }
+        if (hasSources && !hasTable) {
+            return [
+                { icon: "fa-table", label: "Зроби таблицю", prompt: "Оформи ключові факти та відмінності у вигляді порівняльної таблиці." },
+                { icon: "fa-chart-column", label: "Графік / Схема", prompt: "Візуалізуй ключові показники або структуру у вигляді графіка чи діаграми." },
+                { icon: "fa-magnifying-glass-plus", label: "Копни глибше", prompt: "Розкрий важливі нюанси, плюси, мінуси та альтернативи детальніше." }
+            ];
+        }
+        return [
+            { icon: "fa-lightbulb", label: "Практичний приклад", prompt: "Наведи конкретний практичний приклад до цієї відповіді." },
+            { icon: "fa-diagram-project", label: "Візуальна схема", prompt: "Подай цю тему у вигляді наочної діаграми або таблиці." },
+            { icon: "fa-compress", label: "Стисло (3 тези)", prompt: "Стисни все найважливіше до 3 коротких тез." }
         ];
     }
     if (hasCode) {
@@ -4438,20 +4461,32 @@ input.addEventListener("keydown", (event) => {
     }
 });
 function syncSendState() {
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     if (isChatGenerating(activeId)) {
         sendButton.disabled = false;
         sendButton.classList.add("is-stop");
-        sendButton.setAttribute("aria-label", "Остановить генерацию");
-        sendButton.title = "Остановить генерацию";
+        sendButton.setAttribute("aria-label", tr("Остановить генерацию"));
+        sendButton.title = tr("Остановить генерацию");
         sendButton.innerHTML = '<i class="fa-solid fa-stop"></i>';
         return;
     }
     sendButton.classList.remove("is-stop");
-    sendButton.setAttribute("aria-label", "Отправить");
-    sendButton.title = "Отправить";
+    sendButton.setAttribute("aria-label", tr("Отправить"));
+    sendButton.title = tr("Отправить");
     sendButton.innerHTML = '<i class="fa-solid fa-arrow-up"></i>';
     sendButton.disabled = input.value.trim().length === 0 && pendingAttachments.length === 0;
 }
+window.addEventListener("forma:language-changed", () => {
+    syncSendState();
+    updateHeading();
+    const vBtn = document.getElementById("voiceInputBtn");
+    if (vBtn) {
+        const active = vBtn.classList.contains("is-listening");
+        const label = window.formaT ? window.formaT(active ? "Остановить запись" : "Голосовой ввод") : (active ? "Остановить запись" : "Голосовой ввод");
+        vBtn.title = label;
+        vBtn.setAttribute("aria-label", label);
+    }
+});
 input.addEventListener("input", () => {
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 130) + "px";

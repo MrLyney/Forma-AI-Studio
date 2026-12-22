@@ -4244,14 +4244,14 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
-<script src="/static/scripts/settings.js?v=26" defer></script>
-<script type="module" src="/static/scripts/settings-neural-3d.js?v=8" defer></script>
-<script src="/static/scripts/accounts.js?v=7" defer></script>
-<script src="/static/scripts/diagrams.js?v=1" defer></script>
-<script src="/static/scripts/gemini-client.js?v=57" defer></script>
-<script src="/static/scripts/workspace-tools.js?v=2" defer></script>
-<script src="/static/scripts/ui-controls.js?v=12" defer></script>
-<script src="/static/scripts/i18n.js?v=19" defer></script>
+<script src="/static/scripts/settings.js?v=27" defer></script>
+<script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
+<script src="/static/scripts/accounts.js?v=8" defer></script>
+<script src="/static/scripts/diagrams.js?v=2" defer></script>
+<script src="/static/scripts/gemini-client.js?v=58" defer></script>
+<script src="/static/scripts/workspace-tools.js?v=3" defer></script>
+<script src="/static/scripts/ui-controls.js?v=13" defer></script>
+<script src="/static/scripts/i18n.js?v=20" defer></script>
 <script type="module" src="/static/scripts/forma-3d.js?v=6" defer></script>
 </body>
 </html>`;

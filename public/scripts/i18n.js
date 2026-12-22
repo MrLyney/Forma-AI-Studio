@@ -381,7 +381,230 @@
         "Уменьшить": { uk: "Зменшити", en: "Zoom out" },
         "Увеличить": { uk: "Збільшити", en: "Zoom in" },
         "Предпросмотр изображения недоступен.": { uk: "Попередній перегляд зображення недоступний.", en: "Image preview unavailable." },
+        "Запрос не выполнен.": { uk: "Запит не виконано.", en: "Request failed." },
+        "Ошибка выполнения запроса.": { uk: "Помилка виконання запиту.", en: "Request failed." },
+        "Ошибка": { uk: "Помилка", en: "Error" },
+        "Уменьшить изображение": { uk: "Зменшити зображення", en: "Zoom out image" },
+        "Увеличить изображение": { uk: "Збільшити зображення", en: "Zoom in image" },
+        "Свернуть": { uk: "Згорнути", en: "Exit fullscreen" },
+        "Свернуть просмотр": { uk: "Згорнути перегляд", en: "Exit fullscreen preview" },
+        "Предпросмотр": { uk: "Попередній перегляд", en: "Preview" },
+        "Предпросмотр видео недоступен.": { uk: "Попередній перегляд відео недоступний.", en: "Video preview unavailable." },
+        "Содержимое файла недоступно.": { uk: "Вміст файлу недоступний.", en: "File content unavailable." },
+        "Не удалось открыть предпросмотр.": { uk: "Не вдалося відкрити попередній перегляд.", en: "Failed to open preview." },
+        "Не удалось прочитать содержимое файла.": { uk: "Не вдалося прочитати вміст файлу.", en: "Failed to read file contents." },
         "Общий размер вложений превышает 100 МБ.": { uk: "Загальний розмір вкладень перевищує 100 МБ.", en: "Total attachment size exceeds 100 MB." },
+
+        // Sidebar, Topbar, Usage, Resizer & Drawers
+        "Свернуть панель чатов": { uk: "Згорнути панель чатів", en: "Collapse chat sidebar" },
+        "Развернуть панель чатов": { uk: "Розгорнути панель чатів", en: "Expand chat sidebar" },
+        "Поиск по диалогам, сообщениям и файлам": { uk: "Пошук по діалогах, повідомленнях і файлах", en: "Search chats, messages, and files" },
+        "Разделы студии": { uk: "Розділи студії", en: "Studio sections" },
+        "Сохранённые диалоги": { uk: "Збережені діалоги", en: "Saved chats" },
+        "Изменить ширину боковой панели": { uk: "Змінити ширину бічної панелі", en: "Resize sidebar" },
+        "Потяните, чтобы изменить ширину (двойной клик — сброс)": { uk: "Потягніть, щоб змінити ширину (подвійний клік — скидання)", en: "Drag to resize (double-click to reset)" },
+        "Загрузка диалогов": { uk: "Завантаження діалогів", en: "Loading chats" },
+        "Проверить минутный и дневной лимит API": { uk: "Перевірити хвилинний і денний ліміт API", en: "Check minute & daily API limits" },
+        "Лимиты": { uk: "Ліміти", en: "Limits" },
+        "Лимиты API": { uk: "Ліміти API", en: "API Limits" },
+        "Дневной лимит": { uk: "Денний ліміт", en: "Daily limit" },
+        "Минутный лимит": { uk: "Хвилинний ліміт", en: "Minute limit" },
+        "100% осталось": { uk: "100% залишилось", en: "100% left" },
+        "Сброс через 24ч 0м": { uk: "Скидання через 24г 0хв", en: "Resets in 24h 0m" },
+        "Сброс через 60с": { uk: "Скидання через 60с", en: "Resets in 60s" },
+        "Голосовой ввод": { uk: "Голосове введення", en: "Voice input" },
+        "Остановить запись": { uk: "Зупинити запис", en: "Stop recording" },
+        "Интерактивная 3D-сцена Forma": { uk: "Інтерактивна 3D-сцена Forma", en: "Interactive 3D Forma scene" },
+        "Слэш-команды и шаблоны": { uk: "Слеш-команди та шаблони", en: "Slash commands and prompts" },
+        "Сравнить ответы 2 моделей рядом": { uk: "Порівняти відповіді 2 моделей поруч", en: "Compare 2 model responses side by side" },
+        "Остановить генерацию": { uk: "Зупинити генерацію", en: "Stop generation" },
+        "Закрыть боковую панель": { uk: "Закрити бічну панель", en: "Close side panel" },
+        "Предыдущее изображение": { uk: "Попереднє зображення", en: "Previous image" },
+        "Следующее изображение": { uk: "Наступне зображення", en: "Next image" },
+        "Изображения ответа": { uk: "Зображення відповіді", en: "Response media" },
+        "Копировать описание": { uk: "Копіювати опис", en: "Copy description" },
+        "Режим Canvas": { uk: "Режим Canvas", en: "Canvas mode" },
+        "Превью": { uk: "Прев’ю", en: "Preview" },
+        "Код": { uk: "Код", en: "Code" },
+        "Закрыть Canvas": { uk: "Закрити Canvas", en: "Close Canvas" },
+        "Готов к запуску": { uk: "Готовий до запуску", en: "Ready to run" },
+        "Готово к запуску": { uk: "Готово до запуску", en: "Ready to run" },
+        "Запускаю предпросмотр…": { uk: "Запускаю прев’ю…", en: "Starting preview…" },
+        "Предпросмотр активен": { uk: "Прев’ю активне", en: "Preview active" },
+        "Предпросмотр запущен": { uk: "Прев’ю запущено", en: "Preview running" },
+        "Ошибка запуска предпросмотра.": { uk: "Помилка запуску прев’ю.", en: "Failed to start preview." },
+        "Ошибка предпросмотра": { uk: "Помилка прев’ю", en: "Preview error" },
+        "Ошибка выполнения": { uk: "Помилка виконання", en: "Execution error" },
+        "Выполнение…": { uk: "Виконання…", en: "Running…" },
+        "Серверное выполнение недоступно (откройте вкладку Код)": { uk: "Серверне виконання недоступне (відкрийте вкладку Код)", en: "Server execution unavailable (open Code tab)" },
+        "Canvas предпросмотр": { uk: "Попередній перегляд Canvas", en: "Canvas preview" },
+        "Редактор кода Canvas": { uk: "Редактор коду Canvas", en: "Canvas code editor" },
+        "Исправить": { uk: "Виправити", en: "Fix" },
+        "Улучшить UI": { uk: "Покращити UI", en: "Improve UI" },
+        "Адаптив": { uk: "Адаптив", en: "Responsive" },
+        "Сократить": { uk: "Скоротити", en: "Simplify" },
+        "Обновить": { uk: "Оновити", en: "Refresh" },
+        "Исправь возможные ошибки и баги в этом коде, сохранив функциональность": { uk: "Виправ можливі помилки та баги в цьому коді, зберігши функціональність", en: "Fix any bugs and errors in this code while keeping all functionality" },
+        "Улучши визуальный дизайн, отступы, типографику и интерактивность этого интерфейса": { uk: "Покращ візуальний дизайн, відступи, типографіку та інтерактивність цього інтерфейсу", en: "Improve the visual design, spacing, typography, and interactivity of this interface" },
+        "Сделай интерфейс полностью адаптивным для мобильных экранов и планшетов": { uk: "Зроби інтерфейс повністю адаптивним для мобільних екранів і планшетів", en: "Make the interface fully responsive for mobile screens and tablets" },
+        "Сделай код компактнее и чище без потери возможностей": { uk: "Зроби код компактнішим і чистішим без втрати можливостей", en: "Make the code cleaner and more concise without losing any features" },
+
+        // Diagrams, Tables, Code Cards & Sources
+        "Открыть в Canvas": { uk: "Відкрити в Canvas", en: "Open in Canvas" },
+        "Скачать таблицу как CSV (Excel)": { uk: "Завантажити таблицю як CSV (Excel)", en: "Download table as CSV (Excel)" },
+        "Схема ответа": { uk: "Схема відповіді", en: "Response diagram" },
+        "Связи": { uk: "Зв’язки", en: "Relations" },
+        "Показатель": { uk: "Показник", en: "Metric" },
+        "Серия": { uk: "Серія", en: "Series" },
+        "Значение": { uk: "Значення", en: "Value" },
+        "Копировать код": { uk: "Копіювати код", en: "Copy code" },
+        "Остановить": { uk: "Зупинити", en: "Stop" },
+        "Перезапустить": { uk: "Перезапустити", en: "Rerun" },
+        "КОНСОЛЬ": { uk: "КОНСОЛЬ", en: "CONSOLE" },
+        "Результат выполнения кода": { uk: "Результат виконання коду", en: "Code execution output" },
+        "Предпросмотр изолирован от сети и DOM приложения.": { uk: "Попередній перегляд ізольований від мережі та DOM додатку.", en: "Preview is isolated from the network and app DOM." },
+        "Запуск с правами текущего пользователя. Вводите ответы в консоль, когда программа их запросит.": { uk: "Запуск із правами поточного користувача. Вводьте відповіді в консоль, коли програма їх запитає.", en: "Running with your user permissions. Type inputs into the console when prompted." },
+        "Строка ввода для программы": { uk: "Рядок введення для програми", en: "Program input line" },
+        "Введите значение и нажмите Enter…": { uk: "Введіть значення та натисніть Enter…", en: "Enter a value and press Enter…" },
+        "Ввод доступен для локальных программ": { uk: "Введення доступне для локальних програм", en: "Input is available for local programs" },
+        "Отправить ввод программе": { uk: "Надіслати введення програмі", en: "Send input to program" },
+        "Отправить ввод": { uk: "Надіслати введення", en: "Send input" },
+        "Подготовка…": { uk: "Підготовка…", en: "Preparing…" },
+        "Компиляция…": { uk: "Компіляція…", en: "Compiling…" },
+        "Программа запущена": { uk: "Програму запущено", en: "Program running" },
+        "Выполнение остановлено": { uk: "Виконання зупинено", en: "Execution stopped" },
+        "Тест остановлен": { uk: "Тест зупинено", en: "Test stopped" },
+        "Вывод ограничен: достигнут лимит 24 КБ.": { uk: "Вивід обмежено: досягнуто ліміт 24 КБ.", en: "Output truncated: 24 KB limit reached." },
+        "Программа остановлена после 2 минут без активности.": { uk: "Програму зупинено після 2 хвилин без активності.", en: "Program stopped after 2 minutes of inactivity." },
+        "Программа остановлена: превышен общий лимит в 5 минут.": { uk: "Програму зупинено: перевищено загальний ліміт у 5 хвилин.", en: "Program stopped: 5-minute total runtime limit exceeded." },
+        "Соединение с консолью прервано. Нажмите «Перезапустить», чтобы запустить тест снова.": { uk: "З’єднання з консоллю перервано. Натисніть «Перезапустити», щоб запустити тест знову.", en: "Console connection lost. Click Rerun to start again." },
+        "Программа завершилась (код 0)": { uk: "Програма завершилася (код 0)", en: "Program exited (code 0)" },
+        "Источник": { uk: "Джерело", en: "Source" },
+        "Видео": { uk: "Відео", en: "Video" },
+        "Трейлер": { uk: "Трейлер", en: "Trailer" },
+        "Предложение": { uk: "Пропозиція", en: "Offer" },
+        "Цена не указана": { uk: "Ціну не вказано", en: "Price not listed" },
+        "Открыть на площадке": { uk: "Відкрити на майданчику", en: "Open listing" },
+        "Воспроизвести видео": { uk: "Відтворити відео", en: "Play video" },
+        "Открыть в предпросмотре": { uk: "Відкрити у перегляді", en: "Open in viewer" },
+        "Открыть видео на весь экран": { uk: "Відкрити відео на весь екран", en: "Open video fullscreen" },
+        "Открыть фото на весь екран": { uk: "Відкрити фото на весь екран", en: "Open photo fullscreen" },
+        "Открыть обзор": { uk: "Відкрити огляд", en: "Open overview" },
+        "Открыть фото": { uk: "Відкрити фото", en: "Open photo" },
+
+        // Message Actions, Branches & Follow-ups
+        "Предыдущий вариант": { uk: "Попередній варіант", en: "Previous response" },
+        "Следующий вариант": { uk: "Наступний варіант", en: "Next response" },
+        "Перегенерировать ответ (создать новую ветку)": { uk: "Перегенерувати відповідь (створити нову гілку)", en: "Regenerate response (new branch)" },
+        "Ещё вариант": { uk: "Інший варіант", en: "Regenerate" },
+        "Озвучить ответ": { uk: "Озвучити відповідь", en: "Read aloud" },
+        "Озвучить": { uk: "Озвучити", en: "Listen" },
+        "Стоп": { uk: "Стоп", en: "Stop" },
+        "Изменить": { uk: "Змінити", en: "Edit" },
+        "Сохранить и отправить": { uk: "Зберегти й надіслати", en: "Save & send" },
+        "Выбрать ответ": { uk: "Вибрати відповідь", en: "Choose response" },
+        "Продолжаю…": { uk: "Продовжую…", en: "Continuing…" },
+        "Генерирую новый вариант…": { uk: "Генерую новий варіант…", en: "Generating new response…" },
+        "Сервер недоступен": { uk: "Сервер недоступний", en: "Server offline" },
+        "Напиши тесты": { uk: "Напиши тести", en: "Write tests" },
+        "Блок-схема": { uk: "Блок-схема", en: "Flowchart" },
+        "Улучши код": { uk: "Покращ код", en: "Improve code" },
+        "Сделай таблицу": { uk: "Зроби таблицю", en: "Comparison table" },
+        "График / Схема": { uk: "Графік / Схема", en: "Chart / Diagram" },
+        "Копни глубже": { uk: "Копни глибше", en: "Dig deeper" },
+        "Практический пример": { uk: "Практичний приклад", en: "Practical example" },
+        "Визуальная схема": { uk: "Візуальна схема", en: "Visual diagram" },
+        "Кратко (3 тезиса)": { uk: "Стисло (3 тези)", en: "TL;DR (3 points)" },
+
+        // Slash Commands
+        "Код-ревью": { uk: "Код-рев’ю", en: "Code review" },
+        "Исправить ошибки": { uk: "Виправити помилки", en: "Fix bugs" },
+        "Краткая выжимка": { uk: "Коротка вижимка", en: "Summarize (TL;DR)" },
+        "Сравнительная таблица": { uk: "Порівняльна таблиця", en: "Comparison table" },
+        "Блок-схема (Mermaid)": { uk: "Блок-схема (Mermaid)", en: "Flowchart (Mermaid)" },
+        "График (Chart SVG)": { uk: "Графік (Chart SVG)", en: "Chart (Chart SVG)" },
+        "Копия диалога файлом": { uk: "Копія діалогу файлом", en: "Export chat copy" },
+        "Перевод (RU ↔ EN)": { uk: "Переклад (UK ↔ EN)", en: "Translate" },
+        "Сравнение двух моделей доступно после входа в аккаунт.": { uk: "Порівняння двох моделей доступне після входу в акаунт.", en: "Side-by-side comparison requires signing in." },
+
+        // Account Settings & Modals
+        "Имя профиля, почта и смена пароля с подтверждением по коду": { uk: "Ім’я профілю, пошта та зміна пароля з підтвердженням кодом", en: "Profile name, email, and password reset with verification code" },
+        "Информация об учётной записи": { uk: "Інформація про обліковий запис", en: "Account details" },
+        "Пароль и безопасность": { uk: "Пароль і безпека", en: "Password & security" },
+        "Изменение данных": { uk: "Зміна даних", en: "Edit account details" },
+        "Далее": { uk: "Далі", en: "Next" },
+        "Подтвердить": { uk: "Підтвердити", en: "Confirm" },
+        "Готово": { uk: "Готово", en: "Done" },
+        "Сменить имя профиля": { uk: "Змінити ім’я профілю", en: "Change display name" },
+        "Укажите новое имя — оно сразу обновится в боковой панели и профиле.": { uk: "Вкажіть нове ім’я — воно одразу оновиться на бічній панелі та в профілі.", en: "Enter a new display name — it updates immediately across your sidebar and profile." },
+        "Новое имя": { uk: "Нове ім’я", en: "New name" },
+        "Имя профиля успешно изменено.": { uk: "Ім’я профілю успішно змінено.", en: "Display name updated." },
+        "Смена электронной почты": { uk: "Зміна електронної пошти", en: "Change email address" },
+        "Введите новый адрес почты — мы отправим на него 6-значный код подтверждения.": { uk: "Введіть нову адресу пошти — ми надішлемо на неї 6-значний код підтвердження.", en: "Enter your new email address — we will send a 6-digit verification code." },
+        "Новая почта": { uk: "Нова пошта", en: "New email" },
+        "Код подтверждения": { uk: "Код підтвердження", en: "Verification code" },
+        "Код подтверждения с почты": { uk: "Код підтвердження з пошти", en: "Email verification code" },
+        "6 цифр": { uk: "6 цифр", en: "6 digits" },
+        "Отправить код": { uk: "Надіслати код", en: "Send code" },
+        "Почта успешно изменена.": { uk: "Пошту успішно змінено.", en: "Email address updated." },
+        "Смена пароля": { uk: "Зміна пароля", en: "Change password" },
+        "Введите текущий и новый пароль. На следующем шаге мы отправим код на вашу почту.": { uk: "Введіть поточний і новий пароль. На наступному кроці ми надішлемо код на вашу пошту.", en: "Enter your current and new password. Next, we will email a verification code." },
+        "Старый пароль": { uk: "Старий пароль", en: "Current password" },
+        "Новый пароль (от 10 символов)": { uk: "Новий пароль (від 10 символів)", en: "New password (10+ characters)" },
+        "Повторите новый пароль": { uk: "Повторіть новий пароль", en: "Repeat new password" },
+        "Пароли совпадают": { uk: "Паролі збігаються", en: "Passwords match" },
+        "Новые пароли не совпадают": { uk: "Нові паролі не збігаються", en: "Passwords do not match" },
+        "Новые пароли не совпадают. Проверьте ввод.": { uk: "Нові паролі не збігаються. Перевірте введення.", en: "New passwords do not match. Please check your input." },
+        "Пароль успешно изменён.": { uk: "Пароль успішно змінено.", en: "Password updated." },
+        "Закрыть настройки": { uk: "Закрити налаштування", en: "Close settings" },
+        "Закрыть окно регистрации": { uk: "Закрити вікно реєстрації", en: "Close sign-up dialog" },
+        "Закрыть окно персонализации": { uk: "Закрити вікно персоналізації", en: "Close personalization dialog" },
+        "Сначала введите адрес электронной почты.": { uk: "Спочатку введіть адресу електронної пошти.", en: "Please enter an email address first." },
+        "Нажмите «Отправить код» и введите 6-значный код с почты.": { uk: "Натисніть «Надіслати код» і введіть 6-значний код із пошти.", en: "Click “Send code” and enter the 6-digit code from your email." },
+        "Проверяю доступные модели для вашего ключа…": { uk: "Перевіряю доступні моделі для вашого ключа…", en: "Checking available models for your API key…" },
+        "Собираю из всех диалогов…": { uk: "Збираю з усіх діалогів…", en: "Scanning all chats…" },
+        "Сбросить ракурс": { uk: "Скинути ракурс", en: "Reset view" },
+        "Инициализация сети…": { uk: "Ініціалізація мережі…", en: "Initializing network…" },
+        "Диалог": { uk: "Діалог", en: "Chat" },
+
+        // Client & Server Errors / Status Toasts
+        "Нет связи с сервером. Проверь, запущена ли Forma, и попробуй ещё раз.": { uk: "Немає зв’язку з сервером. Перевір, чи запущена Forma, і спробуй ще раз.", en: "Cannot reach the server. Make sure Forma is running and try again." },
+        "Не удалось обновить локальный кэш истории.": { uk: "Не вдалося оновити локальний кеш історії.", en: "Failed to update local chat cache." },
+        "Не удалось сохранить историю в браузере.": { uk: "Не вдалося зберегти історію в браузері.", en: "Failed to save chat history in browser." },
+        "Браузер не разрешил копирование.": { uk: "Браузер не дозволив копіювання.", en: "Clipboard access denied by browser." },
+        "Можно прикрепить не более 10 файлов.": { uk: "Можна прикріпити не більше 10 файлів.", en: "You can attach up to 10 files at once." },
+        "В гостевом режиме нельзя прикреплять файлы или изображения. Войдите в аккаунт для этой функции.": { uk: "У гостьовому режимі не можна прикріплювати файли або зображення. Увійдіть в акаунт для цієї функції.", en: "Attachments are disabled in guest mode. Sign in to attach files or images." },
+        "Прикрепление файлов доступно после входа в аккаунт.": { uk: "Прикріплення файлів доступне після входу в акаунт.", en: "File attachments require signing in." },
+        "Прикрепление изображений доступно после входа в аккаунт.": { uk: "Прикріплення зображень доступне після входу в акаунт.", en: "Image attachments require signing in." },
+        "В гостевом режиме вложения недоступны. Войдите в аккаунт.": { uk: "У гостьовому режимі вкладення недоступні. Увійдіть в акаунт.", en: "Attachments are unavailable in guest mode. Please sign in." },
+        "В гостевом режиме нельзя прикреплять изображения. Войдите в аккаунт.": { uk: "У гостьовому режимі не можна прикріплювати зображення. Увійдіть в акаунт.", en: "Images cannot be attached in guest mode. Please sign in." },
+        "Закрепление диалогов доступно после входа в аккаунт.": { uk: "Закріплення діалогів доступне після входу в акаунт.", en: "Pinning chats requires signing in." },
+        "Переименование диалогов доступно после входа в аккаунт.": { uk: "Перейменування діалогів доступне після входу в акаунт.", en: "Renaming chats requires signing in." },
+        "Удаление диалогов доступно после входа в аккаунт.": { uk: "Видалення діалогів доступне після входу в акаунт.", en: "Deleting chats requires signing in." },
+        "Голосовой ввод поддерживается в Chrome, Edge и Safari.": { uk: "Голосове введення підтримується в Chrome, Edge і Safari.", en: "Voice input is supported in Chrome, Edge, and Safari." },
+        "Дождитесь окончания генерации.": { uk: "Дочекайтеся завершення генерації.", en: "Please wait for the current response to finish." },
+        "Дождитесь окончания текущей генерации.": { uk: "Дочекайтеся завершення поточної генерації.", en: "Please wait for the current generation to finish." },
+        "Генерация остановлена.": { uk: "Генерацію зупинено.", en: "Generation stopped." },
+        "Напиши сообщение или прикрепи файл.": { uk: "Напиши повідомлення або прикріпи файл.", en: "Write a message or attach a file." },
+        "Посмотри прикреплённые файлы": { uk: "Подивись прикріплені файли", en: "See attached files" },
+        "Сравнить две модели параллельно": { uk: "Порівняти дві моделі паралельно", en: "Compare two models side by side" },
+        "Сравниваю две модели параллельно…": { uk: "Порівнюю дві моделі паралельно…", en: "Comparing two models side by side…" },
+        "Не удалось переключить вариант.": { uk: "Не вдалося перемкнути варіант.", en: "Failed to switch response variant." },
+        "Не удалось перегенерировать ответ.": { uk: "Не вдалося перегенерувати відповідь.", en: "Failed to regenerate response." },
+        "Не удалось изменить сообщение.": { uk: "Не вдалося змінити повідомлення.", en: "Failed to edit message." },
+        "Не удалось обновить память из диалогов.": { uk: "Не вдалося оновити пам’ять із діалогів.", en: "Failed to rebuild memory from chats." },
+        "Ошибка при сборе памяти из диалогов.": { uk: "Помилка під час збору пам’яті з діалогів.", en: "Error while rebuilding memory from chats." },
+        "Ответ Gemini завершился без финальных данных.": { uk: "Відповідь Gemini завершилася без фінальних даних.", en: "Gemini response ended without final data." },
+        "Сервер не вернул обновлённый диалог.": { uk: "Сервер не повернув оновлений діалог.", en: "Server did not return updated chat." },
+        "Не удалось найти оборванный ответ для продолжения.": { uk: "Не вдалося знайти обірвану відповідь для продовження.", en: "Could not find an interrupted reply to continue." },
+        "Войдите в аккаунт, чтобы продолжить.": { uk: "Увійдіть в акаунт, щоб продовжити.", en: "Sign in to continue." },
+        "Сессия истекла. Войдите снова.": { uk: "Сесія закінчилася. Увійдіть знову.", en: "Session expired. Please sign in again." },
+        "Неверная почта или пароль.": { uk: "Невірна пошта або пароль.", en: "Invalid email or password." },
+        "Аккаунт с такой почтой уже существует.": { uk: "Акаунт із такою поштою вже існує.", en: "An account with this email already exists." },
+        "Доступно только после входа в аккаунт.": { uk: "Доступно лише після входу в акаунт.", en: "Available only after signing in." },
+        "Размер запроса превышает допустимый лимит.": { uk: "Розмір запиту перевищує допустимий ліміт.", en: "Request size exceeds the allowed limit." },
+        "Некорректный формат JSON.": { uk: "Некоректний формат JSON.", en: "Invalid JSON payload." },
+        "Внутренняя ошибка сервера.": { uk: "Внутрішня помилка сервера.", en: "Internal server error." },
 
         // Suggestion card prompts (data-prompt)
         "У меня дома есть только базовые продукты (яйца, сыр, овощи, макароны). Предложи 3 простых и вкусных варианта ужина за 20 минут.": { uk: "У мене вдома є лише базові продукти (яйця, сир, овочі, макарони). Запропонуй 3 прості та смачні варіанти вечері за 20 хвилин.", en: "I only have basic ingredients at home (eggs, cheese, vegetables, pasta). Suggest 3 simple and tasty dinner ideas under 20 minutes." },
@@ -415,8 +638,216 @@
         },
         {
             re: /^(\d+) (?:узел|узла|узлов) · (\d+) (?:связь|связи|связей)$/,
-            uk: (_, a, b) => `${a} вузлів · ${b} зв’язків`,
-            en: (_, a, b) => `${a} nodes · ${b} links`
+            uk: (_, a, b) => {
+                const pl = (n, o, f, m) => { const x = Math.abs(n) % 100, d = x % 10; return (x > 10 && x < 20) ? m : (d > 1 && d < 5) ? f : d === 1 ? o : m; };
+                return `${a} ${pl(Number(a), "вузол", "вузли", "вузлів")} · ${b} ${pl(Number(b), "зв’язок", "зв’язки", "зв’язків")}`;
+            },
+            en: (_, a, b) => `${a} ${Number(a) === 1 ? "node" : "nodes"} · ${b} ${Number(b) === 1 ? "link" : "links"}`
+        },
+        {
+            re: /^Шаг (\d+) из (\d+)$/,
+            uk: (_, a, b) => `Крок ${a} з ${b}`,
+            en: (_, a, b) => `Step ${a} of ${b}`
+        },
+        {
+            re: /^([A-Z0-9_.-]+) · (\d+) строк · (.+)$/,
+            uk: (_, ext, lines, sz) => {
+                const n = Number(lines);
+                const x = Math.abs(n) % 100; const d = x % 10;
+                const word = (x > 10 && x < 20) ? "рядків" : (d > 1 && d < 5) ? "рядки" : d === 1 ? "рядок" : "рядків";
+                return `${ext} · ${lines} ${word} · ${sz}`;
+            },
+            en: (_, ext, lines, sz) => `${ext} · ${lines} ${Number(lines) === 1 ? "line" : "lines"} · ${sz}`
+        },
+        {
+            re: /^Серия (\d+)$/,
+            uk: (_, n) => `Серія ${n}`,
+            en: (_, n) => `Series ${n}`
+        },
+        {
+            re: /^Шаг (\d+)$/,
+            uk: (_, n) => `Крок ${n}`,
+            en: (_, n) => `Step ${n}`
+        },
+        {
+            re: /^Модель (.+?) · Режим: ([^(]+?)(?: \((.+)\))?$/,
+            uk: (_, m, s, r) => `Модель ${m} · Режим: ${s}${r ? ` (${r})` : ""}`,
+            en: (_, m, s, r) => `Model ${m} · Mode: ${s}${r ? ` (${r})` : ""}`
+        },
+        {
+            re: /^Модель (.+)$/,
+            uk: (_, m) => `Модель ${m}`,
+            en: (_, m) => `Model ${m}`
+        },
+        {
+            re: /^Акцент: (.+)$/,
+            uk: (_, name) => `Акцент: ${PHRASES[name]?.uk || name}`,
+            en: (_, name) => `Accent: ${PHRASES[name]?.en || name}`
+        },
+        {
+            re: /^Выбрать палитру (.+)$/,
+            uk: (_, name) => `Обрати палітру ${PHRASES[name]?.uk || name}`,
+            en: (_, name) => `Select theme ${PHRASES[name]?.en || name}`
+        },
+        {
+            re: /^Открыть файл (.+)$/,
+            uk: (_, f) => `Відкрити файл ${f}`,
+            en: (_, f) => `Open file ${f}`
+        },
+        {
+            re: /^Открыть изображение (.+)$/,
+            uk: (_, f) => `Відкрити зображення ${f}`,
+            en: (_, f) => `Open image ${f}`
+        },
+        {
+            re: /^Убрать файл (.+)$/,
+            uk: (_, f) => `Прибрати файл ${f}`,
+            en: (_, f) => `Remove file ${f}`
+        },
+        {
+            re: /^Открыть обзор: (.+)$/,
+            uk: (_, f) => `Відкрити огляд: ${f}`,
+            en: (_, f) => `Open overview: ${f}`
+        },
+        {
+            re: /^Открыть фото: (.+)$/,
+            uk: (_, f) => `Відкрити фото: ${f}`,
+            en: (_, f) => `Open photo: ${f}`
+        },
+        {
+            re: /^Увеличить: (.+)$/,
+            uk: (_, f) => `Збільшити: ${f}`,
+            en: (_, f) => `Zoom in: ${f}`
+        },
+        {
+            re: /^Воспроизвести: (.+)$/,
+            uk: (_, f) => `Відтворити: ${f}`,
+            en: (_, f) => `Play: ${f}`
+        },
+        {
+            re: /^Слайд (\d+): (.+)$/,
+            uk: (_, n, t) => `Слайд ${n}: ${t}`,
+            en: (_, n, t) => `Slide ${n}: ${t}`
+        },
+        {
+            re: /^Слайд (\d+)$/,
+            uk: (_, n) => `Слайд ${n}`,
+            en: (_, n) => `Slide ${n}`
+        },
+        {
+            re: /^Открыть (.+)$/,
+            uk: (_, f) => `Відкрити ${f}`,
+            en: (_, f) => `Open ${f}`
+        },
+        {
+            re: /^Готово \(код ([^)]+)\)$/,
+            uk: (_, c) => `Готово (код ${c})`,
+            en: (_, c) => `Done (exit code ${c})`
+        },
+        {
+            re: /^Программа завершилась с ошибкой \(код ([^)]+)\)$/,
+            uk: (_, c) => `Програма завершилася з помилкою (код ${c})`,
+            en: (_, c) => `Program exited with error (code ${c})`
+        },
+        {
+            re: /^Ошибка компиляции \(код ([^)]+)\)\.?$/,
+            uk: (_, c) => `Помилка компіляції (код ${c}).`,
+            en: (_, c) => `Compilation failed (code ${c}).`
+        },
+        {
+            re: /^Память собрана из всех диалогов \((\d+)\)\.$/,
+            uk: (_, n) => `Пам’ять зібрано з усіх діалогів (${n}).`,
+            en: (_, n) => `Memory rebuilt from all chats (${n}).`
+        },
+        {
+            re: /^Формат файла «(.+)» не поддерживается\.$/,
+            uk: (_, n) => `Формат файлу «${n}» не підтримується.`,
+            en: (_, n) => `File format "${n}" is not supported.`
+        },
+        {
+            re: /^Файл «(.+)» пуст или превышает (\d+) МБ\.$/,
+            uk: (_, n, mb) => `Файл «${n}» порожній або перевищує ${mb} МБ.`,
+            en: (_, n, mb) => `File "${n}" is empty or exceeds ${mb} MB.`
+        },
+        {
+            re: /^“(.+)” будет удалён навсегда вместе с его сообщениями\.$/,
+            uk: (_, title) => `“${title}” буде видалено назавжди разом з усіма повідомленнями.`,
+            en: (_, title) => `"${title}" and all its messages will be permanently deleted.`
+        },
+        {
+            re: /^Мы отправили 6-значный код на (.+)\. Введите его ниже:$/,
+            uk: (_, email) => `Ми надіслали 6-значний код на ${email}. Введіть його нижче:`,
+            en: (_, email) => `We sent a 6-digit code to ${email}. Enter it below:`
+        },
+        {
+            re: /^Мы отправили 6-значный код на (.+)\. Введите его для смены пароля:$/,
+            uk: (_, email) => `Ми надіслали 6-значний код на ${email}. Введіть його для зміни пароля:`,
+            en: (_, email) => `We sent a 6-digit code to ${email}. Enter it to change your password:`
+        },
+        {
+            re: /^SMTP не настроен — ваш код подтверждения: (.+)$/,
+            uk: (_, code) => `SMTP не налаштовано — ваш код підтвердження: ${code}`,
+            en: (_, code) => `SMTP not configured — your verification code is: ${code}`
+        },
+        {
+            re: /^SMTP не настроен — код подтверждения: (.+)$/,
+            uk: (_, code) => `SMTP не налаштовано — код підтвердження: ${code}`,
+            en: (_, code) => `SMTP not configured — verification code: ${code}`
+        },
+        {
+            re: /^Код подтверждения отправлен на (.+)\. Проверьте почту\.$/,
+            uk: (_, email) => `Код підтвердження надіслано на ${email}. Перевірте пошту.`,
+            en: (_, email) => `Verification code sent to ${email}. Please check your inbox.`
+        },
+        {
+            re: /^Не удалось загрузить серверную историю: (.+)$/,
+            uk: (_, msg) => `Не вдалося завантажити серверну історію: ${msg}`,
+            en: (_, msg) => `Failed to load server history: ${msg}`
+        },
+        {
+            re: /^Не удалось сохранить модель: (.+)$/,
+            uk: (_, msg) => `Не вдалося зберегти модель: ${msg}`,
+            en: (_, msg) => `Failed to save model: ${msg}`
+        },
+        {
+            re: /^Не удалось сохранить настройку веб-поиска: (.+)$/,
+            uk: (_, msg) => `Не вдалося зберегти налаштування вебпошуку: ${msg}`,
+            en: (_, msg) => `Failed to save web search setting: ${msg}`
+        },
+        {
+            re: /^Не удалось сохранить настройку памяти: (.+)$/,
+            uk: (_, msg) => `Не вдалося зберегти налаштування пам’яті: ${msg}`,
+            en: (_, msg) => `Failed to save memory setting: ${msg}`
+        },
+        {
+            re: /^Не удалось очистить диалоги: (.+)$/,
+            uk: (_, msg) => `Не вдалося очистити діалоги: ${msg}`,
+            en: (_, msg) => `Failed to clear chats: ${msg}`
+        },
+        {
+            re: /^Не удалось переименовать диалог: (.+)$/,
+            uk: (_, msg) => `Не вдалося перейменувати діалог: ${msg}`,
+            en: (_, msg) => `Failed to rename chat: ${msg}`
+        },
+        {
+            re: /^Не удалось изменить закрепление: (.+)$/,
+            uk: (_, msg) => `Не вдалося змінити закріплення: ${msg}`,
+            en: (_, msg) => `Failed to update pin state: ${msg}`
+        },
+        {
+            re: /^Не удалось открыть предпросмотр: (.+)$/,
+            uk: (_, msg) => `Не вдалося відкрити попередній перегляд: ${msg}`,
+            en: (_, msg) => `Failed to open preview: ${msg}`
+        },
+        {
+            re: /^Не удалось закрыть полный экран: (.+)$/,
+            uk: (_, msg) => `Не вдалося закрити повний екран: ${msg}`,
+            en: (_, msg) => `Failed to exit fullscreen: ${msg}`
+        },
+        {
+            re: /^Не удалось развернуть окно: (.+)$/,
+            uk: (_, msg) => `Не вдалося розгорнути вікно: ${msg}`,
+            en: (_, msg) => `Failed to expand window: ${msg}`
         },
         {
             re: /^Доступно и проверено: (\d+)(?: из (\d+))? рабочих моделей\.$/,
@@ -501,9 +932,23 @@
 
     const nodeOriginalMap = new WeakMap();
     const attrOriginalMap = new WeakMap();
-    const ATTRS = ["placeholder", "title", "aria-label", "data-prompt"];
+    const ATTRS = ["placeholder", "title", "aria-label", "data-prompt", "data-refine-prompt"];
     let observer = null;
     let scheduled = false;
+
+    const UI_CHROME_IN_MESSAGE_SELECTOR = [
+        ".code-head",
+        ".diagram-card-head",
+        ".table-csv-btn",
+        ".code-runner-notice",
+        ".code-terminal-head",
+        ".code-terminal-input",
+        ".ag-generated-file-card",
+        ".diagram-head",
+        ".web-results > h3",
+        ".web-result-link",
+        ".web-result-price"
+    ].join(", ");
 
     function getSavedLang() {
         const raw = localStorage.getItem(LANG_KEY);
@@ -512,9 +957,16 @@
 
     function isProtectedElement(el) {
         if (!el) return true;
-        return Boolean(el.closest(
-            ".message-text, .ag-thought-body, .chat-title, .sidebar-file-meta strong, .sidebar-file-meta small, pre, code, textarea, input, script, style"
-        ));
+        if (el.closest("pre, code, .diagram-raw-source, .code-output, textarea, input, script, style, .katex")) {
+            return true;
+        }
+        if (el.closest(".ag-thought-body, .chat-title, .sidebar-file-meta strong, .sidebar-file-meta small")) {
+            return true;
+        }
+        if (el.closest(".message-text")) {
+            return !el.closest(UI_CHROME_IN_MESSAGE_SELECTOR);
+        }
+        return false;
     }
 
     function translateTextNode(node, lang) {
@@ -546,14 +998,15 @@
 
     function translateElementAttrs(el, lang) {
         if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
-        if (el.closest(".message-text, pre, code, script, style")) return;
+        if (el.closest("pre, code, .diagram-raw-source, .code-output, script, style")) return;
+        if (el.closest(".message-text") && !el.closest(UI_CHROME_IN_MESSAGE_SELECTOR)) return;
         let origAttrs = attrOriginalMap.get(el);
         for (const attr of ATTRS) {
             if (!el.hasAttribute(attr)) continue;
             let orig = origAttrs?.[attr];
             if (orig === undefined) {
                 const val = (el.getAttribute(attr) || "").trim();
-                if (!val || !PHRASES[val]) continue;
+                if (!val || (!PHRASES[val] && !translateDynamic(val, "en"))) continue;
                 if (!origAttrs) {
                     origAttrs = {};
                     attrOriginalMap.set(el, origAttrs);
@@ -562,8 +1015,9 @@
                 origAttrs[attr] = orig;
             }
             const entry = PHRASES[orig];
-            if (!entry) continue;
-            const next = lang === "ru" ? orig : (entry[lang] || orig);
+            const next = lang === "ru"
+                ? orig
+                : (entry ? (entry[lang] || orig) : (translateDynamic(orig, lang) || orig));
             if (el.getAttribute(attr) !== next) el.setAttribute(attr, next);
         }
     }

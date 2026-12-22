@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1439,4 +1439,40 @@ test("39. v1.8.0 workspace tools: share links, projects/prompts prefs, folderId,
         else process.env.SUPABASE_URL = prevSupa;
         await rm(tempDir, { recursive: true, force: true });
     }
+});
+
+test("40. v2.0.0 i18n completeness: covers Canvas, diagrams, runner, slash commands, account modals, and event hooks", async () => {
+    const [i18nSrc, workspaceSrc, uiSrc, pkgRaw] = await Promise.all([
+        readFile(new URL("../public/scripts/i18n.js", import.meta.url), "utf8"),
+        readFile(new URL("../public/scripts/workspace-tools.js", import.meta.url), "utf8"),
+        readFile(new URL("../public/scripts/ui-controls.js", import.meta.url), "utf8"),
+        readFile(new URL("../package.json", import.meta.url), "utf8")
+    ]);
+    assert.equal(JSON.parse(pkgRaw).version, "2.0.0");
+
+    for (const phrase of [
+        "Режим Canvas",
+        "Исправить",
+        "Улучшить UI",
+        "Скачать таблицу как CSV (Excel)",
+        "Открыть в Canvas",
+        "Схема ответа",
+        "Копировать описание",
+        "Сменить имя профиля",
+        "Смена электронной почты",
+        "Смена пароля",
+        "Лимиты API",
+        "Остановить генерацию",
+        "Продолжаю…",
+        "Копия диалога файлом",
+        "Поиск по диалогам, сообщениям и файлам"
+    ]) {
+        assert.ok(i18nSrc.includes(`"${phrase}"`), `Missing i18n phrase: ${phrase}`);
+    }
+
+    assert.match(i18nSrc, /data-refine-prompt/);
+    assert.match(i18nSrc, /UI_CHROME_IN_MESSAGE_SELECTOR/);
+    assert.match(uiSrc, /forma:language-changed/);
+    assert.match(workspaceSrc, /forma:language-changed/);
+    assert.match(workspaceSrc, /titles:\s*\{\s*ru:/);
 });

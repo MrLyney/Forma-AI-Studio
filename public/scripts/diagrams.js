@@ -307,13 +307,14 @@
                     const type = ["bar", "line", "pie", "doughnut"].includes(String(obj.type || "").toLowerCase())
                         ? String(obj.type).toLowerCase()
                         : "bar";
+                    const tr = typeof window.formaT === "function" ? window.formaT : (s) => s;
                     const datasets = Array.isArray(obj.datasets) && obj.datasets.length
                         ? obj.datasets.map((ds, i) => ({
-                            label: String(ds.label || `Серия ${i + 1}`),
+                            label: String(ds.label || tr(`Серия ${i + 1}`)),
                             data: Array.isArray(ds.data) ? ds.data.map((v) => Number(v) || 0) : []
                         }))
                         : Array.isArray(obj.values)
-                            ? [{ label: String(obj.seriesLabel || "Значение"), data: obj.values.map((v) => Number(v) || 0) }]
+                            ? [{ label: String(obj.seriesLabel || tr("Значение")), data: obj.values.map((v) => Number(v) || 0) }]
                             : [];
                     if (datasets.length) {
                         return { type, title: String(obj.title || ""), labels: obj.labels.map(String), datasets };
@@ -330,11 +331,12 @@
                 : null;
         }).filter(Boolean);
         if (!parsed.length) return null;
+        const tr = typeof window.formaT === "function" ? window.formaT : (s) => s;
         return {
             type: "bar",
             title: "",
             labels: parsed.map((x) => x.label),
-            datasets: [{ label: "Значение", data: parsed.map((x) => x.value) }]
+            datasets: [{ label: tr("Значение"), data: parsed.map((x) => x.value) }]
         };
     }
 

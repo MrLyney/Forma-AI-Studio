@@ -296,7 +296,8 @@
         const detail = event.detail || {};
         const btn = document.getElementById("agModelButton");
         if (btn && detail.model) {
-            btn.title = `Модель: ${detail.model} · Режим: ${detail.thinkingStrength || "medium"}${detail.reason ? ` (${detail.reason})` : ""}`;
+            const raw = `Модель: ${detail.model} · Режим: ${detail.thinkingStrength || "medium"}${detail.reason ? ` (${detail.reason})` : ""}`;
+            btn.title = typeof window.formaT === "function" ? window.formaT(raw) : raw;
         }
     });
     document.getElementById("settingsModelSelect")?.addEventListener("change", (event) => {
@@ -751,7 +752,8 @@
             btn.className = `ag-context-item${item.danger ? " is-danger" : ""}`;
             btn.setAttribute("role", "menuitem");
             btn.innerHTML = `<i class="${item.icon}" aria-hidden="true"></i><span></span>`;
-            btn.querySelector("span").textContent = item.label;
+            const localizedLabel = typeof window.formaT === "function" ? window.formaT(item.label) : item.label;
+            btn.querySelector("span").textContent = localizedLabel;
             btn.addEventListener("click", (ev) => {
                 ev.stopPropagation();
                 closeContextMenu();
@@ -796,11 +798,12 @@
     }
 
     function openContextForElement(target, x, y) {
+        const tr = typeof window.formaT === "function" ? window.formaT : (s) => s;
         const chatRow = target.closest?.(".chat-row");
         if (chatRow) {
-            const title = chatRow.querySelector(".chat-title")?.textContent?.trim() || "Диалог";
+            const title = chatRow.querySelector(".chat-title")?.textContent?.trim() || tr("Диалог");
             const pinBtn = chatRow.querySelector('.chat-action[data-action="pin"]');
-            const isPinned = pinBtn?.title?.toLowerCase().includes("откреп") || Boolean(pinBtn?.querySelector(".fa-thumbtack-slash"));
+            const isPinned = Boolean(pinBtn?.querySelector(".fa-thumbtack-slash"));
             openContextMenu(x, y, title, [
                 { icon: "fa-regular fa-message", label: "Открыть диалог", onClick: () => chatRow.querySelector('[data-action="open"]')?.click() },
                 { icon: isPinned ? "fa-solid fa-thumbtack-slash" : "fa-solid fa-thumbtack", label: isPinned ? "Открепить" : "Закрепить", onClick: () => pinBtn?.click() },
@@ -913,24 +916,29 @@
     let usageSnapshot = null;
     let usageTimer = 0;
 
-    function formatResetCountdown(secTotal) {
+    function formatResetCountdown(secTotal, lang = "ru") {
         const s = Math.max(0, Math.round(Number(secTotal) || 0));
+        const units = lang === "en"
+            ? { d: "d", h: "h", m: "m", s: "s" }
+            : lang === "uk"
+                ? { d: "д", h: "г", m: "хв", s: "с" }
+                : { d: "д", h: "ч", m: "м", s: "с" };
         if (s >= 86400) {
             const d = Math.floor(s / 86400);
             const h = Math.floor((s % 86400) / 3600);
-            return `${d}д ${h}ч`;
+            return `${d}${units.d} ${h}${units.h}`;
         }
         if (s >= 3600) {
             const h = Math.floor(s / 3600);
             const m = Math.floor((s % 3600) / 60);
-            return `${h}ч ${m}м`;
+            return `${h}${units.h} ${m}${units.m}`;
         }
         if (s >= 60) {
             const m = Math.floor(s / 60);
             const sec = s % 60;
-            return `${m}м ${sec}с`;
+            return `${m}${units.m} ${sec}${units.s}`;
         }
-        return `${s}с`;
+        return `${s}${units.s}`;
     }
 
     function applyRingProgress(circleEl, pct, circumference) {
@@ -976,8 +984,8 @@
         }
         if (usageDailyPct) usageDailyPct.textContent = `${dayPct}% ${leftWord}`;
         if (usageMinutePct) usageMinutePct.textContent = `${minPct}% ${leftWord}`;
-        if (usageDailyReset) usageDailyReset.textContent = `${resetPrefix}${formatResetCountdown(dayReset)}`;
-        if (usageMinuteReset) usageMinuteReset.textContent = `${resetPrefix}${formatResetCountdown(minReset)}`;
+        if (usageDailyReset) usageDailyReset.textContent = `${resetPrefix}${formatResetCountdown(dayReset, lang)}`;
+        if (usageMinuteReset) usageMinuteReset.textContent = `${resetPrefix}${formatResetCountdown(minReset, lang)}`;
 
         applyRingProgress(usageDailyRing, dayPct, 56.55);
         applyRingProgress(usageMinuteRing, minPct, 56.55);
@@ -1028,6 +1036,7 @@
     });
 
     window.addEventListener("forma:usage-updated", refreshUsageLimits);
+    window.addEventListener("forma:language-changed", () => { if (usageSnapshot) renderUsageSnapshot(usageSnapshot); });
     window.addEventListener("forma:lang-changed", () => { if (usageSnapshot) renderUsageSnapshot(usageSnapshot); });
 
     // Initial background sync for the mini top-right ring

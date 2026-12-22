@@ -26,9 +26,10 @@ function selectSettingsTab(tabName) {
         appearance: ["Внешний вид", "Тема оформления и цветовой акцент студии"],
         account: ["Аккаунт", "Имя профиля, почта и смена пароля с подтверждением по коду"]
     };
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     const [title, subtitle] = titles[tabName] || titles.neural;
-    document.getElementById("settingsTitle").textContent = title;
-    if (settingsSubtitle) settingsSubtitle.textContent = subtitle;
+    document.getElementById("settingsTitle").textContent = tr(title);
+    if (settingsSubtitle) settingsSubtitle.textContent = tr(subtitle);
 
     if (tabName === "neural") {
         window.dispatchEvent(new CustomEvent("forma:neural-start"));
@@ -79,10 +80,11 @@ function closeSettingsModelDropdown() {
 
 function syncSettingsModelDropdown() {
     if (!modelSetting || !modelDropdownBtn || !modelDropdownLabel || !modelDropdownMenu) return;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     const options = [...modelSetting.options];
     const selected = options.find((o) => o.value === modelSetting.value) || options[0];
     modelDropdownBtn.disabled = Boolean(modelSetting.disabled);
-    modelDropdownLabel.textContent = selected ? selected.textContent : "Проверка моделей…";
+    modelDropdownLabel.textContent = selected ? tr(selected.textContent) : tr("Проверка моделей…");
     modelDropdownMenu.replaceChildren();
     options.forEach((opt, index) => {
         if (!opt.value) return;
@@ -96,8 +98,8 @@ function syncSettingsModelDropdown() {
             <span class="ag-menu-text"><strong></strong><small></small></span>
             <i class="fa-solid fa-check ag-menu-check" aria-hidden="true"></i>
         `;
-        item.querySelector("strong").textContent = opt.value === "auto" ? "Авто" : (modelObj ? modelObj.name : opt.textContent);
-        item.querySelector("small").textContent = opt.value === "auto" ? "Умный выбор модели под задачу" : opt.value;
+        item.querySelector("strong").textContent = opt.value === "auto" ? tr("Авто") : (modelObj ? modelObj.name : tr(opt.textContent));
+        item.querySelector("small").textContent = opt.value === "auto" ? tr("Умный выбор модели под задачу") : opt.value;
         item.addEventListener("click", () => {
             closeSettingsModelDropdown();
             if (opt.value !== modelSetting.value) {
@@ -149,20 +151,21 @@ function syncAiSettings(user = window.formaUser) {
 async function selectVerifiedModel(requestedModel) {
     if (!requestedModel || !modelSetting) return;
     const previousModel = window.formaUser?.preferences?.model || modelSetting.value;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     modelSetting.disabled = true;
     syncSettingsModelDropdown();
-    modelStatus.textContent = `Переключаю на ${requestedModel}…`;
+    modelStatus.textContent = tr(`Переключаю на ${requestedModel}…`);
     try {
         const user = await window.formaUpdatePreferences({ model: requestedModel });
         modelSetting.value = user.preferences.model;
-        modelStatus.textContent = user.preferences.model === "auto"
+        modelStatus.textContent = tr(user.preferences.model === "auto"
             ? "Активный режим: Авто (умный подбор модели)"
-            : `Активная модель: ${user.preferences.model} (проверено API)`;
+            : `Активная модель: ${user.preferences.model} (проверено API)`);
         renderVerifiedCards(user.preferences.model);
         window.dispatchEvent(new CustomEvent("forma:composer-model-sync", { detail: { model: user.preferences.model } }));
     } catch (error) {
         modelSetting.value = previousModel;
-        modelStatus.textContent = "Не удалось сохранить модель: " + error.message;
+        modelStatus.textContent = tr("Не удалось сохранить модель: " + error.message);
     } finally {
         modelSetting.disabled = false;
         syncSettingsModelDropdown();
@@ -171,12 +174,13 @@ async function selectVerifiedModel(requestedModel) {
 
 function renderVerifiedCards(activeModelId = window.formaUser?.preferences?.model || "") {
     if (!verifiedGrid) return;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     verifiedGrid.replaceChildren();
     verifiedModelsList.forEach((m) => {
         const card = document.createElement("button");
         card.type = "button";
         card.className = "settings-model-card" + (m.id === activeModelId ? " active" : "");
-        const latency = m.latencyMs ? `${m.latencyMs} мс` : "OK";
+        const latency = m.latencyMs ? tr(`${m.latencyMs} мс`) : "OK";
         card.innerHTML = `
             <div class="settings-model-card-top">
                 <span class="settings-model-dot"></span>
@@ -196,19 +200,20 @@ function renderVerifiedCards(activeModelId = window.formaUser?.preferences?.mode
 async function loadModelCatalog(force = false) {
     if (!modelSetting || modelCatalogLoading || !window.formaUser || window.formaUser.isGuest) return;
     if (modelCatalogLoaded && !force) return;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     modelCatalogLoading = true;
     modelSetting.disabled = true;
     if (modelRetry) modelRetry.classList.add("is-spinning");
-    modelStatus.textContent = "Проверяю доступность моделей на вашем API-ключе…";
+    modelStatus.textContent = tr("Проверяю доступность моделей на вашем API-ключе…");
     try {
         const response = await fetch(force ? "/api/models?force=1" : "/api/models");
         const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Не удалось проверить модели.");
+        if (!response.ok) throw new Error(data.error || tr("Не удалось проверить модели."));
         if (!Array.isArray(data.models) || !data.models.length) {
-            throw new Error("На этом API-ключе не найдено доступных рабочих моделей.");
+            throw new Error(tr("На этом API-ключе не найдено доступных рабочих моделей."));
         }
         verifiedModelsList = data.models;
-        const autoOption = new Option("Авто (умный подбор)", "auto");
+        const autoOption = new Option(tr("Авто (умный подбор)"), "auto");
         modelSetting.replaceChildren(autoOption, ...data.models.map((m) => new Option(`${m.name} (${m.id})`, m.id)));
         modelCatalogLoaded = true;
         const savedModel = window.formaUser?.preferences?.model || "";
@@ -218,10 +223,10 @@ async function loadModelCatalog(force = false) {
             syncAiSettings();
         }
         const total = data.totalProbed ? ` из ${data.totalProbed}` : "";
-        modelStatus.textContent = `Доступно и проверено: ${data.models.length}${total} рабочих моделей.`;
+        modelStatus.textContent = tr(`Доступно и проверено: ${data.models.length}${total} рабочих моделей.`);
         window.dispatchEvent(new CustomEvent("forma:models-verified", { detail: { models: data.models } }));
     } catch (error) {
-        modelStatus.textContent = error.message;
+        modelStatus.textContent = tr(error.message);
     } finally {
         modelCatalogLoading = false;
         if (modelRetry) modelRetry.classList.remove("is-spinning");
@@ -689,7 +694,7 @@ function renderAccentGrid() {
                 <i class="fa-solid fa-check accent-option-check"></i>
             </div>
         `;
-        card.querySelector("strong").textContent = theme.name;
+        card.querySelector("strong").textContent = typeof window.formaT === "function" ? window.formaT(theme.name) : theme.name;
         card.addEventListener("click", () => {
             window.formaSelectAccent?.(theme.name);
             syncThemeCards();
@@ -701,6 +706,13 @@ function renderAccentGrid() {
 
 window.addEventListener("DOMContentLoaded", renderAccentGrid);
 renderAccentGrid();
+window.addEventListener("forma:language-changed", () => {
+    const activeTab = document.querySelector(".settings-tab.active")?.dataset?.tab;
+    if (settingsDialog?.open && activeTab) selectSettingsTab(activeTab);
+    syncSettingsModelDropdown();
+    renderVerifiedCards();
+    renderAccentGrid();
+});
 
 function syncThemeCards() {
     const activeAccent = window.formaGetActiveAccent?.();

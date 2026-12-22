@@ -70,16 +70,17 @@ window.formaUpdatePreferences = async (preferences) => {
 function setCurrentUser(user) {
     window.formaUser = user;
     const isGuest = user?.isGuest === true;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     document.body.classList.toggle("guest-mode", isGuest);
-    accountLabel.textContent = isGuest ? "Гость" : user?.username || "Аккаунт";
-    document.getElementById("accountSubLabel").textContent = isGuest ? "Гостевой режим" : user?.email || "Нажми, чтобы войти";
-    document.getElementById("accountMenuName").textContent = isGuest ? "Гостевой режим" : user?.username || "Аккаунт";
-    document.getElementById("accountMenuEmail").textContent = isGuest ? "Войди, чтобы сохранить историю" : user?.email || "Локальный профиль";
-    document.getElementById("accountCardName").textContent = isGuest ? "Гостевой режим" : user?.username || "Аккаунт";
-    document.getElementById("accountCardEmail").textContent = isGuest ? "Войди, чтобы сохранить историю" : user?.email || "Локальный профиль";
-    document.getElementById("accountCardUsername").textContent = isGuest ? "Гость" : user?.username || "Аккаунт";
-    document.getElementById("accountCardEmailDetail").textContent = isGuest ? "Не указана" : user?.email || "Не указана";
-    accountButton.title = isGuest ? "Гостевой режим — войти в аккаунт" : user ? `${user.username} · ${user.email}` : "Войти в аккаунт";
+    accountLabel.textContent = isGuest ? tr("Гость") : user?.username || tr("Аккаунт");
+    document.getElementById("accountSubLabel").textContent = isGuest ? tr("Гостевой режим") : user?.email || tr("Нажми, чтобы войти");
+    document.getElementById("accountMenuName").textContent = isGuest ? tr("Гостевой режим") : user?.username || tr("Аккаунт");
+    document.getElementById("accountMenuEmail").textContent = isGuest ? tr("Войди, чтобы сохранить историю") : user?.email || tr("Локальный профиль");
+    document.getElementById("accountCardName").textContent = isGuest ? tr("Гостевой режим") : user?.username || tr("Аккаунт");
+    document.getElementById("accountCardEmail").textContent = isGuest ? tr("Войди, чтобы сохранить историю") : user?.email || tr("Локальный профиль");
+    document.getElementById("accountCardUsername").textContent = isGuest ? tr("Гость") : user?.username || tr("Аккаунт");
+    document.getElementById("accountCardEmailDetail").textContent = isGuest ? tr("Не указана") : user?.email || tr("Не указана");
+    accountButton.title = isGuest ? tr("Гостевой режим — войти в аккаунт") : user ? `${user.username} · ${user.email}` : tr("Войти в аккаунт");
     accountMenu.querySelector('[data-account-action="signin"]').hidden = !isGuest;
     accountMenu.querySelector('[data-account-action="preferences"]').hidden = isGuest || !user;
     accountMenu.querySelector('[data-account-action="memory"]').hidden = isGuest || !user;
@@ -130,12 +131,13 @@ function showAuth(register = false) {
         regHint.hidden = true;
         regHint.textContent = "";
     }
-    document.getElementById("accountDialogTitle").textContent = register ? "Создай аккаунт" : "С возвращением";
-    document.getElementById("authDescription").textContent = register
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+    document.getElementById("accountDialogTitle").textContent = tr(register ? "Создай аккаунт" : "С возвращением");
+    document.getElementById("authDescription").textContent = tr(register
         ? "Аккаунт и данные Forma хранятся локально на этом компьютере."
-        : "Войдите, чтобы открыть свои диалоги и настройки.";
+        : "Войдите, чтобы открыть свои диалоги и настройки.");
     accountDialog.setAttribute("aria-labelledby", "accountDialogTitle");
-    document.getElementById("accountDialogClose")?.setAttribute("aria-label", register ? "Закрыть окно регистрации" : "Закрыть окно входа");
+    document.getElementById("accountDialogClose")?.setAttribute("aria-label", tr(register ? "Закрыть окно регистрации" : "Закрыть окно входа"));
     if (!accountDialog.open) accountDialog.showModal();
     (register ? registerForm : loginForm).querySelector("input")?.focus();
 }
@@ -160,9 +162,10 @@ function renderPreferenceStep(direction = "next") {
             button.setAttribute("aria-pressed", String(button.dataset.value === selectedPreferences[group.dataset.preferenceGroup]));
         }
     });
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     const questionNumber = preferenceStep + 1;
     const percentage = Math.round((questionNumber / preferenceGroups.length) * 100);
-    document.getElementById("preferenceProgressText").textContent = `Вопрос ${questionNumber} из ${preferenceGroups.length}`;
+    document.getElementById("preferenceProgressText").textContent = tr(`Вопрос ${questionNumber} из ${preferenceGroups.length}`);
     document.getElementById("preferenceProgressPercent").textContent = `${percentage}%`;
     document.getElementById("preferenceProgressBar").style.width = `${percentage}%`;
     updatePreferenceButton();
@@ -185,9 +188,10 @@ function showOnboarding(user, isFirstSetup = false) {
     clearErrors();
     authView.hidden = true;
     onboardingView.hidden = false;
-    document.getElementById("onboardingTitle").textContent = isFirstSetup ? "Настроим Forma" : "Персонализация";
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+    document.getElementById("onboardingTitle").textContent = tr(isFirstSetup ? "Настроим Forma" : "Персонализация");
     accountDialog.setAttribute("aria-labelledby", "onboardingTitle");
-    document.getElementById("accountDialogClose")?.setAttribute("aria-label", "Закрыть окно персонализации");
+    document.getElementById("accountDialogClose")?.setAttribute("aria-label", tr("Закрыть окно персонализации"));
     const existing = user?.preferences || {};
     preferenceStep = 0;
     preferenceAnimating = false;
@@ -455,7 +459,23 @@ accountMenu.addEventListener("click", async (event) => {
         resolveAccountReady(null);
         showAuth(false);
         const message = document.getElementById("loginError");
-        message.textContent = error.message;
+        message.textContent = typeof window.formaT === "function" ? window.formaT(error.message) : error.message;
         message.hidden = false;
     }
 })();
+
+window.addEventListener("forma:language-changed", () => {
+    if (typeof window.formaUser !== "undefined") setCurrentUser(window.formaUser);
+    if (onboardingView && !onboardingView.hidden) {
+        document.getElementById("onboardingTitle").textContent = (window.formaT || ((s) => s))(
+            onboardingForNewSession ? "Настроим Forma" : "Персонализация"
+        );
+        renderPreferenceStep("next");
+    } else if (accountDialog?.open && authView && !authView.hidden) {
+        const tr = window.formaT || ((s) => s);
+        document.getElementById("accountDialogTitle").textContent = tr(registering ? "Создай аккаунт" : "С возвращением");
+        document.getElementById("authDescription").textContent = tr(registering
+            ? "Аккаунт и данные Forma хранятся локально на этом компьютере."
+            : "Войдите, чтобы открыть свои диалоги и настройки.");
+    }
+});

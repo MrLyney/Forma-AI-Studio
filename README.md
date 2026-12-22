@@ -4,10 +4,10 @@
 
 **Локальная и облачная AI-студия на Node.js и Google Gemini API с 3D-интерфейсом, живым веб-поиском, песочницей для кода и проверяемыми источниками.**
 
-[![Latest Release v1.8.0](https://img.shields.io/badge/release-v1.8.0-e5e7eb?style=flat-square&labelColor=111318)](https://github.com/Glieb4ik/Forma-AI-Studio/releases/tag/v1.8.0)
+[![Latest Release v2.0.0](https://img.shields.io/badge/release-v2.0.0-e5e7eb?style=flat-square&labelColor=111318)](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v2.0.0)
 [![Node.js 22.5+](https://img.shields.io/badge/node-%3E%3D22.5-e5e7eb?style=flat-square&labelColor=111318)](https://nodejs.org/)
 [![Express 5](https://img.shields.io/badge/express-5.x-e5e7eb?style=flat-square&labelColor=111318)](https://expressjs.com/)
-[![Tests 56/56](https://img.shields.io/badge/tests-56%20passed-e5e7eb?style=flat-square&labelColor=111318)](#скрипты-и-проверки)
+[![Tests 57/57](https://img.shields.io/badge/tests-57%20passed-e5e7eb?style=flat-square&labelColor=111318)](#скрипты-и-проверки)
 [![License](https://img.shields.io/badge/license-Proprietary-e5e7eb?style=flat-square&labelColor=111318)](LICENSE)
 
 [**Открыть публичную бету**](https://forma-ai-studio.oakyak32.chatgpt.site/) &nbsp;·&nbsp;
@@ -223,7 +223,7 @@ Forma-AI-Studio/
 │   └── styles/                   # Темы, анимации, композиция, rich-блоки и адаптивность
 ├── ai-docs/                      # Техническая документация для разработчиков
 ├── assets/icons/                 # Монохромные векторные иконки для README
-├── test/                         # 56 автоматических тестов
+├── test/                         # 57 автоматических тестов
 └── screenshots/                  # Скриншоты интерфейса для README
 ```
 
@@ -233,7 +233,7 @@ Forma-AI-Studio/
 | :--- | :--- |
 | `npm start` | Запуск продакшен-сервера (`node src/server/app.js`) |
 | `npm run dev` / `npm run ai` | Режим разработки с автоперезагрузкой (`nodemon` + `browser-sync`) |
-| `npm test` | Прогон всех **56** модульных и интеграционных тестов (`node --test`) |
+| `npm test` | Прогон всех **57** модульных и интеграционных тестов (`node --test`) |
 
 ### Документация
 
@@ -247,7 +247,12 @@ Forma-AI-Studio/
 
 <h2 id="история-изменений"><img src="assets/icons/changelog.svg" width="22" height="22" align="absmiddle" alt="" /> История изменений</h2>
 
-### [`v1.8.0`](https://github.com/Glieb4ik/Forma-AI-Studio/releases/tag/v1.8.0) — Interactive Canvas, Workspace & Research Suite *(актуальный релиз)*
+### [`v2.0.0`](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v2.0.0) — Full Multilingual UI, Media Showcase & Polish *(актуальный релиз)*
+
+- **Полная локализация всех новых интерфейсов (RU / UK / EN)**: адаптированы боковые панели *Canvas* (*Превью ↔ Код*, быстрые правки `data-refine-prompt`) и *Обзора*, карточки SVG-диаграмм и графиков (`DIAGRAM` / `CHART`), экспорт таблиц CSV, консоль выполнения кода, меню слэш-команд `/`, контекстные меню, модальные окна смены имени/почты/пароля, поповер лимитов API, follow-up подсказки, уведомления и счётчики 3D-графа «Нейросвязь» (включая живое обновление при смене языка без перезагрузки).
+- **Обновлённая галерея документации**: добавлены полноэкранные скриншоты веб-поиска с обзорной боковой панелью и источниками, живого Canvas, Mermaid-схем, CSV-таблиц и 3D-графа «Нейросвязь», актуализирован список функций (**57 из 57** автотестов).
+
+### [`v1.8.0`](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v1.8.0) — Interactive Canvas, Workspace & Research Suite
 
 - **Интерактивный боковой Canvas**: вкладки *Превью ↔ Код*, редактирование на лету, кнопки быстрого рефакторинга (*Исправить*, *Улучшить UI*, *Адаптив*, *Сократить*), копирование и скачивание файлов.
 - **Диаграммы, графики и CSV-экспорт**: векторная SVG-отрисовка **`mermaid`** (flowchart / sequenceDiagram) и **`chart`** (bar / line / pie / doughnut), кнопка скачивания **SVG**, экспорт любой таблицы ответа в **CSV** (UTF-8 BOM для Excel) и контекстные follow-up подсказки после ответа.

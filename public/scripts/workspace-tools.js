@@ -1,21 +1,86 @@
 /* Composer Compare toggle, Slash / commands, and Ctrl+K search focus */
 (() => {
     const BUILTIN_SLASH_COMMANDS = [
-        { slash: "review", title: "Код-ревью", prompt: "Проведи тщательное ревью этого кода: найди баги, узкие места и предложи улучшения:\n\n" },
-        { slash: "fix", title: "Исправить ошибки", prompt: "Найди причину ошибки и выдай рабочий исправленный вариант:\n\n" },
-        { slash: "tldr", title: "Краткая выжимка", prompt: "Сожми этот текст до 3–5 главных тезисов без воды:\n\n" },
-        { slash: "table", title: "Сравнительная таблица", prompt: "Сравни ключевые параметры в виде аккуратной Markdown-таблицы:\n\n" },
-        { slash: "diagram", title: "Блок-схема (Mermaid)", prompt: "Построй наглядную mermaid-диаграмму процесса или архитектуры для:\n\n" },
-        { slash: "chart", title: "График (Chart SVG)", prompt: "Визуализируй следующие данные в виде графика (блок chart JSON):\n\n" },
-        { slash: "copychat", title: "Копия диалога файлом", prompt: "Сделай полную копию этого диалога и выдай готовый файл для скачивания." },
-        { slash: "translate", title: "Перевод (RU ↔ EN)", prompt: "Сделай точный естественный перевод текста с сохранением смысла и стиля:\n\n" }
+        {
+            slash: "review",
+            titles: { ru: "Код-ревью", uk: "Код-рев’ю", en: "Code review" },
+            prompts: {
+                ru: "Проведи тщательное ревью этого кода: найди баги, узкие места и предложи улучшения:\n\n",
+                uk: "Проведи ретельне рев’ю цього коду: знайди баги, вузькі місця та запропонуй покращення:\n\n",
+                en: "Conduct a thorough code review: find bugs, bottlenecks, and suggest improvements:\n\n"
+            }
+        },
+        {
+            slash: "fix",
+            titles: { ru: "Исправить ошибки", uk: "Виправити помилки", en: "Fix bugs" },
+            prompts: {
+                ru: "Найди причину ошибки и выдай рабочий исправленный вариант:\n\n",
+                uk: "Знайди причину помилки та надай робочий виправлений варіант:\n\n",
+                en: "Find the root cause of this bug and provide a working fix:\n\n"
+            }
+        },
+        {
+            slash: "tldr",
+            titles: { ru: "Краткая выжимка", uk: "Коротка вижимка", en: "Summarize (TL;DR)" },
+            prompts: {
+                ru: "Сожми этот текст до 3–5 главных тезисов без воды:\n\n",
+                uk: "Стисни цей текст до 3–5 головних тез без води:\n\n",
+                en: "Distill this text into 3–5 crisp key takeaways with no fluff:\n\n"
+            }
+        },
+        {
+            slash: "table",
+            titles: { ru: "Сравнительная таблица", uk: "Порівняльна таблиця", en: "Comparison table" },
+            prompts: {
+                ru: "Сравни ключевые параметры в виде аккуратной Markdown-таблицы:\n\n",
+                uk: "Порівняй ключові параметри у вигляді охайної Markdown-таблиці:\n\n",
+                en: "Compare the key specs and options in a clean Markdown table:\n\n"
+            }
+        },
+        {
+            slash: "diagram",
+            titles: { ru: "Блок-схема (Mermaid)", uk: "Блок-схема (Mermaid)", en: "Flowchart (Mermaid)" },
+            prompts: {
+                ru: "Построй наглядную mermaid-диаграмму процесса или архитектуры для:\n\n",
+                uk: "Побудуй наочну mermaid-діаграму процесу або архітектури для:\n\n",
+                en: "Build a clear Mermaid flowchart or architecture diagram for:\n\n"
+            }
+        },
+        {
+            slash: "chart",
+            titles: { ru: "График (Chart SVG)", uk: "Графік (Chart SVG)", en: "Chart (Chart SVG)" },
+            prompts: {
+                ru: "Визуализируй следующие данные в виде графика (блок chart JSON):\n\n",
+                uk: "Візуалізуй наведені дані у вигляді графіка (блок chart JSON):\n\n",
+                en: "Visualize the following data as a chart (chart JSON block):\n\n"
+            }
+        },
+        {
+            slash: "copychat",
+            titles: { ru: "Копия диалога файлом", uk: "Копія діалогу файлом", en: "Export chat copy" },
+            prompts: {
+                ru: "Сделай полную копию этого диалога и выдай готовый файл для скачивания.",
+                uk: "Зроби повну копію цього діалогу та надай готовий файл для завантаження.",
+                en: "Create a full copy of this chat and provide it as a downloadable file."
+            }
+        },
+        {
+            slash: "translate",
+            titles: { ru: "Перевод (RU ↔ EN)", uk: "Переклад (UK ↔ EN)", en: "Translate" },
+            prompts: {
+                ru: "Сделай точный естественный перевод текста с сохранением смысла и стиля:\n\n",
+                uk: "Зроби точний природний переклад тексту зі збереженням змісту й стилю:\n\n",
+                en: "Translate this text accurately and naturally while preserving meaning and tone:\n\n"
+            }
+        }
     ];
 
     // 1. Compare Mode Toggle
     const compareToggle = document.getElementById("agCompareToggle");
     compareToggle?.addEventListener("click", () => {
         if (window.formaUser?.isGuest) {
-            window.formaShowToast?.("Сравнение двух моделей доступно после входа в аккаунт.");
+            const msg = "Сравнение двух моделей доступно после входа в аккаунт.";
+            window.formaShowToast?.(window.formaT ? window.formaT(msg) : msg);
             window.dispatchEvent(new CustomEvent("forma:require-account"));
             return;
         }
@@ -46,8 +111,14 @@
     let slashFiltered = [];
 
     function getAllSlashCommands() {
+        const lang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+        const localizedBuiltins = BUILTIN_SLASH_COMMANDS.map((c) => ({
+            slash: c.slash,
+            title: c.titles[lang] || c.titles.ru,
+            prompt: c.prompts[lang] || c.prompts.ru
+        }));
         const custom = window.formaUser?.preferences?.savedPrompts || [];
-        return [...custom, ...BUILTIN_SLASH_COMMANDS];
+        return [...custom, ...localizedBuiltins];
     }
 
     function closeSlashMenu() {
@@ -123,5 +194,12 @@
 
     document.addEventListener("click", (e) => {
         if (slashMenu && !slashMenu.hidden && !e.target.closest("#composer")) closeSlashMenu();
+    });
+
+    window.addEventListener("forma:language-changed", () => {
+        if (slashMenu && !slashMenu.hidden && messageInput) {
+            const m = messageInput.value.match(/^\/([a-zA-Z0-9а-яА-ЯёЁ_-]{0,24})$/);
+            if (m) renderSlashMenu(m[1]);
+        }
     });
 })();
