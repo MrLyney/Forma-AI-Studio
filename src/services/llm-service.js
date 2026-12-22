@@ -822,7 +822,7 @@ Extract ONLY facts, dates, metrics, technical specs, versions, and entity attrib
 User question: "${String(message || "").slice(0, 600)}"
 
 Sources:
-${String(formattedSources).slice(0, 18000)}
+${String(formattedSources).slice(0, 28000)}
 
 RULES:
 1. EVERY claim MUST reference an exact source_id (like "S1", "S2") and copy a VERBATIM substring from that source chunk into exact_quote (>= 12 characters, exact match).
@@ -837,7 +837,7 @@ RULES:
                     temperature: 0.0,
                     responseMimeType: "application/json",
                     responseSchema: FACT_EXTRACTION_SCHEMA,
-                    maxOutputTokens: 2048
+                    maxOutputTokens: 4096
                 }
             }));
             const rawText = String(response?.text || "").trim();

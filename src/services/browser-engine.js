@@ -41,6 +41,27 @@ export function findBrowserExecutable() {
     return "";
 }
 
+/**
+ * Decodes legacy Google News RSS base64 article tokens (`CBMi...` / `CAIi...`) to the publisher URL in 0ms.
+ */
+export function decodeGoogleNewsUrlFast(rawUrl = "") {
+    try {
+        const u = new URL(String(rawUrl || "").trim());
+        if (!/^news\.google\.com$/i.test(u.hostname)) return "";
+        const m = /\/(?:rss\/)?articles\/([A-Za-z0-9_-]+)/i.exec(u.pathname);
+        if (!m?.[1]) return "";
+        const padded = m[1].replace(/-/g, "+").replace(/_/g, "/");
+        const decoded = Buffer.from(padded, "base64").toString("latin1");
+        const urlMatch = /(https?:\/\/[a-z0-9.-]+\.[a-z]{2,}[^\s"'<>\x00-\x1f\x7f]*)/i.exec(decoded);
+        if (!urlMatch?.[1]) return "";
+        const candidate = urlMatch[1].replace(/[^\x20-\x7e]+$/g, "").replace(/[.,;:!?)]+$/, "");
+        if (/news\.google\.com/i.test(candidate)) return "";
+        return safePublicUrl(candidate, { allowHttp: true }) || "";
+    } catch {
+        return "";
+    }
+}
+
 export function decodeHtmlEntities(str) {
     return String(str || "")
         .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
@@ -437,8 +458,8 @@ export function extractMainContentFromHtml(html, url = "") {
             [
                 metadata.description && !plain.includes(metadata.description.slice(0, 60)) ? metadata.description : "",
                 metadata.structuredPrice ? `Цена (Schema.org): ${metadata.structuredPrice}` : "",
-                plain,
-                tables.length ? `\nТаблицы на странице:\n${tables.slice(0, 2).join("\n\n")}` : ""
+                tables.length ? `Таблицы на странице:\n${tables.slice(0, 3).join("\n\n")}` : "",
+                plain
             ].filter(Boolean).join("\n\n"),
             20_000
         ),
@@ -465,7 +486,8 @@ export function extractRelevantExcerpts(text, query = "", maxChars = 3200) {
         .filter((t) => t.length >= 3);
     if (!tokens.length) return clean.slice(0, maxChars);
 
-    const paragraphs = clean.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+    const rawBlocks = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+    const paragraphs = rawBlocks.length >= 2 ? rawBlocks : clean.split(/\n+/).map((p) => p.trim()).filter(Boolean);
     if (paragraphs.length <= 2) return clean.slice(0, maxChars);
 
     const scored = paragraphs.map((p, idx) => {
@@ -474,7 +496,8 @@ export function extractRelevantExcerpts(text, query = "", maxChars = 3200) {
         for (const t of tokens) {
             if (low.includes(t)) score += 3;
         }
-        if (/\d{4}|\d+%|\$\d|€\d|грн|₽/.test(p)) score += 1;
+        if (/^\|.+\|/m.test(p) && /\d/.test(p)) score += 4;
+        else if (/\d{4}|\d+%|\$\d|€\d|грн|₽/.test(p)) score += 1.5;
         return { idx, p, score };
     });
 
@@ -716,6 +739,11 @@ export function createBrowserEngine({
                 waitUntil: "domcontentloaded",
                 timeout: signalTimeout
             });
+            if (/^https?:\/\/news\.google\.com\//i.test(targetUrl)) {
+                await page.waitForURL((u) => !/news\.google\.com/i.test(u.hostname), {
+                    timeout: Math.min(2200, Math.floor(signalTimeout / 2))
+                }).catch(() => {});
+            }
             // Allow lightweight client hydration without stalling forever
             await page.waitForLoadState("networkidle", { timeout: Math.min(1800, Math.floor(signalTimeout / 3)) }).catch(() => {});
             const finalUrl = page.url();
@@ -748,9 +776,17 @@ export function createBrowserEngine({
     }
 
     async function openUrl(url, { forceRender = false, useCache = true, query = "", maxExcerptChars = 4200 } = {}) {
-        const cleanUrl = safePublicUrl(url, { allowHttp: true });
+        let cleanUrl = safePublicUrl(url, { allowHttp: true });
         if (!cleanUrl) {
             return { ok: false, url: String(url || ""), error: "Небезопасный или некорректный URL." };
+        }
+        if (/^https?:\/\/news\.google\.com\//i.test(cleanUrl)) {
+            const decodedTarget = decodeGoogleNewsUrlFast(cleanUrl);
+            if (decodedTarget) {
+                cleanUrl = decodedTarget;
+            } else if (enablePlaywright && findBrowserExecutable()) {
+                forceRender = true;
+            }
         }
 
         if (useCache && !forceRender) {
@@ -1035,6 +1071,102 @@ export function createBrowserEngine({
         };
     }
 
+    async function searchWebViaPlaywright(query, { limit = 8 } = {}) {
+        const clean = String(query || "").trim().slice(0, 180);
+        if (!clean || !enablePlaywright || !findBrowserExecutable()) return [];
+        const browser = await loadPlaywrightBrowser();
+        if (!browser) return [];
+        const context = await browser.newContext({
+            javaScriptEnabled: true,
+            viewport: { width: 1280, height: 800 },
+            userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            locale: "ru-RU"
+        });
+        try {
+            const page = await context.newPage();
+            await page.route("**/*", async (route) => {
+                const reqUrl = route.request().url();
+                const resType = route.request().resourceType();
+                if (!/^https?:\/\//i.test(reqUrl) || resType === "image" || resType === "media" || resType === "font") {
+                    return route.abort();
+                }
+                try {
+                    await assertSafePublicUrl(reqUrl, { allowHttp: true, ...(dnsLookup ? { dnsLookup } : {}) });
+                } catch {
+                    return route.abort();
+                }
+                return route.continue();
+            });
+            await page.goto(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(clean)}`, {
+                waitUntil: "domcontentloaded",
+                timeout: Math.min(5500, browserTimeoutMs)
+            });
+            await page.waitForSelector("a.result__a", { timeout: 2200 }).catch(() => {});
+            let rawItems = await page.evaluate((maxItems) => {
+                const results = [];
+                document.querySelectorAll(".result").forEach((el) => {
+                    if (results.length >= maxItems) return;
+                    const a = el.querySelector("a.result__a");
+                    const snip = el.querySelector(".result__snippet");
+                    if (!a) return;
+                    let href = a.getAttribute("href") || "";
+                    try {
+                        const u = new URL(href, location.href);
+                        const uddg = u.searchParams.get("uddg");
+                        if (uddg) href = uddg;
+                    } catch {}
+                    const title = (a.textContent || "").trim();
+                    const snippet = (snip?.textContent || "").trim();
+                    if (href && title) results.push({ href, title, snippet });
+                });
+                return results;
+            }, limit);
+            // Fallback to Bing Search inside the same Chrome browser when DDG returns nothing or hits captcha
+            if (!rawItems.length) {
+                await page.goto(`https://www.bing.com/search?q=${encodeURIComponent(clean)}&setlang=ru`, {
+                    waitUntil: "domcontentloaded",
+                    timeout: Math.min(5500, browserTimeoutMs)
+                }).catch(() => {});
+                await page.waitForSelector("li.b_algo h2 a", { timeout: 2200 }).catch(() => {});
+                rawItems = await page.evaluate((maxItems) => {
+                    const results = [];
+                    document.querySelectorAll("li.b_algo").forEach((el) => {
+                        if (results.length >= maxItems) return;
+                        const a = el.querySelector("h2 a");
+                        const snip = el.querySelector(".b_caption p, .b_algoSlug");
+                        if (!a) return;
+                        const href = a.getAttribute("href") || "";
+                        const title = (a.textContent || "").trim();
+                        const snippet = (snip?.textContent || "").trim();
+                        if (/^https?:\/\//i.test(href) && title) results.push({ href, title, snippet });
+                    });
+                    return results;
+                }, limit).catch(() => []);
+            }
+            const verified = [];
+            for (const item of rawItems) {
+                const safe = safeGroundingUrl(item.href);
+                if (!safe) continue;
+                try {
+                    const domain = new URL(safe).hostname.replace(/^www\./, "");
+                    if (!verified.some((v) => v.url === safe)) {
+                        verified.push({
+                            title: item.title.slice(0, 180),
+                            domain,
+                            url: safe,
+                            snippet: sanitizeUntrustedWebText(item.snippet, 420)
+                        });
+                    }
+                } catch {}
+            }
+            return verified;
+        } catch {
+            return [];
+        } finally {
+            await context.close().catch(() => {});
+        }
+    }
+
     async function close() {
         const browser = await sharedBrowserPromise?.catch(() => null);
         sharedBrowserPromise = null;
@@ -1046,6 +1178,7 @@ export function createBrowserEngine({
         readPage,
         getPageMetadata,
         extractPageLinks,
+        searchWebViaPlaywright,
         clearCache: () => pageCache.clear(),
         close
     };

@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { Type } from "@google/genai";
 import { verifyClaim } from "./citation-engine.js";
 import { scoreImageRelevance, searchImagesUniversal, searchSteamAssets } from "./image-search-engine.js";
@@ -150,6 +151,17 @@ export const RESEARCH_FUNCTION_DECLARATIONS = [
             },
             required: ["url"]
         }
+    },
+    {
+        name: "calculate_math",
+        description: "Выполнить точные математические, процентные, статистические или финансовые вычисления в изолированной JS Math-песочнице вместо подсчёта в уме. Доступны Math.*, round(n, decimals), sum(arr), avg(arr), min(arr), max(arr), pct(part, total), pctChange(oldVal, newVal).",
+        parameters: {
+            type: Type.OBJECT,
+            properties: {
+                expression: { type: Type.STRING, description: "Безопасное математическое JS-выражение, например 'round((42.15 - 38.00) / 38.00 * 100, 2)'" }
+            },
+            required: ["expression"]
+        }
     }
 ];
 
@@ -180,6 +192,12 @@ export function validateToolCallArgs(name, rawArgs = {}) {
         const claim = typeof args.claim === "string" ? args.claim.trim().slice(0, 400) : "";
         if (claim.length < 4) return { ok: false, error: "Параметр claim слишком короткий." };
         return { ok: true, args: { claim } };
+    }
+
+    if (name === "calculate_math") {
+        const expression = typeof args.expression === "string" ? args.expression.trim().slice(0, 600) : "";
+        if (!expression) return { ok: false, error: "Параметр expression пуст." };
+        return { ok: true, args: { expression } };
     }
 
     const query = typeof args.query === "string" ? args.query.trim().slice(0, 240) : "";
@@ -416,10 +434,98 @@ export function createResearchToolExecutor({
                 };
             }
 
+            case "calculate_math": {
+                onProgress?.({ task: "thinking", stage: "calculating", label: "Выполняю точный расчёт…" });
+                return runSafeMathExpression(args.expression);
+            }
+
             default:
                 return { ok: false, error: `Инструмент ${name} не реализован.` };
         }
     }
 
     return { execute };
+}
+
+const FORBIDDEN_MATH_TOKENS = /(\b(?:process|require|import|eval|Function|globalThis|global|window|self|Buffer|Proxy|Reflect|WebAssembly|setTimeout|setInterval|fetch|child_process|while|for)\b|__proto__|constructor|prototype)/i;
+
+export function runSafeMathExpression(rawExpression = "") {
+    const expression = String(rawExpression || "").trim();
+    if (!expression || expression.length > 600) {
+        return { ok: false, error: "Математическое выражение отсутствует или превышает 600 символов." };
+    }
+    if (FORBIDDEN_MATH_TOKENS.test(expression)) {
+        return { ok: false, error: "Выражение содержит запрещённые конструкции." };
+    }
+
+    const toNums = (arr) => (Array.isArray(arr) ? arr.map(Number).filter(Number.isFinite) : []);
+    const sum = (arr) => toNums(arr).reduce((acc, n) => acc + n, 0);
+    const avg = (arr) => {
+        const nums = toNums(arr);
+        return nums.length ? sum(nums) / nums.length : 0;
+    };
+    const min = (arr) => {
+        const nums = toNums(arr);
+        return nums.length ? Math.min(...nums) : NaN;
+    };
+    const max = (arr) => {
+        const nums = toNums(arr);
+        return nums.length ? Math.max(...nums) : NaN;
+    };
+    const round = (val, decimals = 2) => {
+        const n = Number(val);
+        const d = Math.max(0, Math.min(10, Math.trunc(Number(decimals) || 0)));
+        const factor = 10 ** d;
+        return Math.round((n + Number.EPSILON) * factor) / factor;
+    };
+    const pct = (part, total, decimals = 2) => {
+        const t = Number(total);
+        if (!Number.isFinite(t) || t === 0) return NaN;
+        return round((Number(part) / t) * 100, decimals);
+    };
+    const pctChange = (oldVal, newVal, decimals = 2) => {
+        const o = Number(oldVal);
+        if (!Number.isFinite(o) || o === 0) return NaN;
+        return round(((Number(newVal) - o) / o) * 100, decimals);
+    };
+
+    const sandbox = Object.assign(Object.create(null), {
+        Math,
+        Number,
+        Array,
+        sum,
+        avg,
+        mean: avg,
+        min,
+        max,
+        round,
+        pct,
+        pctChange
+    });
+    const ctx = vm.createContext(sandbox, {
+        codeGeneration: { strings: false, wasm: false }
+    });
+
+    try {
+        const wrapped = /(?:^|;)\s*(?:const|let|var|return)\b/.test(expression)
+            ? `(() => { "use strict"; ${expression} })()`
+            : `("use strict", (${expression}))`;
+        const value = vm.runInContext(wrapped, ctx, { timeout: 250, microtaskMode: "afterEvaluate" });
+        if (typeof value === "function" || typeof value === "symbol") {
+            return { ok: false, error: "Результат вычисления имеет недопустимый тип." };
+        }
+        if (typeof value === "number" && !Number.isFinite(value)) {
+            return { ok: false, error: "Результат не является конечным числом." };
+        }
+        return {
+            ok: true,
+            expression,
+            result: value
+        };
+    } catch (error) {
+        return {
+            ok: false,
+            error: `Ошибка вычисления: ${error.message}`
+        };
+    }
 }

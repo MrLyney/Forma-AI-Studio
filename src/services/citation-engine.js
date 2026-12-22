@@ -1025,7 +1025,8 @@ export function runPostGenerationVerificationPass(replyText, {
     userQuery = "",
     isSearch = false,
     rejectedTitles = [],
-    now = new Date()
+    now = new Date(),
+    skipGlobalFreshnessBanner = false
 } = {}) {
     let text = String(replyText || "");
     text = deduplicateParagraphsAndEntities(text, { sources, userQuery, rejectedTitles });
@@ -1038,7 +1039,7 @@ export function runPostGenerationVerificationPass(replyText, {
         text = patchMeta.text;
         freshnessReport = assessSourceFreshness(sources, userQuery, now);
         if (freshnessReport.strictFreshnessRequired && !freshnessReport.hasFreshDatedSource) {
-            text = enforceFreshnessVerificationGate(text, sources, freshnessReport);
+            text = enforceFreshnessVerificationGate(text, sources, freshnessReport, { skipGlobalBanner: skipGlobalFreshnessBanner });
         }
     }
     return {
@@ -1115,7 +1116,7 @@ export function assessSourceFreshness(sources = [], userQuery = "", now = new Da
     };
 }
 
-export function enforceFreshnessVerificationGate(replyText, sources = [], freshnessReport = {}) {
+export function enforceFreshnessVerificationGate(replyText, sources = [], freshnessReport = {}, { skipGlobalBanner = false } = {}) {
     let out = String(replyText || "");
     const corpus = (sources || [])
         .map((s) => `${s.title || ""} ${s.snippet || ""} ${s.pageExcerpt || ""}`)
@@ -1129,7 +1130,7 @@ export function enforceFreshnessVerificationGate(replyText, sources = [], freshn
         return "[не подтверждено свежим источником]";
     });
 
-    if (!/(?:не\s+верифицировано\s+по\s+актуальности|нет\s+подтвержд[её]нных\s+свежих\s+дат)/iu.test(out)) {
+    if (!skipGlobalBanner && !/(?:не\s+верифицировано\s+по\s+актуальности|нет\s+подтвержд[её]нных\s+свежих\s+дат)/iu.test(out)) {
         const newestNote = freshnessReport?.newestSourceDate
             ? ` (самая свежая обнаруженная дата в источниках: ${freshnessReport.newestSourceDate})`
             : "";

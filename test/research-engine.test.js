@@ -16,6 +16,7 @@ import {
 } from "../src/services/security-guard.js";
 import {
     createBrowserEngine,
+    decodeGoogleNewsUrlFast,
     extractImagesFromHtml,
     extractLinksFromHtml,
     extractMainContentFromHtml,
@@ -54,11 +55,14 @@ import {
 import {
     createResearchToolExecutor,
     RESEARCH_FUNCTION_DECLARATIONS,
+    runSafeMathExpression,
     validateToolCallArgs
 } from "../src/services/research-tools.js";
 import {
     analyzeSearchNeed,
     collectGroundingResults,
+    contextualizeSearchQuery,
+    decomposeSearchQuestions,
     extractGitHubRepoSlugs,
     inferPrimaryAuthorityHosts,
     isAggregatorOrSeoCloneDomain,
@@ -418,7 +422,7 @@ test("13 & 18. Deep Research Engine: mode selection, multi-cycle follow-up searc
 });
 
 test("6. Function Calling Tool Executor validates parameters strictly and refuses internal URLs", async () => {
-    assert.equal(RESEARCH_FUNCTION_DECLARATIONS.length, 12);
+    assert.equal(RESEARCH_FUNCTION_DECLARATIONS.length, 13);
     assert.equal(validateToolCallArgs("unknown_tool", {}).ok, false);
     assert.equal(validateToolCallArgs("open_url", { url: "http://127.0.0.1:4000/admin" }).ok, false);
     assert.equal(validateToolCallArgs("web_search", { query: "a" }).ok, false);
@@ -1081,4 +1085,370 @@ test("35. Strict freshness date filter, primary authority routing, bare GitHub s
         now: refNow
     });
     assert.doesNotMatch(gatedFresh.reply, /Не верифицировано по актуальности/);
+});
+
+test("36. Google News RSS fast URL decoding, multi-question decomposition, follow-up coreference, and balanced fan-out", async () => {
+    const legacyTarget = "https://www.bbc.com/sport/football/articles/chelsea-2026-update";
+    const encodedToken = Buffer.from(`\x08\x13\x22${String.fromCharCode(legacyTarget.length)}${legacyTarget}\xd2\x01`, "latin1")
+        .toString("base64")
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=+$/, "");
+    const decoded = decodeGoogleNewsUrlFast(`https://news.google.com/rss/articles/${encodedToken}?oc=5`);
+    assert.equal(decoded, legacyTarget);
+
+    // Follow-up pronoun coreference resolves prior entity & triggers search
+    const history = [
+        { role: "user", text: "Расскажи об игре Cyber Horizon в Steam" },
+        { role: "assistant", text: "**Cyber Horizon** — кооперативная песочница от студии Neon." }
+    ];
+    const resolvedFollowUp = contextualizeSearchQuery("А сколько она стоит?", history);
+    assert.match(resolvedFollowUp, /Cyber Horizon/);
+    const followDecision = await analyzeSearchNeed("А кто её разработал и когда?", { recentHistory: history });
+    assert.equal(followDecision.shouldSearch, true);
+
+    // Multi-question prompt decomposition splits separate survey questions & keeps round-robin balance
+    const surveyPrompt = [
+        "1. Какая текущая учётная ставка НБУ на конец 2026 года?",
+        "2. Какой самый свежий стабильный релиз Node.js LTS и дата EOL?",
+        "3. Какие требования API Level для Google Play в 2026 году?"
+    ].join("\n");
+    const subQueries = decomposeSearchQuestions(surveyPrompt, { maxQuestions: 5 });
+    assert.equal(subQueries.length, 3);
+    assert.match(subQueries[0], /НБУ/);
+    assert.match(subQueries[1], /Node\.js LTS/);
+    assert.match(subQueries[2], /Google Play/);
+
+    const seenSubSearches = [];
+    const multiRes = await runDeepResearch(surveyPrompt, {
+        userId: "test-multi-survey",
+        searchRunner: async (subQ) => {
+            seenSubSearches.push(subQ);
+            if (/НБУ/i.test(subQ)) {
+                return {
+                    sources: [{
+                        url: "https://bank.gov.ua/ua/news/nbu-rate-dec-2026",
+                        domain: "bank.gov.ua",
+                        title: "Облікова ставка НБУ грудень 2026",
+                        snippet: "НБУ зберіг облікову ставку.",
+                        pageExcerpt: "Офіційне рішення НБУ щодо облікової ставки у грудні 2026 року.",
+                        publishedAt: "2026-12-12",
+                        opened: true
+                    }],
+                    images: []
+                };
+            }
+            if (/Node\.js/i.test(subQ)) {
+                return {
+                    sources: [{
+                        url: "https://nodejs.org/en/about/previous-releases",
+                        domain: "nodejs.org",
+                        title: "Node.js Releases & LTS",
+                        snippet: "v26.15.1 LTS",
+                        pageExcerpt: "Node.js v26.15.1 LTS schedule.",
+                        publishedAt: "2026-12-17",
+                        opened: true
+                    }],
+                    images: []
+                };
+            }
+            return {
+                sources: [{
+                    url: "https://developer.android.com/google/play/requirements/target-sdk",
+                    domain: "developer.android.com",
+                    title: "Meet Google Play target API level requirements",
+                    snippet: "Android API Level requirements 2026",
+                    pageExcerpt: "Official Google Play Console target API level requirements for 2026.",
+                    publishedAt: "2026-08-31",
+                    opened: true
+                }],
+                images: []
+            };
+        }
+    });
+
+    assert.ok(seenSubSearches.length >= 3);
+    assert.ok(seenSubSearches.some((q) => /НБУ/i.test(q)));
+    assert.ok(seenSubSearches.some((q) => /Node\.js/i.test(q)));
+    assert.ok(seenSubSearches.some((q) => /Google Play/i.test(q)));
+    const domains = multiRes.sources.map((s) => s.domain);
+    assert.ok(domains.includes("bank.gov.ua"));
+    assert.ok(domains.includes("nodejs.org"));
+    assert.ok(domains.includes("developer.android.com"));
+});
+
+test("37. 14-question decomposition, table prioritization in excerpts, unlimited beta rate, and /api/limits endpoint", async () => {
+    const tenQuestions = Array.from({ length: 10 }, (_, i) => `${i + 1}. Какой актуальный параметр №${i + 1} действует в 2026 году?`).join("\n");
+    const splitTen = decomposeSearchQuestions(tenQuestions);
+    assert.equal(splitTen.length, 10);
+
+    const longLead = Array.from({ length: 18 }, (_, i) => `Общий вводный абзац номер ${i + 1} про историю вопроса без конкретных цифр.`).join("\n\n");
+    const rateTable = "| Тариф | RPM | RPD |\n| --- | --- | --- |\n| Free Tier | 15 | 1500 |\n| Tier 1 | 300 | 10000 |";
+    const combinedDoc = `${longLead}\n\n${rateTable}`;
+    const excerpt = extractRelevantExcerpts(combinedDoc, "Gemini API Free Tier RPM RPD тариф", 900);
+    assert.match(excerpt, /Free Tier \| 15 \| 1500/);
+
+    const tempDir = await mkdtemp(join(tmpdir(), "forma-limits-test-"));
+    const prevDir = process.env.FORMA_DATA_DIR;
+    const prevSupa = process.env.SUPABASE_URL;
+    process.env.FORMA_DATA_DIR = tempDir;
+    process.env.SUPABASE_URL = "";
+    try {
+        const { app, authDatabase } = await import(`../src/server/app.js?limits=${Date.now()}`);
+        let server;
+        let baseUrl;
+        await new Promise((r) => {
+            server = app.listen(0, "127.0.0.1", () => {
+                baseUrl = `http://127.0.0.1:${server.address().port}`;
+                r();
+            });
+        });
+        try {
+            const limitsRes = await fetch(`${baseUrl}/api/limits`);
+            assert.equal(limitsRes.status, 200);
+            const limits = await limitsRes.json();
+            assert.equal(limits.betaUnlimited, true);
+            assert.ok(limits.keyCount >= 1);
+            assert.equal(typeof limits.minute.remainingPct, "number");
+            assert.equal(typeof limits.daily.remainingPct, "number");
+            assert.ok(limits.minute.limit >= 15);
+            assert.ok(limits.daily.limit >= 1500);
+        } finally {
+            server?.closeAllConnections?.();
+            if (server) await new Promise((r) => server.close(r));
+            authDatabase?.close?.();
+        }
+    } finally {
+        if (prevDir === undefined) delete process.env.FORMA_DATA_DIR;
+        else process.env.FORMA_DATA_DIR = prevDir;
+        if (prevSupa === undefined) delete process.env.SUPABASE_URL;
+        else process.env.SUPABASE_URL = prevSupa;
+        await rm(tempDir, { recursive: true, force: true });
+    }
+});
+
+test("38. calculate_math sandbox safety/precision and truncate/variant endpoints + Canvas/Voice HTML", async () => {
+    assert.ok(RESEARCH_FUNCTION_DECLARATIONS.some((d) => d.name === "calculate_math"));
+    assert.equal(validateToolCallArgs("calculate_math", { expression: "2 + 2" }).ok, true);
+    assert.equal(validateToolCallArgs("calculate_math", { expression: "" }).ok, false);
+
+    const calc = runSafeMathExpression("round(150000 * Math.pow(1 + 0.145 / 12, 60), 2)");
+    assert.equal(calc.ok, true);
+    assert.equal(calc.result, 308366.82);
+
+    const pct = runSafeMathExpression("pctChange(38.5, 42.35, 2)");
+    assert.equal(pct.ok, true);
+    assert.equal(pct.result, 10);
+
+    const executor = createResearchToolExecutor({});
+    const execMath = await executor.execute("calculate_math", { expression: "avg([10, 20, 30])" });
+    assert.equal(execMath.ok, true);
+    assert.equal(execMath.result, 20);
+
+    assert.equal(runSafeMathExpression("process.exit(1)").ok, false);
+    assert.equal(runSafeMathExpression("require('fs').readFileSync('/etc/passwd')").ok, false);
+    assert.equal(runSafeMathExpression("[].constructor.constructor('return 1')()").ok, false);
+    assert.equal(runSafeMathExpression("1 / 0").ok, false);
+
+    const tempDir = await mkdtemp(join(tmpdir(), "forma-branch-test-"));
+    const prevDir = process.env.FORMA_DATA_DIR;
+    const prevSupa = process.env.SUPABASE_URL;
+    process.env.FORMA_DATA_DIR = tempDir;
+    process.env.SUPABASE_URL = "";
+    try {
+        const { app, authDatabase, updateChats } = await import(`../src/server/app.js?branch=${Date.now()}`);
+        let server;
+        let baseUrl;
+        await new Promise((r) => {
+            server = app.listen(0, "127.0.0.1", () => {
+                baseUrl = `http://127.0.0.1:${server.address().port}`;
+                r();
+            });
+        });
+        try {
+            const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    email: "branch@example.com",
+                    username: "branch_tester",
+                    dateOfBirth: "2000-01-01",
+                    password: "StrongPassword123!"
+                })
+            });
+            assert.equal(regRes.status, 201);
+            const cookie = regRes.headers.get("set-cookie")?.split(";")[0] || "";
+            const regJson = await regRes.json();
+            const chatRes = await fetch(`${baseUrl}/api/chats`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ title: "Branch Test" })
+            });
+            assert.equal(chatRes.status, 201);
+            const chat = await chatRes.json();
+            await updateChats(regJson.user.id, (chats) => {
+                const c = chats.find((x) => x.id === chat.id);
+                if (!c) return false;
+                c.messages = [
+                    { role: "user", text: "Первый запрос", attachments: [] },
+                    {
+                        role: "assistant",
+                        text: "Вариант 2",
+                        variants: [
+                            { text: "Вариант 1", routedModel: "gemini-2.5-flash" },
+                            { text: "Вариант 2", routedModel: "gemini-2.5-pro" }
+                        ],
+                        activeVariant: 1
+                    },
+                    { role: "user", text: "Второй запрос", attachments: [] }
+                ];
+                return c;
+            });
+
+            const varRes = await fetch(`${baseUrl}/api/chats/${chat.id}/variant`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ messageIndex: 1, variantIndex: 0 })
+            });
+            assert.equal(varRes.status, 200);
+            const varJson = await varRes.json();
+            assert.equal(varJson.chat.messages[1].text, "Вариант 1");
+            assert.equal(varJson.chat.messages[1].activeVariant, 0);
+
+            const truncRes = await fetch(`${baseUrl}/api/chats/${chat.id}/truncate`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ messageIndex: 2 })
+            });
+            assert.equal(truncRes.status, 200);
+            const truncJson = await truncRes.json();
+            assert.equal(truncJson.chat.messages.length, 2);
+
+            const html = await (await fetch(`${baseUrl}/`)).text();
+            assert.match(html, /id="agCanvasDrawer"/);
+            assert.match(html, /id="voiceInputBtn"/);
+        } finally {
+            server?.closeAllConnections?.();
+            if (server) await new Promise((r) => server.close(r));
+            authDatabase?.close?.();
+        }
+    } finally {
+        if (prevDir === undefined) delete process.env.FORMA_DATA_DIR;
+        else process.env.FORMA_DATA_DIR = prevDir;
+        if (prevSupa === undefined) delete process.env.SUPABASE_URL;
+        else process.env.SUPABASE_URL = prevSupa;
+        await rm(tempDir, { recursive: true, force: true });
+    }
+});
+
+test("39. v1.8.0 workspace tools: share links, projects/prompts prefs, folderId, diagrams/Ctrl+K/compare HTML, mic policy", async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), "forma-v180-test-"));
+    const prevDir = process.env.FORMA_DATA_DIR;
+    const prevSupa = process.env.SUPABASE_URL;
+    process.env.FORMA_DATA_DIR = tempDir;
+    process.env.SUPABASE_URL = "";
+    try {
+        const { app, authDatabase, updateChats } = await import(`../src/server/app.js?v180=${Date.now()}`);
+        let server;
+        let baseUrl;
+        await new Promise((r) => {
+            server = app.listen(0, "127.0.0.1", () => {
+                baseUrl = `http://127.0.0.1:${server.address().port}`;
+                r();
+            });
+        });
+        try {
+            const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    email: "v180@example.com",
+                    username: "v180_tester",
+                    dateOfBirth: "2000-01-01",
+                    password: "StrongPassword123!"
+                })
+            });
+            assert.equal(regRes.status, 201);
+            const cookie = regRes.headers.get("set-cookie")?.split(";")[0] || "";
+            const regJson = await regRes.json();
+
+            const prefRes = await fetch(`${baseUrl}/api/auth/profile`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({
+                    preferences: {
+                        projects: [{ id: "p1", name: "Учёба", systemPrompt: "Объясняй по шагам" }],
+                        savedPrompts: [{ id: "s1", slash: "audit", title: "Аудит", prompt: "Проверь код на уязвимости" }]
+                    }
+                })
+            });
+            assert.equal(prefRes.status, 200);
+            const prefJson = await prefRes.json();
+            assert.equal(prefJson.user.preferences.projects[0].name, "Учёба");
+            assert.equal(prefJson.user.preferences.savedPrompts[0].slash, "audit");
+
+            const chatRes = await fetch(`${baseUrl}/api/chats`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({})
+            });
+            assert.equal(chatRes.status, 201);
+            const chat = await chatRes.json();
+
+            const folderRes = await fetch(`${baseUrl}/api/chats/${chat.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ folderId: "p1", title: "Проект тест" })
+            });
+            assert.equal(folderRes.status, 200);
+            const folderJson = await folderRes.json();
+            assert.equal(folderJson.folderId, "p1");
+
+            await updateChats(regJson.user.id, (chats) => {
+                const c = chats.find((x) => x.id === chat.id);
+                if (!c) return false;
+                c.messages = [
+                    { role: "user", text: "Нарисуй схему", attachments: [] },
+                    { role: "assistant", text: "```mermaid\ngraph LR\nA[Start] --> B[Done]\n```", routedModel: "gemini-2.5-flash" }
+                ];
+                return c;
+            });
+
+            const shareRes = await fetch(`${baseUrl}/api/chats/${chat.id}/share`, {
+                method: "POST",
+                headers: { cookie }
+            });
+            assert.equal(shareRes.status, 201);
+            const shareData = await shareRes.json();
+            assert.match(shareData.url, /^\/share\/[A-Za-z0-9_-]+$/);
+
+            const sharePage = await fetch(`${baseUrl}${shareData.url}`);
+            assert.equal(sharePage.status, 200);
+            const shareHtml = await sharePage.text();
+            assert.match(shareHtml, /Проект тест/);
+            assert.match(shareHtml, /share-viewer\.js/);
+            assert.match(shareHtml, /diagrams\.js/);
+
+            const homeRes = await fetch(`${baseUrl}/`);
+            assert.match(homeRes.headers.get("permissions-policy") || "", /microphone=\(self\)/);
+            const html = await homeRes.text();
+            assert.match(html, /id="agCompareToggle"/);
+            assert.match(html, /id="searchChatsDialog"/);
+            assert.match(html, /id="projectsDialog"/);
+            assert.match(html, /id="slashCommandMenu"/);
+            assert.match(html, /id="agShareChatBtn"/);
+            assert.match(html, /id="agExportChatBtn"/);
+            assert.match(html, /workspace-tools\.js/);
+        } finally {
+            server?.closeAllConnections?.();
+            if (server) await new Promise((r) => server.close(r));
+            authDatabase?.close?.();
+        }
+    } finally {
+        if (prevDir === undefined) delete process.env.FORMA_DATA_DIR;
+        else process.env.FORMA_DATA_DIR = prevDir;
+        if (prevSupa === undefined) delete process.env.SUPABASE_URL;
+        else process.env.SUPABASE_URL = prevSupa;
+        await rm(tempDir, { recursive: true, force: true });
+    }
 });

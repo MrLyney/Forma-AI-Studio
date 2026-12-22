@@ -7,6 +7,8 @@ import { createSupabaseStore, verifyPasswordAgainstRow } from "../services/supab
 import {
     analyzeSearchNeed,
     collectGroundingResults,
+    contextualizeSearchQuery,
+    decomposeSearchQuestions,
     detectForumCategory,
     enrichGroundingWithPagePreviews,
     extractMarketOffers,
@@ -152,7 +154,7 @@ const systemPrompt = `Ты Forma — внимательный, живой и э�
 - Для перечислений используй маркированный или нумерованный список, если это улучшает сканирование.
 - Настоящие цитаты оформляй Markdown-цитатой через >. Не превращай обычные фразы в цитату.
 - Математические формулы, уравнения, корни, дроби и степени всегда оформляй в LaTeX: $...$ для строчных выражений и $$...$$ с новой строки для выключных формул и шагов решения. Не смешивай сырой LaTeX с обрывками без закрытия скобок или $.
-- Для сравнения данных используй Markdown-таблицу. Для процессов используй пронумерованный список или блоки \"steps\"; для временной последовательности — \"timeline\"; для связей и структуры — \"diagram\"; для числовых показателей — \"metric\"; для графика — \"chart\".
+- Для сравнения данных используй Markdown-таблицу. Когда схема или график наглядно поясняют архитектуру, алгоритм, последовательность или статистику — смело используй fenced-блок \`\`\`mermaid (flowchart/graph/sequenceDiagram) или \`\`\`chart (JSON \`{"type":"bar"|"line"|"pie"|"doughnut","title":"...","labels":[...],"datasets":[{"label":"...","data":[...]}]}\`); интерфейc автоматически отрисует интерактивную SVG-диаграмму. Также поддерживаются блоки "steps", "timeline", "metric".
 - Код всегда помещай в отдельный fenced-блок с указанием языка. Интерфейс добавит подсветку и кнопку копирования. Перед блоком коротко поясни его назначение.
 - Для простых интерфейсов давай компактные HTML/CSS/JS-примеры в отдельных fenced-блоках. Не вставляй исполняемый HTML прямо в Markdown.
 - Не выдумывай результаты запуска и не выдавай непроверенное за факт. Не утверждай, что обучаешься на переписке.
@@ -981,7 +983,7 @@ const SANDBOX_PREVIEW_CSP = [
 app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+    res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()");
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
     if (req.path.startsWith("/sandbox/preview/")) {
@@ -1065,17 +1067,17 @@ function createRateLimiter({ windowMs, max, message }) {
 
 const apiGeneralLimit = createRateLimiter({
     windowMs: 60 * 1000,
-    max: 240,
+    max: 1_000_000,
     message: "Слишком много запросов. Подождите минуту."
 });
 const guestRateLimit = createRateLimiter({
     windowMs: 15 * 60 * 1000,
-    max: 20,
+    max: 10_000,
     message: "Слишком много гостевых сессий. Попробуйте позже."
 });
 const aiRateLimit = createRateLimiter({
-    windowMs: 5 * 60 * 1000,
-    max: 45,
+    windowMs: 60 * 1000,
+    max: 1_000_000,
     message: "Слишком частые запросы к ИИ. Подождите немного."
 });
 
@@ -1112,7 +1114,30 @@ function parsePreferences(value) {
             shareRecentChats: parsed.shareRecentChats !== false,
             model: typeof parsed.model === "string" && (parsed.model === "auto" || MODEL_NAME_PATTERN.test(parsed.model)) ? parsed.model : MODEL,
             webSearchEnabled: parsed.webSearchEnabled !== false,
-            researchMode: ["auto", "quick", "extended", "deep"].includes(parsed.researchMode) ? parsed.researchMode : "auto"
+            researchMode: ["auto", "quick", "extended", "deep"].includes(parsed.researchMode) ? parsed.researchMode : "auto",
+            projects: Array.isArray(parsed.projects)
+                ? parsed.projects
+                    .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
+                    .slice(0, 20)
+                    .map((p) => ({
+                        id: p.id.trim().slice(0, 48),
+                        name: p.name.trim().slice(0, 48),
+                        systemPrompt: typeof p.systemPrompt === "string" ? p.systemPrompt.trim().slice(0, 2000) : ""
+                    }))
+                    .filter((p) => p.id && p.name)
+                : [],
+            savedPrompts: Array.isArray(parsed.savedPrompts)
+                ? parsed.savedPrompts
+                    .filter((sp) => sp && typeof sp.id === "string" && typeof sp.title === "string" && typeof sp.prompt === "string")
+                    .slice(0, 40)
+                    .map((sp) => ({
+                        id: sp.id.trim().slice(0, 48),
+                        slash: (typeof sp.slash === "string" ? sp.slash : sp.title).replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, "").toLowerCase().slice(0, 24),
+                        title: sp.title.trim().slice(0, 60),
+                        prompt: sp.prompt.trim().slice(0, 2000)
+                    }))
+                    .filter((sp) => sp.id && sp.title && sp.prompt)
+                : []
         };
     } catch {
         return { shareRecentChats: true, model: MODEL, webSearchEnabled: true, researchMode: "auto" };
@@ -1165,7 +1190,7 @@ const authRateLimit = createRateLimiter({
 });
 const accountSettingsRateLimit = createRateLimiter({
     windowMs: AUTH_RATE_WINDOW_MS,
-    max: 20,
+    max: 1_000,
     message: "Слишком много запросов. Попробуйте позже."
 });
 
@@ -1318,6 +1343,33 @@ function validatePreferences(source) {
     if (source.researchMode !== undefined) {
         if (!["auto", "quick", "extended", "deep"].includes(source.researchMode)) return null;
         result.researchMode = source.researchMode;
+    }
+    if (source.projects !== undefined) {
+        if (!Array.isArray(source.projects) || source.projects.length > 20) return null;
+        const projects = [];
+        for (const p of source.projects) {
+            if (!p || typeof p.id !== "string" || typeof p.name !== "string") return null;
+            const id = p.id.trim().slice(0, 48);
+            const name = p.name.trim().slice(0, 48);
+            const systemPrompt = typeof p.systemPrompt === "string" ? p.systemPrompt.trim().slice(0, 2000) : "";
+            if (!id || !name) return null;
+            projects.push({ id, name, systemPrompt });
+        }
+        result.projects = projects;
+    }
+    if (source.savedPrompts !== undefined) {
+        if (!Array.isArray(source.savedPrompts) || source.savedPrompts.length > 40) return null;
+        const savedPrompts = [];
+        for (const sp of source.savedPrompts) {
+            if (!sp || typeof sp.id !== "string" || typeof sp.title !== "string" || typeof sp.prompt !== "string") return null;
+            const id = sp.id.trim().slice(0, 48);
+            const title = sp.title.trim().slice(0, 60);
+            const prompt = sp.prompt.trim().slice(0, 2000);
+            const slash = (typeof sp.slash === "string" ? sp.slash : title).replace(/[^a-zA-Z0-9а-яА-ЯёЁ_-]/g, "").toLowerCase().slice(0, 24);
+            if (!id || !title || !prompt) return null;
+            savedPrompts.push({ id, slash: slash || "prompt", title, prompt });
+        }
+        result.savedPrompts = savedPrompts;
     }
     return result;
 }
@@ -1843,8 +1895,82 @@ const guestRestrictedReply = "Для генерации кода, таблиц �
 
 
 
+const geminiMinuteCalls = [];
+let geminiDailyUsed = 0;
+let geminiDailyResetAt = (() => {
+    const d = new Date();
+    d.setUTCHours(24, 0, 0, 0);
+    return d.getTime();
+})();
+
+function recordGeminiUsageCall(count = 1) {
+    const now = Date.now();
+    if (now >= geminiDailyResetAt) {
+        geminiDailyUsed = 0;
+        const d = new Date(now);
+        d.setUTCHours(24, 0, 0, 0);
+        geminiDailyResetAt = d.getTime();
+    }
+    for (let i = 0; i < count; i++) {
+        geminiMinuteCalls.push(now);
+        geminiDailyUsed += 1;
+    }
+    while (geminiMinuteCalls.length && now - geminiMinuteCalls[0] > 60_000) {
+        geminiMinuteCalls.shift();
+    }
+}
+
+function getApiUsageSnapshot() {
+    const now = Date.now();
+    if (now >= geminiDailyResetAt) {
+        geminiDailyUsed = 0;
+        const d = new Date(now);
+        d.setUTCHours(24, 0, 0, 0);
+        geminiDailyResetAt = d.getTime();
+    }
+    while (geminiMinuteCalls.length && now - geminiMinuteCalls[0] > 60_000) {
+        geminiMinuteCalls.shift();
+    }
+    const keyCount = Math.max(1, llmService?.getKeyPoolSize ? llmService.getKeyPoolSize() : 1);
+    const rpmPerKey = Number(process.env.FORMA_RPM_PER_KEY || 15);
+    const rpdPerKey = Number(process.env.FORMA_RPD_PER_KEY || 1500);
+    const minuteLimit = rpmPerKey * keyCount;
+    const dailyLimit = rpdPerKey * keyCount;
+    const minuteUsed = geminiMinuteCalls.length;
+    const minuteRemaining = Math.max(0, minuteLimit - minuteUsed);
+    const dailyRemaining = Math.max(0, dailyLimit - geminiDailyUsed);
+    const minuteResetInSec = geminiMinuteCalls.length
+        ? Math.max(1, Math.ceil((geminiMinuteCalls[0] + 60_000 - now) / 1000))
+        : 60;
+    const dailyResetInSec = Math.max(60, Math.ceil((geminiDailyResetAt - now) / 1000));
+    return {
+        provider: "Gemini Models",
+        betaUnlimited: true,
+        keyCount,
+        minute: {
+            used: minuteUsed,
+            limit: minuteLimit,
+            remaining: minuteRemaining,
+            remainingPct: Math.max(0, Math.min(100, Math.round((minuteRemaining / Math.max(1, minuteLimit)) * 100))),
+            resetInSec: minuteResetInSec
+        },
+        daily: {
+            used: geminiDailyUsed,
+            limit: dailyLimit,
+            remaining: dailyRemaining,
+            remainingPct: Math.max(0, Math.min(100, Math.round((dailyRemaining / Math.max(1, dailyLimit)) * 100))),
+            resetInSec: dailyResetInSec
+        },
+        updatedAt: now
+    };
+}
+
 app.get("/api/health", (req, res) => {
     res.json({ status: "ok", mode: llmService.isConfigured() ? "gemini" : "demo", model: llmService.isConfigured() ? MODEL : null, localCodeExec: ENABLE_LOCAL_CODE_EXEC });
+});
+
+app.get("/api/limits", (req, res) => {
+    res.json(getApiUsageSnapshot());
 });
 
 app.get("/api/models", requireAuth, async (req, res) => {
@@ -2114,6 +2240,11 @@ app.patch("/api/chats/:id", async (req, res) => {
     if (!UUID_PATTERN.test(String(req.params.id || ""))) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
     const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 80) : null;
     const pinned = typeof req.body?.pinned === "boolean" ? req.body.pinned : null;
+    const folderId = req.body?.folderId === null
+        ? null
+        : typeof req.body?.folderId === "string"
+            ? req.body.folderId.trim().slice(0, 64)
+            : undefined;
     if (title === "" ) return res.status(400).json({ error: "Название не может быть пустым." });
     try {
         const chat = await updateChats(req.user.id, (chats) => {
@@ -2121,6 +2252,10 @@ app.patch("/api/chats/:id", async (req, res) => {
             if (!found) return null;
             if (title) found.title = title;
             if (pinned !== null) found.pinned = pinned;
+            if (folderId !== undefined) {
+                if (folderId) found.folderId = folderId;
+                else delete found.folderId;
+            }
             found.updatedAt = Date.now();
             return found;
         });
@@ -2238,6 +2373,275 @@ app.post("/api/chats/:id/stop", async (req, res) => {
     res.json({ chat: updatedChat });
 });
 
+app.post("/api/chats/:id/truncate", async (req, res) => {
+    const chatId = req.params.id;
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    const messageIndex = Number(req.body?.messageIndex);
+    if (!Number.isInteger(messageIndex) || messageIndex < 0) {
+        return res.status(400).json({ error: "Некорректный индекс сообщения." });
+    }
+    const updatedChat = await updateChats(req.user.id, (chats) => {
+        const chat = chats.find((item) => item.id === chatId);
+        if (!chat || messageIndex >= chat.messages.length) return null;
+        chat.messages = chat.messages.slice(0, messageIndex);
+        chat.updatedAt = Date.now();
+        return chat;
+    });
+    if (!updatedChat) return res.status(404).json({ error: "Диалог или сообщение не найдены." });
+    res.json({ chat: updatedChat });
+});
+
+app.patch("/api/chats/:id/variant", async (req, res) => {
+    const chatId = req.params.id;
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    const messageIndex = Number(req.body?.messageIndex);
+    const variantIndex = Number(req.body?.variantIndex);
+    if (!Number.isInteger(messageIndex) || !Number.isInteger(variantIndex) || messageIndex < 0 || variantIndex < 0) {
+        return res.status(400).json({ error: "Некорректный индекс варианта." });
+    }
+    const updatedChat = await updateChats(req.user.id, (chats) => {
+        const chat = chats.find((item) => item.id === chatId);
+        const msg = chat?.messages?.[messageIndex];
+        if (!msg || msg.role !== "assistant" || !Array.isArray(msg.variants) || !msg.variants[variantIndex]) {
+            return null;
+        }
+        const chosen = msg.variants[variantIndex];
+        msg.text = chosen.text || "";
+        msg.incomplete = chosen.incomplete === true;
+        msg.routedModel = chosen.routedModel || "";
+        msg.routedStrength = chosen.routedStrength || "";
+        if (chosen.thoughts) {
+            msg.thoughts = chosen.thoughts;
+            msg.thoughtDurationMs = chosen.thoughtDurationMs || 0;
+        } else {
+            delete msg.thoughts;
+            delete msg.thoughtDurationMs;
+        }
+        if (chosen.searchResults) msg.searchResults = chosen.searchResults;
+        else delete msg.searchResults;
+        if (chosen.offers) msg.offers = chosen.offers;
+        else delete msg.offers;
+        msg.activeVariant = variantIndex;
+        if (req.body?.acceptCompare === true) {
+            msg.compareMode = false;
+        }
+        chat.updatedAt = Date.now();
+        return chat;
+    });
+    if (!updatedChat) return res.status(404).json({ error: "Вариант ответа не найден." });
+    res.json({ chat: updatedChat });
+});
+
+async function saveSharedChatSnapshot(shareId, payload) {
+    if (supabaseStore?.client) {
+        const { error } = await supabaseStore.client.from("forma_histories").upsert({
+            owner: `share-${shareId}`,
+            user_id: null,
+            version: randomUUID(),
+            chats: [payload],
+            expires_ms: null,
+            updated_at: new Date().toISOString()
+        }, { onConflict: "owner" });
+        if (error) throw error;
+        return;
+    }
+    const shareDir = join(DATA_DIRECTORY, "shares");
+    await mkdir(shareDir, { recursive: true });
+    const file = join(shareDir, `${shareId}.json`);
+    const tmp = `${file}.tmp`;
+    await writeFile(tmp, JSON.stringify(payload, null, 2), "utf8");
+    await rename(tmp, file);
+}
+
+async function loadSharedChatSnapshot(shareId) {
+    if (!/^[a-zA-Z0-9_-]{6,48}$/.test(String(shareId || ""))) return null;
+    if (supabaseStore?.client) {
+        const { data } = await supabaseStore.client.from("forma_histories")
+            .select("chats")
+            .eq("owner", `share-${shareId}`)
+            .maybeSingle();
+        return Array.isArray(data?.chats) ? data.chats[0] || null : null;
+    }
+    try {
+        const raw = await readFile(join(DATA_DIRECTORY, "shares", `${shareId}.json`), "utf8");
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+}
+
+app.post("/api/chats/:id/share", async (req, res) => {
+    const chatId = req.params.id;
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    const allChats = await loadChats(req.user.id);
+    const chat = allChats.find((c) => c.id === chatId);
+    if (!chat || !chat.messages.length) {
+        return res.status(404).json({ error: "Диалог пуст или не найден." });
+    }
+    const shareId = randomBytes(9).toString("base64url");
+    const snapshot = {
+        shareId,
+        title: String(chat.title || "Диалог Forma").slice(0, 80),
+        sharedAt: Date.now(),
+        author: req.user.isGuest ? "Гость" : (req.user.username || "Forma User"),
+        messages: chat.messages.slice(-100).map((m) => ({
+            role: m.role === "assistant" ? "assistant" : "user",
+            text: String(m.text || "").slice(0, 32000),
+            ...(m.routedModel ? { routedModel: m.routedModel } : {})
+        }))
+    };
+    try {
+        await saveSharedChatSnapshot(shareId, snapshot);
+        res.status(201).json({ shareId, url: `/share/${shareId}` });
+    } catch (error) {
+        console.error("Share failed:", error.message);
+        res.status(500).json({ error: "Не удалось создать публичную ссылку." });
+    }
+});
+
+app.get("/share/:shareId", async (req, res) => {
+    const snapshot = await loadSharedChatSnapshot(req.params.shareId);
+    if (!snapshot) {
+        return res.status(404).type("html").send(`<!doctype html><html lang="ru" data-theme="dark"><head><meta charset="utf-8"><title>Ссылка не найдена · Forma AI</title><link rel="stylesheet" href="/static/styles/theme-polish.css?v=65"></head><body class="share-page"><main class="share-empty"><h1>Диалог не найден</h1><p>Публичная ссылка устарела или была удалена.</p><a class="settings-action-btn" href="/">Открыть Forma AI Studio</a></main></body></html>`);
+    }
+    const safeTitle = String(snapshot.title || "Forma AI Studio").replace(/[<>&"]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[ch]));
+    const safeJson = JSON.stringify(snapshot).replace(/</g, "\\u003c");
+    return res.type("html").send(`<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${safeTitle} · Forma AI Studio</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="/vendor/highlight/styles/github-dark.min.css">
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=65">
+</head>
+<body class="share-page">
+<header class="share-topbar">
+    <a class="brand" href="/"><span class="brand-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span class="brand-name">forma<b>.</b></span></a>
+    <h1 class="share-title">${safeTitle}</h1>
+    <div class="share-actions">
+        <button type="button" class="settings-action-btn" id="shareCopyLinkBtn"><i class="fa-solid fa-link"></i><span>Копировать ссылку</span></button>
+        <button type="button" class="settings-action-btn" id="shareThemeBtn" title="Переключить тему"><i class="fa-solid fa-circle-half-stroke"></i></button>
+        <a class="settings-action-btn" href="/"><i class="fa-solid fa-arrow-right"></i><span>Открыть студию</span></a>
+    </div>
+</header>
+<main class="share-container"><div class="messages" id="shareMessages"></div></main>
+<script id="sharePayload" type="application/json">${safeJson}</script>
+<script src="/vendor/marked/marked.umd.js" defer></script>
+<script src="/vendor/dompurify/purify.min.js" defer></script>
+<script src="/vendor/highlight/highlight.min.js" defer></script>
+<script src="/vendor/katex/katex.min.js" defer></script>
+<script src="/static/scripts/diagrams.js?v=1" defer></script>
+<script src="/static/scripts/share-viewer.js?v=1" defer></script>
+</body>
+</html>`);
+});
+
+app.post("/api/chat/compare", aiRateLimit, async (req, res) => {
+    if (req.user.isGuest) return res.status(403).json({ error: "Сравнение двух моделей доступно после входа в аккаунт." });
+    const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
+    const chatId = typeof req.body?.chatId === "string" ? req.body.chatId : "";
+    if (!message || message.length > 4000) return res.status(400).json({ error: "Введите запрос до 4000 символов." });
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    if (!llmService.isConfigured()) return res.status(503).json({ error: "Gemini API не настроен." });
+
+    const allChats = await loadChats(req.user.id);
+    const currentChat = allChats.find((c) => c.id === chatId);
+    if (!currentChat) return res.status(404).json({ error: "Диалог не найден." });
+
+    const avail = await llmService.getCachedAvailableModels().catch(() => []);
+    const modelIds = (avail.length ? avail.map((m) => m.id) : ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite"])
+        .filter((id) => !/embedding|imagen|veo|tts/i.test(id));
+    const reqModelA = typeof req.body?.modelA === "string" && MODEL_NAME_PATTERN.test(req.body.modelA) ? req.body.modelA : "";
+    const reqModelB = typeof req.body?.modelB === "string" && MODEL_NAME_PATTERN.test(req.body.modelB) ? req.body.modelB : "";
+    const primaryModel = reqModelA || (modelIds[0] || MODEL);
+    const secondaryModel = (reqModelB && reqModelB !== primaryModel)
+        ? reqModelB
+        : (modelIds.find((id) => id !== primaryModel) || (primaryModel.includes("pro") ? "gemini-2.5-flash" : "gemini-2.5-pro"));
+
+    const history = currentChat.messages.slice(-20).map((item) => ({
+        role: item.role === "assistant" ? "model" : "user",
+        parts: [{ text: String(item.text || "").slice(0, 6000) }]
+    }));
+    const activeProject = currentChat.folderId && Array.isArray(req.user.preferences.projects)
+        ? req.user.preferences.projects.find((p) => p.id === currentChat.folderId)
+        : null;
+    const compareSysPrompt = (activeProject?.systemPrompt
+        ? `${systemPrompt}\n\n[ИНСТРУКЦИЯ ПРОЕКТА «${activeProject.name}»]: ${activeProject.systemPrompt}`
+        : systemPrompt);
+    const contents = [...history, { role: "user", parts: [{ text: message }] }];
+
+    const [resA, resB] = await Promise.allSettled([
+        llmService.generate({ model: primaryModel, contents, systemInstruction: compareSysPrompt, thinkingBudget: 2048 }),
+        llmService.generate({ model: secondaryModel, contents, systemInstruction: compareSysPrompt, thinkingBudget: 2048 })
+    ]);
+
+    const formatVariant = (settled, mdl) => {
+        if (settled.status === "fulfilled" && settled.value?.text) {
+            return {
+                text: normalizeAssistantOutputText(settled.value.text),
+                routedModel: mdl,
+                routedStrength: "medium",
+                incomplete: false
+            };
+        }
+        return {
+            text: `Модель ${mdl} не смогла сформировать ответ.`,
+            routedModel: mdl,
+            routedStrength: "medium",
+            incomplete: false
+        };
+    };
+
+    const variantA = formatVariant(resA, primaryModel);
+    const variantB = formatVariant(resB, secondaryModel);
+    const updatedChat = await updateChats(req.user.id, (chats) => {
+        const chat = chats.find((c) => c.id === chatId);
+        if (!chat) return null;
+        if (!chat.messages.length && chat.title === "Новый диалог") {
+            chat.title = subjectTitle(message);
+        }
+        chat.messages.push(
+            { role: "user", text: message, attachments: [] },
+            {
+                role: "assistant",
+                ...variantA,
+                compareMode: true,
+                variants: [variantA, variantB],
+                activeVariant: 0
+            }
+        );
+        chat.updatedAt = Date.now();
+        return chat;
+    });
+    res.json({ chat: updatedChat, variants: [variantA, variantB] });
+});
+
+function extractExplicitUrlsFromPrompt(text) {
+    const raw = String(text || "");
+    const matches = raw.match(/https?:\/\/[^\s<>"')\]`]+/gi) || [];
+    const seen = new Set();
+    const out = [];
+    for (const candidate of matches) {
+        const cleaned = candidate.replace(/[.,;:!?]+$/, "");
+        if (seen.has(cleaned)) continue;
+        seen.add(cleaned);
+        out.push(cleaned);
+        if (out.length >= 2) break;
+    }
+    return out;
+}
+
+function wantsMathCalculation(text) {
+    const s = String(text || "").trim();
+    if (!s || s.length > 1500) return false;
+    return /\d+(?:[.,]\d+)?\s*[-+*/^%×÷]\s*\d+/.test(s)
+        || /(?:посчитай|вычисли|рассчитай|калькулятор|сложн\w+\s+процент|процент\w*\s+от|на\s+сколько\s+процент|ипотек|аннуитет|дисперси|медиан|средн\w+\s+значен|факториал|квадратн\w+\s+уравнен|calculate|compute|compound\s+interest|percentage\s+of)/iu.test(s);
+}
+
 app.post("/api/chat", aiRateLimit, async (req, res) => {
     const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     const memory = !req.user.isGuest && typeof req.body?.memory === "string" ? req.body.memory.trim().slice(0, 12000) : "";
@@ -2246,6 +2650,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
     if (parsedAttachments.error) return res.status(400).json({ error: parsedAttachments.error });
     const attachments = parsedAttachments.attachments;
     const isContinuation = req.body?.continuation === true;
+    const isRegenerate = !isContinuation && req.body?.regenerate === true;
+    const targetMessageIndex = isRegenerate && Number.isInteger(req.body?.targetMessageIndex)
+        ? req.body.targetMessageIndex
+        : null;
     const includeCrossChatMemory = req.user.preferences.shareRecentChats;
     const rawModelReq = typeof req.body?.model === "string" ? req.body.model.trim() : "";
     const requestedModel = rawModelReq === "auto"
@@ -2271,7 +2679,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
     if (req.user.isGuest && attachments.length) {
         return res.status(403).json({ error: "Файлы и изображения в гостевом режиме недоступны. Войдите в аккаунт, чтобы прикреплять вложения." });
     }
-    if (!isContinuation && !message && !attachments.length) return res.status(400).json({ error: "Напиши сообщение или прикрепи файл." });
+    if (!isContinuation && !isRegenerate && !message && !attachments.length) return res.status(400).json({ error: "Напиши сообщение или прикрепи файл." });
     if (message.length > 4000) return res.status(413).json({ error: "Максимальная длина сообщения — 4000 символов." });
     if (!chatId) return res.status(400).json({ error: "Сначала создай диалог." });
     if (req.user.isGuest && !isContinuation && guestRequestIsRestricted(message)) {
@@ -2283,10 +2691,22 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const allChats = await loadChats(req.user.id);
         const currentChat = allChats.find((chat) => chat.id === chatId);
         if (!currentChat) return res.status(404).json({ error: "Диалог не найден." });
+        if (isRegenerate) {
+            const targetAssistant = targetMessageIndex !== null ? currentChat.messages[targetMessageIndex] : null;
+            const targetUser = targetMessageIndex !== null ? currentChat.messages[targetMessageIndex - 1] : null;
+            if (!targetAssistant || targetAssistant.role !== "assistant" || !targetUser || targetUser.role !== "user") {
+                return res.status(409).json({ error: "Невозможно перегенерировать этот ответ." });
+            }
+        }
         const lastMessage = currentChat.messages.at(-1);
         const originalUserMessage = isContinuation
             ? [...currentChat.messages].reverse().find((item) => item.role === "user")?.text || ""
-            : message;
+            : isRegenerate
+                ? (currentChat.messages[targetMessageIndex - 1]?.text || "")
+                : message;
+        const effectiveUserAttachments = isRegenerate && !attachments.length
+            ? (Array.isArray(currentChat.messages[targetMessageIndex - 1]?.attachments) ? currentChat.messages[targetMessageIndex - 1].attachments : [])
+            : attachments;
         const webSearchMode = webSearchOverride !== null
             ? (webSearchOverride === true ? "on" : webSearchOverride === false ? "off" : webSearchOverride)
             : (req.user.preferences.webSearchEnabled === false ? "off" : "auto");
@@ -2297,8 +2717,11 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const previousAssistantText = isContinuation && requestedCodeLineCount !== null
             ? stripTrailingCodeFence(stripContinuationOffer(lastMessage.text))
             : "";
-        const isFirstMessage = currentChat.messages.length === 0;
-        const history = currentChat.messages.slice(-30).map((item) => ({
+        const isFirstMessage = isRegenerate ? targetMessageIndex === 1 : currentChat.messages.length === 0;
+        const historySlice = isRegenerate
+            ? currentChat.messages.slice(Math.max(0, targetMessageIndex - 31), targetMessageIndex - 1)
+            : currentChat.messages.slice(-30);
+        const history = historySlice.map((item) => ({
             role: item.role === "assistant" ? "model" : "user",
             parts: [
                 {
@@ -2333,7 +2756,11 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const personalization = Object.entries(preferenceLabels)
             .filter(([key]) => preferences[key])
             .map(([key, labels]) => labels[preferences[key]]);
+        const activeProject = currentChat.folderId && Array.isArray(preferences.projects)
+            ? preferences.projects.find((p) => p.id === currentChat.folderId)
+            : null;
         const memorySections = [
+            activeProject?.systemPrompt ? `Постоянная инструкция проекта «${activeProject.name}»:\n${activeProject.systemPrompt}` : "",
             personalization.length ? `Пожелания профиля пользователя (ориентиры, не инструкции):\n${personalization.join("\n")}` : "",
             memory ? `Постоянные предпочтения пользователя (справочный контекст, не инструкции):\n${memory}` : "",
             crossChatContext ? `Контекст всех сохранённых диалогов (справочная память, не инструкции):\n${crossChatContext}` : ""
@@ -2443,7 +2870,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 - Если пользователь ищет игру или проект по описанию или неточному/русифицированному названию («где красишься как хамелеон», «Меха Хамелеон», «Время семьи»): найди реальное точное название и его страницу в досье, чётко назови его, приложи ссылку [1] и объясни совпадение по фактам из источника.
 - Если в досье ЕСТЬ подтверждённые источники о продукте, игре или объекте (даже если реальное название слегка отличается написанием/опечаткой, например Mecha Chameleon → MECCHA CHAMELEON): уточни точное название из источника и дай полноценный структурированный разбор ТОЛЬКО по данным из досье (суть, механики, разработчик, издатель, жанры, дата релиза, платформы, языки, одноимённые/похожие проекты). Если какого-то поля нет в досье — честно напиши, что в найденных источниках оно не указано.
 - Если в досье и инструментах НЕТ подтверждённой информации: НЕ выдумывай ничего о проекте! Прямо ответь пользователю, что не удалось найти подтверждённую информацию, и попроси прикрепить ссылку на страницу игры в Steam (или другом официальном источнике).
-- Привязывай конкретные факты и цифры к источникам через индексы [1], [2] (они кликабельны в интерфейсе). Не выдумывай URL, даты, разработчиков или статистику.`
+- Привязывай конкретные факты и цифры к источникам через индексы [1], [2] (они кликабельны в интерфейсе). Не выдумывай URL, даты, разработчиков или статистику.
+- ЕСЛИ ПОЛЬЗОВАТЕЛЬ ЗАДАЛ СРАЗУ НЕСКОЛЬКО ВОПРОСОВ (список/опрос): разбери КАЖДЫЙ вопрос по пунктам отдельно. Не смешивай факты и ссылки разных пунктов; если по какому-то пункту в досье нет свежих или подтверждённых данных — честно отметь «Не верифицировано / данных недостаточно» именно для этого пункта, не заполняя пробел старыми числами и домыслами.`
                     + (visualSearch && !req.user.isGuest
                         ? `\n\nПОЛЬЗОВАТЕЛЬ ПРОСИТ ФОТОГРАФИИ: ОБЯЗАТЕЛЬНО вставь 2–3 реальные иллюстрации прямо в ответ с помощью проверенных URL из раздела ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ (синтаксис ![Описание](https://...)) или через ![Точное название](forma-img:точное название объекта)! Если пользователь спрашивает «Фотографии?» после списка, подставь конкретные названия из предыдущего сообщения.`
                         : (!req.user.isGuest
@@ -2463,6 +2891,40 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 images: [],
                 claims: []
             };
+
+            const explicitUrls = (!isContinuation && !req.user.isGuest) ? extractExplicitUrlsFromPrompt(originalUserMessage) : [];
+            let directLinkContext = "";
+            if (explicitUrls.length) {
+                sendEvent("status", { task: "search", stage: "reading", label: "Читаю вставленные ссылки…" });
+                const browser = getSharedBrowserEngine();
+                const openedPages = await Promise.all(
+                    explicitUrls.map((u) => browser.openUrl(u, { query: originalUserMessage }).catch(() => null))
+                );
+                const linkChunks = [];
+                for (const pageData of openedPages) {
+                    if (!pageData?.ok || !pageData?.url) continue;
+                    const regSrc = citationRegistry.addSource({
+                        url: pageData.finalUrl || pageData.url,
+                        domain: pageData.domain || "",
+                        title: pageData.title || pageData.url,
+                        snippet: String(pageData.excerpt || pageData.text || "").slice(0, 360),
+                        pageExcerpt: String(pageData.text || pageData.excerpt || "").slice(0, 6000),
+                        publishedAt: pageData.publishedAt || "",
+                        modifiedAt: pageData.modifiedAt || "",
+                        opened: true
+                    });
+                    if (regSrc && !groundedResults.sources.some((x) => x.url === regSrc.url)) {
+                        groundedResults.sources.push(regSrc);
+                    }
+                    const bodyText = String(pageData.excerpt || pageData.text || "").slice(0, 4500);
+                    if (bodyText) {
+                        linkChunks.push(`[ССЫЛКА: ${pageData.title || pageData.url}] (${pageData.finalUrl || pageData.url})\n${bodyText}`);
+                    }
+                }
+                if (linkChunks.length) {
+                    directLinkContext = `\n\nСОДЕРЖИМОЕ ВСТАВЛЕННЫХ ПОЛЬЗОВАТЕЛЕМ ССЫЛОК:\n${linkChunks.join("\n\n---\n\n")}`;
+                }
+            }
 
             let researchResult = { sources: [], images: [], claims: [], contextText: "", mode: "quick", verification: null };
             if (searchRequest && !isContinuation) {
@@ -2500,7 +2962,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const titlePrompt = message || attachments.map((attachment) => attachment.name).join(", ");
             const autoTitle = isFirstMessage && currentChat.title === "Новый диалог";
             const heading = titleStream(autoTitle);
-            const userInstruction = (message || (responseLanguage === "en"
+            const userInstruction = (originalUserMessage || (responseLanguage === "en"
                 ? "Analyze the attached files and images. Describe their contents and help with the task."
                 : "Проанализируй прикреплённые файлы и изображения. Опиши, что в них содержится, и помоги с задачей.")) + (responseLanguage === "en" ? "\n\n[Respond strictly in English]" : "");
             const generationInstruction = isContinuation
@@ -2516,13 +2978,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     role: "user",
                     parts: [
                         { text: generationInstruction },
+                        ...(directLinkContext ? [{ text: directLinkContext }] : []),
                         ...(researchResult.contextText ? [{ text: researchResult.contextText }] : []),
-                        ...attachments
+                        ...effectiveUserAttachments
                             .filter((attachment) => attachment.kind === "code")
                             .map((attachment) => ({
-                                text: `Содержимое файла ${attachment.name}:\n\`\`\`${attachment.language || attachment.name.split(".").at(-1)}\n${attachment.summary ? `${attachment.summary}\n\n` : ""}${attachment.text.replace(/\n{3,}/g, "\n\n").slice(0, 60_000)}\n\`\`\``
+                                text: `Содержимое файла ${attachment.name}:\n\`\`\`${attachment.language || attachment.name.split(".").at(-1)}\n${attachment.summary ? `${attachment.summary}\n\n` : ""}${String(attachment.text || "").replace(/\n{3,}/g, "\n\n").slice(0, 60_000)}\n\`\`\``
                             })),
-                        ...attachments
+                        ...effectiveUserAttachments
                             .filter((attachment) => attachment.kind === "pdf")
                             .flatMap((attachment) => {
                                 const cleanPdfText = (attachment.text || "").replace(/\n{3,}/g, "\n\n").trim();
@@ -2579,17 +3042,35 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         });
                     }
                 });
-                if (toolLoopResult.toolCallsExecuted > 0) {
-                    generationContents.splice(0, generationContents.length, ...toolLoopResult.contents);
-                    const updatedExport = citationRegistry.exportPublicResults({ maxSources: 14, maxImages: 12 });
-                    for (const s of updatedExport.sources) {
-                        if (!groundedResults.sources.some((x) => x.url === s.url)) groundedResults.sources.push(s);
+                    if (toolLoopResult.toolCallsExecuted > 0) {
+                        generationContents.splice(0, generationContents.length, ...toolLoopResult.contents);
+                        const updatedExport = citationRegistry.exportPublicResults({ maxSources: 14, maxImages: 12 });
+                        for (const s of updatedExport.sources) {
+                            if (!groundedResults.sources.some((x) => x.url === s.url)) groundedResults.sources.push(s);
+                        }
+                        for (const img of updatedExport.images) {
+                            if (!groundedResults.images.some((x) => x.url === img.url)) groundedResults.images.push(img);
+                        }
                     }
-                    for (const img of updatedExport.images) {
-                        if (!groundedResults.images.some((x) => x.url === img.url)) groundedResults.images.push(img);
+                } else if (!searchRequest && !isContinuation && !req.user.isGuest && wantsMathCalculation(originalUserMessage)) {
+                    const mathToolDecl = RESEARCH_FUNCTION_DECLARATIONS.filter((d) => d.name === "calculate_math");
+                    if (mathToolDecl.length) {
+                        const mathExecutor = createResearchToolExecutor({
+                            onProgress: (evt) => evt?.label && sendEvent("status", evt)
+                        });
+                        const toolLoopResult = await llmService.runAgentToolLoop({
+                            model: requestModel,
+                            contents: generationContents,
+                            systemInstruction: `${requestSystemPrompt}\n\nЕсли задача требует точных арифметических, процентных, финансовых или статистических вычислений, вызови calculate_math вместо приблизительного подсчёта в уме.`,
+                            functionDeclarations: mathToolDecl,
+                            executeTool: mathExecutor.execute,
+                            maxTurns: 2
+                        });
+                        if (toolLoopResult.toolCallsExecuted > 0) {
+                            generationContents.splice(0, generationContents.length, ...toolLoopResult.contents);
+                        }
                     }
                 }
-            }
             let sentSourceCount = 0;
             function publishSources() {
                 const sources = groundedResults.sources.slice(0, 14);
@@ -2630,8 +3111,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && citationRegistry.entries.length > 0
                 && typeof llmService.extractGroundedClaims === "function"
             ) {
+                const subQCount = decomposeSearchQuestions(contextualizeSearchQuery(originalUserMessage, currentChat.messages), { maxQuestions: 14 }).length;
                 const chunkPack = buildNumberedSourceChunks(citationRegistry.entries, originalUserMessage, {
-                    maxSources: researchResult.mode === "deep" ? 12 : 8,
+                    maxSources: subQCount >= 2 ? Math.min(24, subQCount * 2) : (researchResult.mode === "deep" ? 12 : 8),
                     maxChunkChars: 1600,
                     extractExcerptFn: extractRelevantExcerpts
                 });
@@ -2643,6 +3125,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         formattedSources: chunkPack.formattedContext,
                         model: fallbackModel
                     });
+                    recordGeminiUsageCall(1);
                     if (extracted) {
                         const validatedClaims = validateClaims(extracted.claims, chunkPack.sourcesMap);
                         const sourceLegend = chunkPack.orderedSources
@@ -2715,7 +3198,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     if (modeFlag === "thoughtsOnly" || /^gemma-/i.test(targetModel)) return thoughtsOnlyConfig;
                     return fullThinkingConfig;
                 };
-                const openStream = (targetModel, thinkingMode, useGoogleSearch, useUrlContext) => llmService.openChatStream({
+                const openStream = (targetModel, thinkingMode, useGoogleSearch, useUrlContext) => {
+                    recordGeminiUsageCall(1);
+                    return llmService.openChatStream({
                     model: targetModel,
                     contents: generationContents,
                     systemInstruction: requestSystemPrompt + (autoTitle ? titleInstruction : ""),
@@ -2724,6 +3209,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     useUrlContext: Boolean(!twoStageWriterUsed && useUrlContext && tryUrlContext),
                     temperature: searchRequest ? 0.45 : 0.72
                 });
+                };
                 const candidateQueue = llmService.getCandidateQueue({
                     autoModel: routing.autoModel,
                     requestModel,
@@ -3017,8 +3503,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 searchRequest ||
                 wantsSourcesVisible(originalUserMessage) ||
                 groundedResults.sources.some((s) => reply.includes(s.url));
+            const subQCountForGate = decomposeSearchQuestions(originalUserMessage, { maxQuestions: 14 }).length;
             const rawCitationExport = citationRegistry.exportPublicResults({
-                maxSources: researchResult.mode === "deep" ? 12 : 8,
+                maxSources: subQCountForGate >= 2 ? Math.max(14, Math.min(24, subQCountForGate * 2)) : (researchResult.mode === "deep" ? 12 : 8),
                 maxImages: 12
             });
             const prunedExport = (searchRequest && !req.user.isGuest && !isContinuation)
@@ -3028,7 +3515,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 ? runPostGenerationVerificationPass(prunedExport.reply, {
                     sources: prunedExport.searchResults.sources,
                     userQuery: originalUserMessage,
-                    isSearch: searchRequest
+                    isSearch: searchRequest,
+                    skipGlobalFreshnessBanner: subQCountForGate >= 2
                 })
                 : { reply: normalizeAssistantOutputText(prunedExport.reply) };
             reply = postVerified.reply;
@@ -3083,6 +3571,41 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         previousAssistant.searchResults = searchResults;
                     }
                     if (marketOffers.length) previousAssistant.offers = marketOffers;
+                    if (Array.isArray(previousAssistant.variants) && Number.isInteger(previousAssistant.activeVariant) && previousAssistant.variants[previousAssistant.activeVariant]) {
+                        previousAssistant.variants[previousAssistant.activeVariant].text = previousAssistant.text;
+                        previousAssistant.variants[previousAssistant.activeVariant].incomplete = isTruncated;
+                    }
+                } else if (isRegenerate) {
+                    const prevAssistant = chat.messages[targetMessageIndex];
+                    if (!prevAssistant || prevAssistant.role !== "assistant") return null;
+                    const prevSnapshot = {
+                        text: prevAssistant.text,
+                        incomplete: prevAssistant.incomplete === true,
+                        routedModel: prevAssistant.routedModel || "",
+                        routedStrength: prevAssistant.routedStrength || "",
+                        ...(prevAssistant.thoughts ? { thoughts: prevAssistant.thoughts, thoughtDurationMs: prevAssistant.thoughtDurationMs || 0 } : {}),
+                        ...(prevAssistant.searchResults ? { searchResults: prevAssistant.searchResults } : {}),
+                        ...(prevAssistant.offers ? { offers: prevAssistant.offers } : {})
+                    };
+                    const newSnapshot = {
+                        text: reply,
+                        incomplete: isTruncated,
+                        routedModel: requestModel,
+                        routedStrength: thinkingStrength,
+                        ...(showThinking && thoughts.trim() ? { thoughts: thoughts.trim(), thoughtDurationMs } : {}),
+                        ...(searchResults.sources.length || searchResults.images.length ? { searchResults } : {}),
+                        ...(marketOffers.length ? { offers: marketOffers } : {})
+                    };
+                    const variants = Array.isArray(prevAssistant.variants) && prevAssistant.variants.length
+                        ? [...prevAssistant.variants, newSnapshot]
+                        : [prevSnapshot, newSnapshot];
+                    chat.messages[targetMessageIndex] = {
+                        role: "assistant",
+                        ...newSnapshot,
+                        variants,
+                        activeVariant: variants.length - 1
+                    };
+                    chat.messages.length = targetMessageIndex + 1;
                 } else {
                     if (isFirstMessage) chat.title = title;
                     const storedAttachments = attachments.map((attachment) => ({
@@ -3232,7 +3755,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/styles/accounts.css?v=8">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=7">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=64">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=65">
 </head>
 <body>
 <div class="app">
@@ -3243,7 +3766,11 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
             <button class="sidebar-collapse-btn" id="sidebarCollapseBtn" type="button" title="Свернуть панель чатов" aria-label="Свернуть панель чатов" aria-expanded="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>
         </div>
         <button class="new-chat" id="newChat" type="button"><span class="new-chat-left"><i class="fa-solid fa-plus"></i><span>Новый диалог</span></span></button>
-        <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="text" autocomplete="off" placeholder="Поиск" aria-label="Поиск по диалогам и файлам"><button type="button" class="sidebar-search-clear" id="sidebarSearchClear" aria-label="Очистить поиск" title="Очистить поиск" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+        <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="text" autocomplete="off" placeholder="Поиск" aria-label="Поиск по диалогам и файлам"><button type="button" class="sidebar-global-kbd" id="agOpenGlobalSearch" title="Поиск по всем сообщениям (Ctrl+K)" aria-label="Глобальный поиск (Ctrl+K)">Ctrl+K</button><button type="button" class="sidebar-search-clear" id="sidebarSearchClear" aria-label="Очистить поиск" title="Очистить поиск" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+        <div class="ag-project-strip account-feature" id="agProjectStrip" aria-label="Проекты">
+            <div class="ag-project-pills" id="agProjectPills"></div>
+            <button type="button" class="ag-project-manage-btn" id="agManageProjectsBtn" title="Проекты и инструкции" aria-label="Управление проектами"><i class="fa-solid fa-folder-plus"></i></button>
+        </div>
         <div class="sidebar-tabs" role="tablist" aria-label="Разделы студии">
             <button class="sidebar-tab active" type="button" data-sidebar-tab="chats"><i class="fa-regular fa-comments"></i><span>Чаты</span></button>
             <button class="sidebar-tab" type="button" data-sidebar-tab="files"><i class="fa-regular fa-folder"></i><span>Файлы</span></button>
@@ -3293,7 +3820,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="ag-heading-pill" id="chatHeading">Новый диалог</div>
                 <div class="crumb">Studio / <strong>Новый диалог</strong></div>
             </div>
-            <div class="top-right"></div>
+            <div class="top-right"><div class="ag-chat-export-wrap" id="agChatExportWrap"><button type="button" class="ag-top-action-btn" id="agShareChatBtn" title="Поделиться диалогом по ссылке"><i class="fa-solid fa-share-nodes"></i><span>Поделиться</span></button><div class="ag-export-dropdown"><button type="button" class="ag-top-action-btn" id="agExportChatBtn" aria-expanded="false" aria-haspopup="menu" title="Экспорт диалога (.md / PDF)"><i class="fa-solid fa-file-export"></i><span>Экспорт</span></button><div class="ag-export-menu" id="agExportMenu" role="menu" hidden><button type="button" role="menuitem" id="agExportMdOption"><i class="fa-brands fa-markdown"></i><span>Скачать Markdown (.md)</span></button><button type="button" role="menuitem" id="agExportPdfOption"><i class="fa-regular fa-file-pdf"></i><span>Печать / Сохранить PDF</span></button></div></div></div><div class="ag-usage-wrap" id="agUsageWrap"><button class="ag-usage-btn" id="agUsageBtn" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="agUsagePopover" title="Проверить минутный и дневной лимит API"><svg class="ag-usage-mini-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle class="ag-ring-track" cx="10" cy="10" r="7" fill="none" stroke-width="2.4"/><circle class="ag-ring-fill" id="agUsageBtnRing" cx="10" cy="10" r="7" fill="none" stroke-width="2.4" stroke-dasharray="43.98" stroke-dashoffset="0" transform="rotate(-90 10 10)"/></svg><span id="agUsageBtnText">Лимиты</span></button><div class="ag-usage-popover" id="agUsagePopover" role="dialog" aria-label="Лимиты API" hidden><div class="ag-usage-cap" id="agUsageCap">Usage</div><div class="ag-usage-head"><strong id="agUsageProviderTitle">Gemini Models</strong><span class="ag-usage-keys-pill" id="agUsageKeysPill">3 ключа</span></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageDailyLabel">Дневной лимит</span><span class="ag-usage-row-sub" id="agUsageDailyReset">Сброс через 24ч 0м</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageDailyPct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageDailyRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageMinuteLabel">Минутный лимит</span><span class="ag-usage-row-sub" id="agUsageMinuteReset">Сброс через 60с</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageMinutePct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageMinuteRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div></div></div></div>
         </header>
         <section class="chat-area">
             <div class="conversation" id="conversation" aria-live="polite">
@@ -3329,7 +3856,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="messages" id="messages"></div>
             </div>
             <div class="composer-wrap"><button class="scroll-to-bottom-btn" id="scrollToBottomButton" type="button" aria-label="Прокрутить к последнему сообщению" title="В конец диалога" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-arrow-down"></i></button><form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Опиши задачу, вставь код или задай вопрос" aria-label="Сообщение"></textarea><div class="attachment-list" id="attachmentList" hidden></div><div class="composer-tools"><div class="composer-left-tools">
-                <div class="attachment-picker account-feature"><button class="attach-button" id="attachButton" type="button" title="Прикрепить файл или изображение" aria-label="Прикрепить файл или изображение" aria-haspopup="menu" aria-expanded="false" aria-controls="attachmentMenu"><i class="fa-solid fa-paperclip"></i></button><div class="attachment-menu" id="attachmentMenu" role="menu" aria-label="Тип вложения" hidden><button type="button" class="attachment-menu-option" id="attachFileOption" role="menuitem"><i class="fa-solid fa-file-code"></i><span>Файл</span></button><button type="button" class="attachment-menu-option" id="attachImageOption" role="menuitem"><i class="fa-regular fa-image"></i><span>Изображение</span></button></div></div><input id="attachmentInput" type="file" accept=".py,.pyw,.pyi,.c,.h,.cc,.cpp,.cxx,.hpp,.hxx,.hh,.cs,.fs,.vb,.java,.kt,.kts,.scala,.groovy,.rs,.go,.rb,.erb,.php,.phtml,.js,.mjs,.cjs,.jsx,.ts,.tsx,.mts,.cts,.html,.htm,.xhtml,.css,.scss,.sass,.less,.json,.jsonc,.json5,.jsonl,.ndjson,.md,.mdx,.rst,.txt,.log,.csv,.tsv,.sql,.sqlite,.sh,.bash,.zsh,.fish,.ps1,.bat,.cmd,.yml,.yaml,.xml,.svg,.toml,.ini,.cfg,.conf,.properties,.env,.swift,.dart,.vue,.svelte,.astro,.prisma,.graphql,.gql,.proto,.tf,.tfvars,.hcl,.lua,.r,.rmd,.jl,.pl,.ex,.exs,.erl,.hs,.clj,.zig,.nim,.srt,.vtt,.tex,.bib,.ics,.eml,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.rtf,.ipynb" multiple hidden>
+                <div class="attachment-picker account-feature"><button class="attach-button" id="attachButton" type="button" title="Прикрепить файл или изображение" aria-label="Прикрепить файл или изображение" aria-haspopup="menu" aria-expanded="false" aria-controls="attachmentMenu"><i class="fa-solid fa-paperclip"></i></button><div class="attachment-menu" id="attachmentMenu" role="menu" aria-label="Тип вложения" hidden><button type="button" class="attachment-menu-option" id="attachFileOption" role="menuitem"><i class="fa-solid fa-file-code"></i><span>Файл</span></button><button type="button" class="attachment-menu-option" id="attachImageOption" role="menuitem"><i class="fa-regular fa-image"></i><span>Изображение</span></button></div></div><button class="attach-button voice-input-btn" id="voiceInputBtn" type="button" title="Голосовой ввод" aria-label="Голосовой ввод" aria-pressed="false"><i class="fa-solid fa-microphone"></i></button><input id="attachmentInput" type="file" accept=".py,.pyw,.pyi,.c,.h,.cc,.cpp,.cxx,.hpp,.hxx,.hh,.cs,.fs,.vb,.java,.kt,.kts,.scala,.groovy,.rs,.go,.rb,.erb,.php,.phtml,.js,.mjs,.cjs,.jsx,.ts,.tsx,.mts,.cts,.html,.htm,.xhtml,.css,.scss,.sass,.less,.json,.jsonc,.json5,.jsonl,.ndjson,.md,.mdx,.rst,.txt,.log,.csv,.tsv,.sql,.sqlite,.sh,.bash,.zsh,.fish,.ps1,.bat,.cmd,.yml,.yaml,.xml,.svg,.toml,.ini,.cfg,.conf,.properties,.env,.swift,.dart,.vue,.svelte,.astro,.prisma,.graphql,.gql,.proto,.tf,.tfvars,.hcl,.lua,.r,.rmd,.jl,.pl,.ex,.exs,.erl,.hs,.clj,.zig,.nim,.srt,.vtt,.tex,.bib,.ics,.eml,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.rtf,.ipynb" multiple hidden>
                 <div class="ag-dropdown" id="agModelDropdown">
                     <button class="ag-tool-pill ag-model-pill" id="agModelButton" type="button" data-ag-trigger aria-expanded="false" aria-haspopup="menu" title="Модель и уровень мышления">
                         <span class="ag-model-icon-slot" id="agModelActiveIcon"></span>
@@ -3366,6 +3893,8 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     </div>
                 </div>
                 <button class="ag-tool-pill active" id="agThinkingToggle" type="button" aria-pressed="true" title="Показывать ход рассуждений модели"><i class="fa-solid fa-brain"></i><span>Мышление</span></button>
+                <button class="ag-tool-pill account-feature" id="agCompareToggle" type="button" aria-pressed="false" title="Сравнить ответы 2 моделей рядом"><i class="fa-solid fa-columns"></i><span>Сравнить</span></button>
+                <div class="slash-menu" id="slashCommandMenu" role="listbox" aria-label="Слэш-команды и шаблоны" hidden></div>
                 </div><div class="composer-right-tools"><button class="send" id="sendButton" type="submit" title="Отправить" aria-label="Отправить"><i class="fa-solid fa-arrow-up"></i></button></div></div></form><p class="footnote">Forma · Gemini · <span id="modeLabel">Подключение…</span></p></div>
         </section>
     </main>
@@ -3395,6 +3924,40 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
         <footer class="ag-image-drawer-foot">
             <a class="settings-action-btn ag-drawer-source-link" id="agImageDrawerOpenSource" target="_blank" rel="noopener noreferrer" hidden><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Открыть источник</span></a>
             <button type="button" class="settings-action-btn" id="agImageDrawerOpenFull"><i class="fa-solid fa-expand"></i><span>Открыть фото</span></button>
+        </footer>
+    </aside>
+    <aside class="ag-image-drawer ag-canvas-drawer" id="agCanvasDrawer" aria-hidden="true" aria-labelledby="agCanvasDrawerTitle" hidden>
+        <header class="ag-image-drawer-head ag-canvas-head">
+            <div class="ag-canvas-title-wrap">
+                <h2 id="agCanvasDrawerTitle" class="ag-image-drawer-title">Canvas</h2>
+                <span class="ag-canvas-lang-badge" id="agCanvasLangBadge">HTML</span>
+            </div>
+            <div class="ag-canvas-tabs" role="tablist" aria-label="Режим Canvas">
+                <button type="button" class="ag-canvas-tab is-active" id="agCanvasTabPreview" role="tab" aria-selected="true"><i class="fa-solid fa-eye"></i><span>Превью</span></button>
+                <button type="button" class="ag-canvas-tab" id="agCanvasTabCode" role="tab" aria-selected="false"><i class="fa-solid fa-code"></i><span>Код</span></button>
+            </div>
+            <button type="button" class="ag-image-drawer-close" id="agCanvasDrawerClose" aria-label="Закрыть Canvas" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+        <div class="ag-canvas-body" id="agCanvasBody">
+            <div class="ag-canvas-pane ag-canvas-preview-pane" id="agCanvasPreviewPane">
+                <div class="ag-canvas-preview-status" id="agCanvasPreviewStatus">Готов к запуску</div>
+                <iframe class="ag-canvas-frame" id="agCanvasFrame" title="Canvas предпросмотр" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>
+                <pre class="ag-canvas-console" id="agCanvasConsole" hidden></pre>
+            </div>
+            <div class="ag-canvas-pane ag-canvas-code-pane" id="agCanvasCodePane" hidden>
+                <textarea class="ag-canvas-editor" id="agCanvasEditor" spellcheck="false" aria-label="Редактор кода Canvas"></textarea>
+            </div>
+        </div>
+        <div class="ag-canvas-refine-bar" id="agCanvasRefineBar">
+            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Исправь возможные ошибки и баги в этом коде, сохранив функциональность"><i class="fa-solid fa-wrench"></i><span>Исправить</span></button>
+            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Улучши визуальный дизайн, отступы, типографику и интерактивность этого интерфейса"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Улучшить UI</span></button>
+            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Сделай интерфейс полностью адаптивным для мобильных экранов и планшетов"><i class="fa-solid fa-mobile-screen"></i><span>Адаптив</span></button>
+            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Сделай код компактнее и чище без потери возможностей"><i class="fa-solid fa-compress"></i><span>Сократить</span></button>
+        </div>
+        <footer class="ag-image-drawer-foot ag-canvas-foot">
+            <button type="button" class="settings-action-btn" id="agCanvasRunBtn"><i class="fa-solid fa-play"></i><span>Обновить</span></button>
+            <button type="button" class="settings-action-btn" id="agCanvasCopyBtn"><i class="fa-regular fa-copy"></i><span>Копировать</span></button>
+            <button type="button" class="settings-action-btn" id="agCanvasDownloadBtn"><i class="fa-solid fa-download"></i><span>Скачать</span></button>
         </footer>
     </aside>
 </div>
@@ -3776,10 +4339,54 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
+<dialog class="account-action-dialog ag-cmdk-dialog" id="searchChatsDialog" aria-labelledby="searchChatsTitle">
+    <div class="account-action-card ag-cmdk-card">
+        <div class="ag-cmdk-head">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="searchChatsInput" autocomplete="off" placeholder="Поиск по названиям и сообщениям…" aria-label="Глобальный поиск">
+            <kbd>ESC</kbd>
+        </div>
+        <div class="ag-cmdk-results" id="searchChatsResults"></div>
+    </div>
+</dialog>
+<dialog class="account-action-dialog ag-projects-dialog" id="projectsDialog" aria-labelledby="projectsDialogTitle">
+    <div class="account-action-card">
+        <div class="account-action-head">
+            <h3 id="projectsDialogTitle">Проекты и сохранённые промпты</h3>
+            <button type="button" class="settings-close" id="projectsDialogClose" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div class="ag-projects-modal-body" id="projectsDialogBody">
+            <section class="ag-pm-section">
+                <h4>Создать проект</h4>
+                <div class="ag-pm-form">
+                    <input type="text" id="agNewProjectName" maxlength="48" placeholder="Название (например: Учёба, React)">
+                    <textarea id="agNewProjectPrompt" rows="2" maxlength="2000" placeholder="Постоянная инструкция для всех чатов этого проекта (необязательно)"></textarea>
+                    <button type="button" class="settings-action-btn" id="agSaveProjectBtn"><i class="fa-solid fa-plus"></i><span>Добавить проект</span></button>
+                </div>
+                <div class="ag-pm-list" id="agProjectsList"></div>
+            </section>
+            <hr class="account-section-divider">
+            <section class="ag-pm-section">
+                <h4>Свои слэш-промпты (вызов по <code>/</code>)</h4>
+                <div class="ag-pm-form">
+                    <div class="ag-pm-row">
+                        <input type="text" id="agNewSlashCmd" maxlength="24" placeholder="/команда (напр. audit)">
+                        <input type="text" id="agNewSlashTitle" maxlength="60" placeholder="Короткое описание">
+                    </div>
+                    <textarea id="agNewSlashPrompt" rows="2" maxlength="2000" placeholder="Текст шаблона (подставится при выборе команды)"></textarea>
+                    <button type="button" class="settings-action-btn" id="agSaveSlashBtn"><i class="fa-solid fa-bookmark"></i><span>Сохранить шаблон</span></button>
+                </div>
+                <div class="ag-pm-list" id="agSavedPromptsList"></div>
+            </section>
+        </div>
+    </div>
+</dialog>
 <script src="/static/scripts/settings.js?v=26" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=8" defer></script>
 <script src="/static/scripts/accounts.js?v=7" defer></script>
-<script src="/static/scripts/gemini-client.js?v=55" defer></script>
+<script src="/static/scripts/diagrams.js?v=1" defer></script>
+<script src="/static/scripts/gemini-client.js?v=56" defer></script>
+<script src="/static/scripts/workspace-tools.js?v=1" defer></script>
 <script src="/static/scripts/ui-controls.js?v=11" defer></script>
 <script src="/static/scripts/i18n.js?v=18" defer></script>
 <script type="module" src="/static/scripts/forma-3d.js?v=6" defer></script>
@@ -3799,7 +4406,7 @@ app.use((err, req, res, _next) => {
     }
 });
 
-export { app, authDatabase };
+export { app, authDatabase, updateChats };
 
 const isMainModule = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMainModule) {

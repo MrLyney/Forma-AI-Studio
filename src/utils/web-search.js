@@ -1,4 +1,4 @@
-import { createBrowserEngine, decodeHtmlEntities, normalizeIsoDate } from "../services/browser-engine.js";
+import { createBrowserEngine, decodeGoogleNewsUrlFast, decodeHtmlEntities, normalizeIsoDate } from "../services/browser-engine.js";
 import { assessFreshness, canonicalizeSourceUrl, CitationRegistry, classifySourceType, extractSourceDateIso, isOpaqueRedirectWrapperUrl, isStrictFreshnessQuery } from "../services/citation-engine.js";
 import { consonantSkeleton, extractSteamTargetTitle, isGenericOrIrrelevantImage, matchesTokenCrossScript, scoreImageRelevance, searchImagesUniversal, searchSteamAssets, searchWikimediaImages } from "../services/image-search-engine.js";
 import { isSafePublicHostname, safeGroundingUrl, safePublicUrl, sanitizeUntrustedWebText } from "../services/security-guard.js";
@@ -41,7 +41,7 @@ export function shouldSearchWeb(message) {
     if (casualOrMeta && !explicitWebRequest) return false;
 
     const dynamicOrResearchSignal =
-        /(?:последн\p{L}*\s+(?:новост|событ|верси|релиз|обновлен|патч|заседан|выпуск|ролик|видео|исследован)|текущ\p{L}*\s+(?:статистик|онлайн|курс|цен|ставк\p{L}*|верси|ситуац|событ|рейтинг)|актуальн\p{L}*\s+(?:верси|релиз|изменен|цен|характеристик|новост|данные|статистик|чарт|топ)|по\s+состоянию\s+на|на\s+конец\s+202[5-9]|на\s+сегодня|кто\s+сейчас|какая\s+(?:сейчас|действующ)|главн\p{L}*\s+тренер|требовани\p{L}*\s+к\s+(?:минимальн|api\s*level|targetsdk)|eol\b|поддержк\p{L}*\s+(?:node|lts)|существует\s+ли|есть\s+ли\s+(?:такая|такой|игра|программ|сервис|компани|приложен)|вышел\s+ли|вышла\s+ли|когда\s+(?:вышел|выйдет|будет|релиз|анонс|было\s+заседан)|сколько\s+(?:стоит|весит|длится|людей|населени|игроков|онлайн)|сравни\b|сравнен\p{L}*|что\s+лучше\b|отлич\p{L}*\s+между|о\s+компан\p{L}*|расскажи\s+(?:о|про|об)\s+(?!бинарн\w*\s+поиск)|информац\p{L}*\s+(?:о|по|об)\s+|что\s+за\s+(?:игра|проект|программ|приложен)|как\s+называется\s+(?:игра|фильм|песня|программ)|найди\s+игру|игр[аеуы]?[,\s]+(?:где|в\s+которой|про\s+то)|кто\s+(?:такой|такая|такие)\s+|что\s+такое\s+|почему\s+|зачем\s+|где\s+(?:находится|посмотреть|купить|скачать|почитать)|обсужда\p{L}*\s+на\s+форум|(?:лучшие|топ|чарт|рейтинг|отзывы|характеристики|симптомы|причины|рецепт|статистик|исследован|превью)\s+|проверь\s+(?:правда|миф|утвержден|факт|информац)|достоверн\p{L}*\s+ли|автономност\p{L}*\s+ноутбук)/iu.test(text);
+        /(?:последн\p{L}*\s+(?:новост|событ|верси|релиз|обновлен|патч|заседан|выпуск|ролик|видео|исследован)|текущ\p{L}*\s+(?:статистик|онлайн|курс|цен|ставк\p{L}*|верси|ситуац|событ|рейтинг)|актуальн\p{L}*\s+(?:верси|релиз|изменен|цен|характеристик|новост|данные|статистик|чарт|топ)|по\s+состоянию\s+на|на\s+конец\s+202[5-9]|на\s+сегодня|кто\s+сейчас|какая\s+(?:сейчас|действующ)|главн\p{L}*\s+тренер|требовани\p{L}*\s+к\s+(?:минимальн|api\s*level|targetsdk)|eol\b|поддержк\p{L}*\s+(?:node|lts)|существует\s+ли|есть\s+ли\s+(?:такая|такой|игра|программ|сервис|компани|приложен)|вышел\s+ли|вышла\s+ли|когда\s+(?:вышел|вышла|вышло|выйдет|будет|релиз|анонс|было\s+заседан|назнач)|сколько\s+(?:стоит|весит|длится|людей|населени|игроков|онлайн)|сравни\b|сравнен\p{L}*|что\s+лучше\b|отлич\p{L}*\s+между|о\s+компан\p{L}*|расскажи\s+(?:о|про|об)\s+(?!бинарн\w*\s+поиск)|информац\p{L}*\s+(?:о|по|об)\s+|что\s+за\s+(?:игра|проект|программ|приложен)|как\s+называется\s+(?:игра|фильм|песня|программ)|найди\s+игру|игр[аеуы]?[,\s]+(?:где|в\s+которой|про\s+то)|кто\s+(?:такой|такая|такие)\s+|кто\s+(?:е[её]|его|их)?\s*(?:разработ|созда|изда|выпуст)|что\s+такое\s+|почему\s+|зачем\s+|где\s+(?:находится|посмотреть|купить|скачать|почитать)|обсужда\p{L}*\s+на\s+форум|(?:лучшие|топ|чарт|рейтинг|отзывы|характеристики|симптомы|причины|рецепт|статистик|исследован|превью)\s+|проверь\s+(?:правда|миф|утвержден|факт|информац)|достоверн\p{L}*\s+ли|автономност\p{L}*\s+ноутбук)/iu.test(text);
 
     const pureCodeRequest = /(?:напиши\s+(?:код|скрипт|программ|функци|класс|sql)|отсортируй|сортировк\p{L}*\s+массив|рефактор\w*\s+(?:код|функц)|исправ\w*\s+баг\s+в\s+моём\s+коде)/iu.test(text)
         || (/(?:код|программ|скрипт|функци|компиляц|javascript|typescript|python|c\+\+|html|css)/iu.test(text) && !/(?:документац|верси|релиз|сравни|новост|библиотек\p{L}*\s+\d|github|ecmascript|mdn|whatwg|метод\p{L}*\s+(?:появил|добав)|es202[4-9])/iu.test(text));
@@ -68,7 +68,8 @@ export async function analyzeSearchNeed(message, { webSearchMode = "auto", llmSe
     if (hasImages && /(?:какая|какой|кто|что\s+(?:за|это)|откуда|названи|игр|товар|модел|найд|опознай|угадай|source|what\s+game|which\s+game|identify)/iu.test(text || "")) {
         return { shouldSearch: true, reason: "visual_identification_query", mode: "auto", suggestedDepth: "extended" };
     }
-    if (shouldSearchWeb(text)) {
+    const effectiveFollowUp = contextualizeSearchQuery(text, recentHistory);
+    if (shouldSearchWeb(text) || (effectiveFollowUp !== text && shouldSearchWeb(effectiveFollowUp))) {
         return { shouldSearch: true, reason: "heuristic_research_or_live_signal", mode: "auto" };
     }
     const extendedTopicSignal = /(?:^|\s)(?:сравни|сравнение|что\s+лучше|отличи[яе]|существует\s+ли|есть\s+ли\s+(?:игра|программа|компания|сервис)|новая\s+версия|последняя\s+версия|актуальн\p{L}*\s+рейтинг|статистик\p{L}*|о\s+компании|цены\s+на)(?:\s|$|[?!.,])/iu.test(text)
@@ -242,10 +243,11 @@ export async function searchGoogleNewsRss(query, limit = 6, { lang = "ru" } = {}
             const linkRaw = decodeHtmlEntities(/<link>([\s\S]*?)<\/link>/i.exec(block)?.[1] || "");
             const sourceDomainRaw = decodeHtmlEntities(/<source\b[^>]*url=["']([^"']+)["'][^>]*>/i.exec(block)?.[1] || "");
             const pubDate = normalizeIsoDate(decodeHtmlEntities(/<pubDate>([\s\S]*?)<\/pubDate>/i.exec(block)?.[1] || ""));
-            const urlSafe = canonicalizeSourceUrl(linkRaw);
+            const decodedTarget = decodeGoogleNewsUrlFast(linkRaw);
+            const urlSafe = canonicalizeSourceUrl(decodedTarget || linkRaw);
             if (!urlSafe) continue;
             const domain = (() => {
-                try { return new URL(sourceDomainRaw || urlSafe).hostname.replace(/^www\./, ""); } catch { return "news.google.com"; }
+                try { return new URL(decodedTarget ? urlSafe : (sourceDomainRaw || urlSafe)).hostname.replace(/^www\./, ""); } catch { return "news.google.com"; }
             })();
             items.push({
                 title: title.slice(0, 180),
@@ -1722,17 +1724,174 @@ async function fetchCryptoLiveMarkets() {
     }
 }
 
+const SEARCH_PASS_CACHE = new Map();
+const SEARCH_CACHE_MAX = 150;
+
+function getCachedSearchPass(cacheKey) {
+    const entry = SEARCH_PASS_CACHE.get(cacheKey);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+        SEARCH_PASS_CACHE.delete(cacheKey);
+        return null;
+    }
+    return {
+        sources: entry.value.sources.map((s) => ({ ...s })),
+        images: entry.value.images.map((i) => ({ ...i })),
+        queriedDomains: [...entry.value.queriedDomains],
+        fromCache: true
+    };
+}
+
+function setCachedSearchPass(cacheKey, value, ttlMs) {
+    if (SEARCH_PASS_CACHE.size >= SEARCH_CACHE_MAX) {
+        const oldestKey = SEARCH_PASS_CACHE.keys().next().value;
+        if (oldestKey) SEARCH_PASS_CACHE.delete(oldestKey);
+    }
+    SEARCH_PASS_CACHE.set(cacheKey, {
+        expiresAt: Date.now() + ttlMs,
+        value: {
+            sources: (value.sources || []).map((s) => ({ ...s })),
+            images: (value.images || []).map((i) => ({ ...i })),
+            queriedDomains: [...(value.queriedDomains || [])]
+        }
+    });
+}
+
+/**
+ * Attaches the primary topic/entity from recent conversation history when the user sends a short or anaphoric follow-up.
+ */
+export function contextualizeSearchQuery(query = "", recentHistory = []) {
+    const clean = String(query || "").trim();
+    if (!clean || !Array.isArray(recentHistory) || !recentHistory.length) return clean;
+    if (/https?:\/\//i.test(clean) || extractGitHubRepoSlugs(clean).length > 0) return clean;
+
+    const hasPronounOrFollowUp = /(?:^|\s)(?:он|она|оно|они|его|её|ее|их|ней|нём|нем|нему|туда|там|оттуда|этой|этот|этого|предыдущ\p{L}*|а\s+(?:сколько|когда|где|как|что|поч[её]м|на\s+202\d)|фото+граф\p{L}*[?!]*|it|its|that\s+(?:game|app|model|phone|one)|how\s+much\s+is\s+it)(?:\s|$|[?!.,])/iu.test(clean);
+    const wordCount = clean.split(/\s+/).filter(Boolean).length;
+    if (!hasPronounOrFollowUp && wordCount >= 5) return clean;
+
+    const recentSlice = recentHistory.slice(-4).reverse();
+    for (const msg of recentSlice) {
+        const txt = String(msg?.text || "").trim();
+        if (!txt || txt === clean) continue;
+        // Look for quoted title, bold markdown title, GitHub slug, or capitalized multi-word entity
+        const boldOrQuoted = /\*\*([^*\n]{2,55})\*\*|[«"“]([^»"”\n]{2,55})[»"”]/.exec(txt);
+        const slug = extractGitHubRepoSlugs(txt)[0];
+        const capEntity = /\b([A-Z][a-zA-Z0-9_-]{2,}(?:\s+[A-Z0-9][a-zA-Z0-9_-]{1,}){0,3})\b/.exec(txt);
+        const candidate = slug || (boldOrQuoted?.[1] || boldOrQuoted?.[2] || "").trim() || (capEntity?.[1] || "").trim();
+        if (candidate && candidate.length >= 3 && !clean.toLowerCase().includes(candidate.toLowerCase())) {
+            return `${candidate} — ${clean}`.slice(0, 220);
+        }
+        if (msg.role === "user" && txt.length >= 6 && txt.length <= 120) {
+            return `${txt} | ${clean}`.slice(0, 220);
+        }
+    }
+    return clean;
+}
+
+/**
+ * Splits multi-question prompts (numbered bullets, multi-line queries, multiple '?' questions) into concise independent sub-queries.
+ */
+export function decomposeSearchQuestions(text = "", { maxQuestions = 14 } = {}) {
+    const raw = String(text || "").trim();
+    if (!raw) return [];
+
+    // Split on numbered items, bulleted lines, double-newlines, or sentence-ending '?' followed by a new capitalized sentence
+    const lineChunks = raw
+        .split(/(?:\r?\n){2,}|(?=(?:^|\r?\n)\s*(?:\d+[.)]|[-*•])\s+)/g)
+        .flatMap((chunk) => {
+            const parts = chunk.split(/(?<=[?])\s+(?=[А-ЯЁІЇЄҐA-Z«"0-9])/u);
+            return parts;
+        })
+        .map((part) => part
+            .replace(/^\s*(?:\d+[.)]|[-*•])\s*/, "")
+            .replace(/(?:Если\s+(?:доступа|такого\s+закона)[^\n.]*\.|Ничего\s+не\s+додумывай[^\n.]*\.|Сверь\s+(?:строго|как\s+минимум)[^\n.]*\.|Исключи\s+маркетингов[^\n.]*\.)/giu, "")
+            .trim()
+        )
+        .filter((part) => part.length >= 14);
+
+    const unique = [];
+    const seen = new Set();
+    for (const q of lineChunks) {
+        const key = q.toLowerCase().slice(0, 60);
+        if (!seen.has(key)) {
+            seen.add(key);
+            unique.push(q.slice(0, 200));
+        }
+        if (unique.length >= maxQuestions) break;
+    }
+    return unique.length >= 2 ? unique : [raw.slice(0, 260)];
+}
+
+async function fetchDirectOfficialAuthorities(combinedContext = "", query = "") {
+    const q = String(combinedContext || "");
+    const targetUrls = [];
+    if (/(?:нбу|уч[её]тн\p{L}*\s+ставк|ключев\p{L}*\s+ставк|монетарн)/iu.test(q)) {
+        targetUrls.push(
+            { url: "https://bank.gov.ua/ua/markets/monetary-policy-rate", type: "official" },
+            { url: "https://index.minfin.com.ua/banks/nbu/refinance/", type: "official" }
+        );
+    }
+    if (/(?:минимальн\p{L}*\s+зарплат|прожиточн\p{L}*\s+минимум|госбюджет\p{L}*\s+202[67])/iu.test(q)) {
+        targetUrls.push(
+            { url: "https://index.minfin.com.ua/labour/salary/min/", type: "official" },
+            { url: "https://index.minfin.com.ua/labour/wagemin/", type: "official" }
+        );
+    }
+    if (/(?:gemini\s+api|ai\.google\.dev|rpm\s*\/\s*rpd|бесплатн\p{L}*\s+тариф\p{L}*\s+gemini)/iu.test(q)) {
+        targetUrls.push({ url: "https://ai.google.dev/gemini-api/docs/rate-limits", type: "official" });
+    }
+    if (/(?:android|google\s*play|api\s*level|targetsdk|play\s*console)/iu.test(q)) {
+        targetUrls.push({ url: "https://developer.android.com/google/play/requirements/target-sdk", type: "official" });
+    }
+    if (/(?:ecmascript|mdn|whatwg|promise\.try|set\.prototype|для\s+работы\s+с\s+promise\s+или\s+set)/iu.test(q)) {
+        targetUrls.push(
+            { url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Set", type: "official" },
+            { url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/try", type: "official" }
+        );
+    }
+    if (!targetUrls.length) return [];
+
+    const openedList = await Promise.all(
+        targetUrls.slice(0, 2).map(async ({ url, type }) => {
+            try {
+                const page = await defaultBrowserEngine.openUrl(url, { query: query || q, maxExcerptChars: 3800 });
+                if (!page?.ok || !page?.excerpt) return null;
+                return {
+                    title: page.title || url,
+                    domain: page.domain || new URL(url).hostname.replace(/^www\./, ""),
+                    url: page.finalUrl || url,
+                    sourceType: type,
+                    publishedAt: page.publishedAt || "",
+                    modifiedAt: page.modifiedAt || "",
+                    opened: true,
+                    snippet: page.excerpt.slice(0, 420),
+                    pageExcerpt: page.excerpt
+                };
+            } catch {
+                return null;
+            }
+        })
+    );
+    return openedList.filter(Boolean);
+}
+
 export async function runUniversalSearchPass(query, {
     searchQueries = [],
     originalMessage = "",
     shoppingSearch = false,
     newsOnly = false,
-    limitPerProvider = 6
+    limitPerProvider = 6,
+    useCache = true
 } = {}) {
     const clean = String(query || "").trim();
     if (!clean) return { sources: [], images: [], queriedDomains: [] };
 
     const combinedContext = `${clean} ${originalMessage || ""}`;
+    const cacheKey = `${shoppingSearch ? "S" : "G"}:${newsOnly ? "N" : "A"}:${clean.toLowerCase().slice(0, 140)}`;
+    if (useCache) {
+        const hit = getCachedSearchPass(cacheKey);
+        if (hit) return hit;
+    }
     const directUrls = await fetchDirectUrlsFromMessage(combinedContext);
     const repoSlugs = extractGitHubRepoSlugs(combinedContext);
     const inferredHosts = inferPrimaryAuthorityHosts(combinedContext);
@@ -1751,28 +1910,30 @@ export async function runUniversalSearchPass(query, {
     const isYouTubeQuery = /(?:youtube|ютуб|видео|выпуск|ролик|блогер|канал|стрим|трейлер|подкаст|топлес)/iu.test(combinedContext);
     const isCryptoQuery = /(?:биткоин|btc|эфир|eth|solana|sol|крипт|coinmarketcap|coingecko)/iu.test(combinedContext);
     const isFxQuery = /(?:курс\s+(?:нбу|валют|доллар|евро|гривн|рубл)|usd\s*\/\s*uah|eur\s*\/\s*uah|сколько\s+(?:стоит|сейчас)\s+(?:доллар|евро))/iu.test(combinedContext);
-    const isNewsQuery = newsOnly || /(?:новост|сегодня|случил|произош|событ|выбор|закон|конфликт|сводка|breaking|news)/iu.test(combinedContext);
+    const isNewsQuery = newsOnly || /(?:новост|сегодня|случил|произош|событ|выбор|закон|конфликт|сводка|breaking|news|тренер|ставк|бюджет|назнач)/iu.test(combinedContext);
     const isScienceQuery = /(?:исследован|научн|стать[яюи]|arxiv|pubmed|journal|study|paper|публикац|учёные|мета-анализ)/iu.test(combinedContext);
     const wantsForumOpinions = /(?:форум|отзыв|опыт|мнен|совет|обсужден|как\s+лучше|стоит\s+ли|проблем|ошибк|рецепт|владельц)/iu.test(combinedContext);
     const filterProductCards = /(?:отфильтруй\s+карточ|без\s+(?:карточек|магазин)|реальн\p{L}*\s+отзыв|владельц\p{L}*|телеметри)/iu.test(combinedContext);
 
     const forumProfile = detectForumCategory(combinedContext);
     const optionalProviders = getConfiguredOptionalProviders();
+    const selfHostedProviders = optionalProviders.filter((p) => p.id === "searxng");
+    const quotaOptionalProviders = optionalProviders.filter((p) => p.id !== "searxng");
     const queriedDomains = ["duckduckgo.com"];
     const looksLikeIndieOrSteam = isGameQuery || /steam|itch\.io|sgthale|roblox|gameplay|wiki/i.test(queries.join(" ")) || /игр|steam|обзор|релиз/iu.test(queries.join(" "));
-    const ddgPrimaryQuery = optionalProviders.length ? primary : (/[a-z]/i.test(secondary) ? secondary : primary);
+    const ddgPrimaryQuery = selfHostedProviders.length ? primary : (/[a-z]/i.test(secondary) ? secondary : primary);
     const wikiQuery = secondary && /[a-z]/i.test(secondary) ? secondary : primary;
     const cleanSubject = extractSteamTargetTitle(originalMessage || primary) || primary;
     const catalogSubject = /[a-z0-9]/i.test(cleanSubject) ? cleanSubject : wikiQuery;
 
-    // 1. Primary universal open-web search + full cross-platform game/encyclopedia/video APIs in parallel
+    // 1. Primary FREE universal open-web search + direct official/catalog APIs in parallel (external quota providers reserved for fallback cascade)
     const primaryTasks = [
         searchDuckDuckGoLite(ddgPrimaryQuery, shoppingSearch ? 10 : limitPerProvider),
         searchBingRss(primary, limitPerProvider, { news: false }),
         searchWikipediaSnippets(primary, 3),
         searchWikidataEntities(catalogSubject, 3),
-        ...optionalProviders.slice(0, 2).map((p) => {
-            queriedDomains.push(p.id === "google" ? "google.com" : p.id === "searxng" ? "searxng" : `${p.id}.com`);
+        ...selfHostedProviders.slice(0, 1).map((p) => {
+            queriedDomains.push("searxng");
             return p.fn(ddgPrimaryQuery, limitPerProvider);
         }),
         isNewsQuery ? searchBingRss(primary, 6, { news: true }) : Promise.resolve([]),
@@ -1802,8 +1963,12 @@ export async function runUniversalSearchPass(query, {
         }
     }
 
-    const settled = await Promise.all(primaryTasks);
+    const settled = await Promise.all([
+        fetchDirectOfficialAuthorities(combinedContext, primary),
+        ...primaryTasks
+    ]);
     const [
+        officialDirectHits,
         ddgPrimary,
         bingPrimary,
         wikiResults,
@@ -1811,7 +1976,7 @@ export async function runUniversalSearchPass(query, {
         ...rest
     ] = settled;
 
-    const optCount = Math.min(2, optionalProviders.length);
+    const optCount = Math.min(1, selfHostedProviders.length);
     const optionalHits = rest.slice(0, optCount).flat();
     const afterOpt = rest.slice(optCount);
     const ghSlugCount = Math.min(2, repoSlugs.length);
@@ -1824,13 +1989,37 @@ export async function runUniversalSearchPass(query, {
     const [steamResults, itchResults, speedrunHits, appStoreHits, cheapSharkHits, steamChartsLive, cryptoLive, fxLive, ...forumArrays] = afterAuthority;
     const forumHits = forumArrays.flat();
 
-    // 2. Fallback / Scoped Forum Threads (avoid injecting Google News RSS on non-news forum/hardware queries)
+    // Resolve top 2 Google News RSS wrapper links via Playwright/HTTP redirect into genuine opened articles when news is requested
+    const resolvedGoogleNews = [];
+    if (isNewsQuery && googleNews.length) {
+        const unresolvedNews = googleNews.filter((it) => isOpaqueRedirectWrapperUrl(it.url)).slice(0, 2);
+        if (unresolvedNews.length) {
+            const openedArticles = await Promise.all(unresolvedNews.map(async (it) => {
+                const page = await defaultBrowserEngine.openUrl(it.url, { query: clean, maxExcerptChars: 2400 }).catch(() => null);
+                if (!page?.ok || isOpaqueRedirectWrapperUrl(page.finalUrl || page.url)) return null;
+                return {
+                    title: page.title || it.title,
+                    domain: page.domain || it.domain,
+                    url: page.finalUrl || page.url,
+                    sourceType: "news",
+                    publishedAt: page.publishedAt || it.publishedAt,
+                    modifiedAt: page.modifiedAt || it.modifiedAt,
+                    opened: true,
+                    snippet: (page.excerpt || it.snippet || "").slice(0, 400),
+                    pageExcerpt: page.excerpt || it.snippet || ""
+                };
+            }));
+            resolvedGoogleNews.push(...openedArticles.filter(Boolean));
+        }
+    }
+
+    // 2. Fallback / Scoped Forum Threads + Local Playwright Chrome SERP + Quota-saving Optional Providers
     let secondaryHits = [];
-    const initialPool = [...ddgPrimary, ...bingPrimary, ...optionalHits, ...authorityHits, ...bingNews, ...googleNews, ...academicHits, ...itchResults, ...speedrunHits, ...appStoreHits, ...cheapSharkHits, ...forumHits, ...wikiResults.sources, ...wikidataResults, ...ghResults, ...ghSlugBundles];
+    const initialPool = [...ddgPrimary, ...bingPrimary, ...optionalHits, ...authorityHits, ...bingNews, ...googleNews, ...resolvedGoogleNews, ...academicHits, ...itchResults, ...speedrunHits, ...appStoreHits, ...cheapSharkHits, ...forumHits, ...wikiResults.sources, ...wikidataResults, ...ghResults, ...ghSlugBundles];
     const strongInitialHits = initialPool.filter((item) => scoreSearchResult(item, tokens, { isTimeSensitive, queryContext: combinedContext }) > 0);
     if (strongInitialHits.length < 3) {
         const extraTasks = [];
-        if (isNewsQuery && !wantsForumOpinions && !filterProductCards) {
+        if (isNewsQuery && !wantsForumOpinions && !filterProductCards && !googleNews.length) {
             extraTasks.push(searchGoogleNewsRss(wikiQuery, 5));
         } else if (forumProfile.domains?.length && (wantsForumOpinions || filterProductCards || forumProfile.category !== "general")) {
             for (const forumDomain of forumProfile.domains.slice(0, 2)) {
@@ -1839,6 +2028,17 @@ export async function runUniversalSearchPass(query, {
         }
         if (primary !== ddgPrimaryQuery && !ddgPrimary.length) {
             extraTasks.push(searchDuckDuckGoLite(primary, limitPerProvider));
+        }
+        // Free headless Chrome SERP fallback when fetch DDG hits captcha/empty
+        if (!ddgPrimary.length && defaultBrowserEngine?.searchWebViaPlaywright) {
+            extraTasks.push(defaultBrowserEngine.searchWebViaPlaywright(primary, { limit: limitPerProvider }));
+        }
+        // Reserve quota-limited external providers (Google CSE, Tavily, Serper, Exa, Brave) for cascade fallback only
+        if (quotaOptionalProviders.length && strongInitialHits.length < 2) {
+            for (const p of quotaOptionalProviders.slice(0, 2)) {
+                queriedDomains.push(p.id === "google" ? "google.com" : `${p.id}.com`);
+                extraTasks.push(p.fn(ddgPrimaryQuery, limitPerProvider));
+            }
         }
         secondaryHits = extraTasks.length ? (await Promise.all(extraTasks)).flat() : [];
     }
@@ -1850,7 +2050,7 @@ export async function runUniversalSearchPass(query, {
     const activeTokens = cleanTokens.length ? cleanTokens : tokens;
     const isDescriptiveSearch = /(?:игра[,\s]+(?:где|в\s+которой|про\s+то)|что\s+за\s+игра|как\s+называется\s+игра|найди\s+игру|в\s+стиме\s+где)/iu.test(combinedContext);
 
-    for (const item of [steamChartsLive, cryptoLive, fxLive, nodeLtsLive, ...ghSlugBundles, ...(steamResults?.sources || []), ...directUrls].filter(Boolean)) {
+    for (const item of [...officialDirectHits, steamChartsLive, cryptoLive, fxLive, nodeLtsLive, ...ghSlugBundles, ...resolvedGoogleNews, ...(steamResults?.sources || []), ...directUrls].filter(Boolean)) {
         const added = registry.addSource(item);
         if (added) scored.push({ item: added, score: 100 });
     }
@@ -1889,7 +2089,7 @@ export async function runUniversalSearchPass(query, {
             sourceUrl: s.url
         }));
 
-    return {
+    const finalPassResult = {
         sources: rankedSources,
         images: [...(steamResults?.images || []), ...ytTrailerAssets, ...wikiRelevantImages],
         queriedDomains: [...new Set([
@@ -1897,6 +2097,15 @@ export async function runUniversalSearchPass(query, {
             ...rankedSources.slice(0, 6).map((s) => s.domain).filter(Boolean)
         ])]
     };
+
+    if (useCache && finalPassResult.sources.length > 0) {
+        const ttlMs = (isTimeSensitive || isNewsQuery || isFxQuery || isCryptoQuery || isSteamChartsQuery)
+            ? 5 * 60_000
+            : (isGitHubQuery || isNodeLtsQuery) ? 3 * 60 * 60_000 : 45 * 60_000;
+        setCachedSearchPass(cacheKey, finalPassResult, ttlMs);
+    }
+
+    return finalPassResult;
 }
 
 export async function performLiveWebSearch(query, { shoppingSearch = false, visualSearch = false, searchQueries = [], originalMessage = "" } = {}) {

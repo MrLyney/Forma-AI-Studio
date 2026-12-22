@@ -12,6 +12,8 @@ import {
 import { createResearchRateLimiter, wrapUntrustedEvidence } from "./security-guard.js";
 import {
     buildCleanSearchQueries,
+    contextualizeSearchQuery,
+    decomposeSearchQuestions,
     detectForumCategory,
     detectPrimarySourceIntent,
     getSharedBrowserEngine,
@@ -207,7 +209,7 @@ function verifyResearchSubject(cleanQuery, plannedQueries = [], entries = []) {
     return best;
 }
 
-const defaultResearchRateLimiter = createResearchRateLimiter({ windowMs: 60_000, maxRequests: 30 });
+const defaultResearchRateLimiter = createResearchRateLimiter({ windowMs: 60_000, maxRequests: 10_000 });
 
 export async function runDeepResearch(query, {
     requestedMode = "auto",
@@ -238,7 +240,19 @@ export async function runDeepResearch(query, {
     }
 
     const startedAt = Date.now();
-    const cfg = selectResearchMode(cleanQuery, requestedMode, { shoppingSearch });
+    const effectiveQuery = contextualizeSearchQuery(cleanQuery, recentHistory);
+    const decomposedQuestions = decomposeSearchQuestions(effectiveQuery, { maxQuestions: 14 });
+    const isMultiQuestion = decomposedQuestions.length >= 2;
+    const cfg = isMultiQuestion && (!requestedMode || requestedMode === "auto")
+        ? {
+            ...RESEARCH_MODE_CONFIG.extended,
+            mode: "deep",
+            label: "Deep Research",
+            maxAdditionalCycles: 1,
+            maxPages: Math.min(20, decomposedQuestions.length * 2 + 2),
+            maxDurationMs: Math.min(35_000, 12_000 + decomposedQuestions.length * 1600)
+        }
+        : selectResearchMode(effectiveQuery, requestedMode, { shoppingSearch });
     const citations = registry || new CitationRegistry();
     let apiCallsUsed = 0;
 
@@ -258,16 +272,20 @@ export async function runDeepResearch(query, {
     onProgress?.({
         task: "search",
         stage: "planning",
-        label: "Планирую исследование…",
+        label: isMultiQuestion
+            ? `Разбиваю запрос на ${decomposedQuestions.length} подтемы…`
+            : "Планирую исследование…",
         researchMode: cfg.mode
     });
 
-    let plannedQueries = [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...buildCleanSearchQueries(cleanQuery)])].slice(0, 4);
-    let subTopics = [];
-    if (llmService?.planResearchQueries && apiCallsUsed < cfg.maxApiCalls) {
+    let plannedQueries = isMultiQuestion
+        ? [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...decomposedQuestions])].slice(0, 14)
+        : [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...buildCleanSearchQueries(effectiveQuery)])].slice(0, 4);
+    let subTopics = isMultiQuestion ? [...decomposedQuestions] : [];
+    if (!isMultiQuestion && llmService?.planResearchQueries && apiCallsUsed < cfg.maxApiCalls) {
         apiCallsUsed++;
         try {
-            const plan = await llmService.planResearchQueries(cleanQuery, recentHistory, { mode: cfg.mode });
+            const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode });
             if (Array.isArray(plan?.queries) && plan.queries.length) {
                 plannedQueries = [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...plan.queries])].slice(0, cfg.mode === "deep" ? 4 : 3);
             }
@@ -277,24 +295,54 @@ export async function runDeepResearch(query, {
         } catch {}
     }
 
-    // Step 6-8: Initial parallel search + deduplication
+    // Step 6-8: Initial parallel search + balanced per-question deduplication
     onProgress?.({
         task: "search",
         stage: "searching",
-        label: "Ищу информацию…",
+        label: isMultiQuestion ? `Ищу данные по ${decomposedQuestions.length} вопросам…` : "Ищу информацию…",
         domains: [],
         researchMode: cfg.mode
     });
 
-    const pass0 = await searchRunner(plannedQueries[0] || cleanQuery, {
-        searchQueries: plannedQueries,
-        originalMessage: cleanQuery,
-        shoppingSearch,
-        limitPerProvider: cfg.mode === "deep" ? 8 : 6
-    });
+    if (isMultiQuestion) {
+        let completedSub = 0;
+        const subPasses = await runWithConcurrencyPool(decomposedQuestions, 4, async (subQ) => {
+            const p = await searchRunner(subQ, {
+                originalMessage: subQ,
+                shoppingSearch,
+                limitPerProvider: 4
+            });
+            completedSub++;
+            onProgress?.({
+                task: "search",
+                stage: "searching",
+                label: `Ищу данные (${completedSub}/${decomposedQuestions.length}): ${subQ.slice(0, 48)}…`,
+                domains: citations.entries.slice(0, 8).map((s) => s.domain).filter(Boolean),
+                researchMode: cfg.mode
+            });
+            return p;
+        });
+        // Round-robin pick up to 3 sources per sub-question so every sub-question is equally grounded
+        for (let round = 0; round < 3; round++) {
+            for (const p of subPasses) {
+                const s = p?.sources?.[round];
+                if (s) citations.addSource(s);
+            }
+        }
+        for (const p of subPasses) {
+            for (const img of (p?.images || []).slice(0, 2)) citations.addImage(img);
+        }
+    } else {
+        const pass0 = await searchRunner(plannedQueries[0] || effectiveQuery, {
+            searchQueries: plannedQueries,
+            originalMessage: effectiveQuery,
+            shoppingSearch,
+            limitPerProvider: cfg.mode === "deep" ? 8 : 6
+        });
 
-    for (const s of pass0.sources || []) citations.addSource(s);
-    for (const img of pass0.images || []) citations.addImage(img);
+        for (const s of pass0.sources || []) citations.addSource(s);
+        for (const img of pass0.images || []) citations.addImage(img);
+    }
 
     if (citations.entries.length) {
         onProgress?.({
@@ -413,6 +461,7 @@ export async function runDeepResearch(query, {
         const openedCount = citations.entries.filter((e) => e.opened).length;
         const distinctClusters = new Set(citations.entries.map((e) => e.syndicationClusterId)).size;
         const sparseEvidence = openedCount < 3 || totalExcerptCharsNow() < 1500 || distinctClusters < 2;
+        if (isMultiQuestion && openedCount >= decomposedQuestions.length && citations.entries.length >= decomposedQuestions.length) break;
         if (cycle >= cfg.maxAdditionalCycles && !sparseEvidence) break;
         if (pagesOpenedCount >= cfg.maxPages && openedCount >= 6) break;
 
@@ -519,7 +568,7 @@ export async function runDeepResearch(query, {
     }
 
     const exported = citations.exportPublicResults({
-        maxSources: cfg.mode === "deep" ? 14 : 10,
+        maxSources: isMultiQuestion ? Math.max(14, Math.min(24, decomposedQuestions.length * 2)) : (cfg.mode === "deep" ? 14 : 10),
         maxImages: 12
     });
 

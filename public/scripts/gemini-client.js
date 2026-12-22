@@ -287,7 +287,11 @@ function formatStrengthBadge(strength) {
 
 function renderHistory() {
     historyList.replaceChildren();
-    const uniqueChats = [...new Map(chats.filter((chat) => chat?.id).map((chat) => [chat.id, chat])).values()];
+    let activeProjectFilter = "";
+    const rawFilter = typeof window.formaGetProjectFilter === "function" ? window.formaGetProjectFilter() : "";
+    activeProjectFilter = rawFilter || "";
+    const uniqueChats = [...new Map(chats.filter((chat) => chat?.id).map((chat) => [chat.id, chat])).values()]
+        .filter((chat) => !activeProjectFilter || chat.folderId === activeProjectFilter);
     const sortedChats = uniqueChats.sort((first, second) =>
         Number(second.pinned) - Number(first.pinned) ||
         Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
@@ -363,6 +367,20 @@ function renderHistory() {
         pinButton.title = chat.pinned ? "Открепить диалог" : "Закрепить диалог";
         pinButton.setAttribute("aria-label", chat.pinned ? "Открепить диалог" : "Закрепить диалог");
         pinButton.innerHTML = chat.pinned ? '<i class="fa-solid fa-thumbtack-slash"></i>' : '<i class="fa-solid fa-thumbtack"></i>';
+
+        const userProjects = window.formaUser?.preferences?.projects || [];
+        if (userProjects.length && !window.formaUser?.isGuest) {
+            const folderButton = document.createElement("button");
+            folderButton.type = "button";
+            folderButton.className = "chat-action";
+            folderButton.dataset.action = "folder";
+            folderButton.dataset.id = chat.id;
+            const curProj = userProjects.find((p) => p.id === chat.folderId);
+            folderButton.title = curProj ? `Проект: ${curProj.name} (нажмите для смены)` : "Переместить в проект";
+            folderButton.setAttribute("aria-label", "Переместить в проект");
+            folderButton.innerHTML = curProj ? '<i class="fa-solid fa-folder-open"></i>' : '<i class="fa-regular fa-folder"></i>';
+            actions.appendChild(folderButton);
+        }
 
         const renameButton = document.createElement("button");
         renameButton.type = "button";
@@ -985,6 +1003,24 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         if (table === root) root = wrap;
         table.replaceWith(wrap);
         wrap.appendChild(table);
+        if (window.FormaDiagrams?.serializeTableToCsv) {
+            const csvBtn = document.createElement("button");
+            csvBtn.type = "button";
+            csvBtn.className = "table-csv-btn";
+            csvBtn.title = "Скачать таблицу как CSV (Excel)";
+            csvBtn.innerHTML = '<i class="fa-solid fa-table"></i><span>CSV</span>';
+            csvBtn.addEventListener("click", () => {
+                const csv = window.FormaDiagrams.serializeTableToCsv(table);
+                const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "forma-table.csv";
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            });
+            wrap.appendChild(csvBtn);
+        }
     });
 
     const pres = block.tagName === "PRE" ? [block] : [...block.querySelectorAll("pre")];
@@ -1052,7 +1088,20 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         header.append(label, document.createElement("span"));
         const actions = header.lastElementChild;
         actions.className = "code-actions";
-        actions.appendChild(copy);
+        const canvasBtn = document.createElement("button");
+        canvasBtn.type = "button";
+        canvasBtn.className = "canvas-code-btn";
+        canvasBtn.title = "Открыть в Canvas";
+        canvasBtn.setAttribute("aria-label", "Открыть в Canvas");
+        canvasBtn.innerHTML = '<i class="fa-solid fa-table-columns"></i> Canvas';
+        canvasBtn.addEventListener("click", () => {
+            openCodeCanvas({
+                language,
+                source: code.textContent,
+                title: `Canvas · ${language.toUpperCase()}`
+            });
+        });
+        actions.append(canvasBtn, copy);
         if (runner) {
             const run = document.createElement("button");
             run.type = "button";
@@ -1577,6 +1626,10 @@ function buildRunnerDocument(language, source) {
 
 function renderRichBlock(language, source) {
     const normalized = language.toLowerCase();
+    if (window.FormaDiagrams?.renderCard) {
+        const svgCard = window.FormaDiagrams.renderCard(normalized, source);
+        if (svgCard) return svgCard;
+    }
     const lines = source.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
 
     if (normalized === "steps") {
@@ -1829,11 +1882,12 @@ function renderSearchCards(container, searchResults = {}, offers = []) {
 
 const GEMINI_SPARK_SVG = '<svg class="ag-gemini-avatar-svg" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg>';
 
-function renderMessage(role, text, { incomplete = false, chatId = activeId, attachments = [], searchResults = {}, offers = [], thoughts = "", thoughtDurationMs = 0, routedModel = "", routedStrength = "", preservedFigures = null, settled = false } = {}) {
+function renderMessage(role, text, { incomplete = false, chatId = activeId, attachments = [], searchResults = {}, offers = [], thoughts = "", thoughtDurationMs = 0, routedModel = "", routedStrength = "", preservedFigures = null, settled = false, messageIndex = null, variants = null, activeVariant = 0, compareMode = false, isLastMessage = false } = {}) {
     const item = document.createElement("article");
     item.className = "message " + role + (settled ? " is-settled" : "");
     item.dataset.chatId = chatId || "";
     if (incomplete) item.dataset.incomplete = "true";
+    if (Number.isInteger(messageIndex)) item.dataset.messageIndex = String(messageIndex);
     const avatar = document.createElement("span");
     avatar.className = "avatar";
     if (role === "user") {
@@ -1928,6 +1982,31 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
     } else {
         content.append(label, body);
     }
+    if (role === "assistant" && compareMode && Array.isArray(variants) && variants.length >= 2 && !window.formaUser?.isGuest) {
+        const arena = document.createElement("div");
+        arena.className = "compare-arena";
+        variants.slice(0, 2).forEach((v, vIdx) => {
+            const col = document.createElement("div");
+            col.className = "compare-col" + (vIdx === activeVariant ? " is-selected" : "");
+            const head = document.createElement("div");
+            head.className = "compare-col-head";
+            const badge = document.createElement("span");
+            badge.className = "compare-model-badge";
+            badge.textContent = v.routedModel || `Модель ${vIdx + 1}`;
+            const pickBtn = document.createElement("button");
+            pickBtn.type = "button";
+            pickBtn.className = "compare-pick-btn";
+            pickBtn.innerHTML = '<i class="fa-solid fa-check"></i><span>Выбрать ответ</span>';
+            pickBtn.addEventListener("click", () => switchMessageVariant(chatId, messageIndex, vIdx, { acceptCompare: true }));
+            head.append(badge, pickBtn);
+            const colBody = document.createElement("div");
+            colBody.className = "compare-col-body message-text";
+            renderMarkdown(colBody, v.text || "");
+            col.append(head, colBody);
+            arena.appendChild(col);
+        });
+        body.replaceChildren(arena);
+    }
     if (role === "assistant" && !window.formaUser?.isGuest) {
         renderSearchCards(content, searchResults, offers);
     }
@@ -1939,8 +2018,329 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
         continueButton.addEventListener("click", () => continueResponse(chatId));
         content.append(continueButton);
     }
+    if (Number.isInteger(messageIndex) && (text.trim() || role === "user")) {
+        const actionsBar = buildMessageActionsBar({
+            role,
+            text,
+            chatId,
+            messageIndex,
+            variants,
+            activeVariant,
+            item,
+            body
+        });
+        if (actionsBar) content.appendChild(actionsBar);
+    }
+    if (role === "assistant" && isLastMessage && !incomplete && !compareMode && text.trim()) {
+        const followups = buildFollowupSuggestions(text, searchResults);
+        if (followups.length) {
+            const fWrap = document.createElement("div");
+            fWrap.className = "message-followups";
+            followups.forEach((f) => {
+                const pill = document.createElement("button");
+                pill.type = "button";
+                pill.className = "followup-pill";
+                pill.innerHTML = `<i class="fa-solid ${f.icon}"></i><span>${f.label}</span>`;
+                pill.addEventListener("click", () => {
+                    if (!isChatGenerating(activeId)) sendMessage(f.prompt);
+                });
+                fWrap.appendChild(pill);
+            });
+            content.appendChild(fWrap);
+        }
+    }
     item.append(avatar, content);
     messages.appendChild(item);
+}
+
+function buildFollowupSuggestions(text, searchResults) {
+    const hasTable = /\|[^\n]+\|\r?\n\|[\s:-]+\|/m.test(text);
+    const hasCode = /```/.test(text);
+    const hasSources = Array.isArray(searchResults?.sources) && searchResults.sources.length > 0;
+    const isEn = !/[а-яёіїєґ]/i.test(text.slice(0, 300));
+    if (isEn) {
+        if (hasCode) {
+            return [
+                { icon: "fa-vial", label: "Write tests", prompt: "Write unit tests for this code." },
+                { icon: "fa-diagram-project", label: "Flowchart", prompt: "Draw a mermaid flowchart explaining how this works." },
+                { icon: "fa-gauge-high", label: "Optimize", prompt: "Suggest performance or readability improvements." }
+            ];
+        }
+        if (hasSources) {
+            return [
+                { icon: "fa-table", label: "Comparison table", prompt: "Summarize the key differences as a comparison table." },
+                { icon: "fa-chart-column", label: "Visual chart", prompt: "Create a chart or diagram summarizing these key metrics." },
+                { icon: "fa-list-check", label: "Short takeaways", prompt: "Condense this into 3 crisp bullet takeaways." }
+            ];
+        }
+        return [
+            { icon: "fa-table", label: "Make a table", prompt: "Turn this into a structured comparison table." },
+            { icon: "fa-diagram-project", label: "Diagram", prompt: "Show this visually using a mermaid diagram." },
+            { icon: "fa-list-check", label: "TL;DR", prompt: "Summarize the answer in 3 concise key points." }
+        ];
+    }
+    if (hasCode) {
+        return [
+            { icon: "fa-vial", label: "Напиши тесты", prompt: "Напиши юнит-тесты для этого кода." },
+            { icon: "fa-diagram-project", label: "Блок-схема", prompt: "Построй mermaid-схему архитектуры и потока работы этого кода." },
+            { icon: "fa-wand-magic-sparkles", label: "Улучши код", prompt: "Проверь код на граничные случаи и предложи улучшения." }
+        ];
+    }
+    if (hasSources && !hasTable) {
+        return [
+            { icon: "fa-table", label: "Сделай таблицу", prompt: "Оформи ключевые факты и различия в виде сравнительной таблицы." },
+            { icon: "fa-chart-column", label: "График / Схема", prompt: "Визуализируй ключевые показатели или структуру в виде графика или диаграммы." },
+            { icon: "fa-magnifying-glass-plus", label: "Копни глубже", prompt: "Разбери важные нюансы, плюсы, минусы и альтернативы подробнее." }
+        ];
+    }
+    return [
+        { icon: "fa-lightbulb", label: "Практический пример", prompt: "Приведи конкретный практический пример к этому ответу." },
+        { icon: "fa-diagram-project", label: "Визуальная схема", prompt: "Представь эту тему в виде наглядной диаграммы или таблицы." },
+        { icon: "fa-compress", label: "Кратко (3 тезиса)", prompt: "Сожми всё самое важное до 3 коротких тезисов." }
+    ];
+}
+
+let activeSpeechBtn = null;
+function stopSpeechSynthesis() {
+    try {
+        window.speechSynthesis?.cancel();
+    } catch {}
+    if (activeSpeechBtn) {
+        activeSpeechBtn.classList.remove("is-active");
+        activeSpeechBtn.innerHTML = '<i class="fa-solid fa-volume-high"></i><span>Озвучить</span>';
+        activeSpeechBtn = null;
+    }
+}
+
+function stripMarkdownForSpeech(rawText) {
+    return String(rawText || "")
+        .replace(/```[\s\S]*?```/g, " Блок кода опущен. ")
+        .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+        .replace(/[#>*_`~]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function buildMessageActionsBar({ role, text, chatId, messageIndex, variants, activeVariant, item, body }) {
+    const bar = document.createElement("div");
+    bar.className = "message-footer-actions";
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "message-action-btn";
+    copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать</span>';
+    copyBtn.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(text);
+            copyBtn.innerHTML = '<i class="fa-solid fa-check"></i><span>Скопировано</span>';
+            setTimeout(() => {
+                copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать</span>';
+            }, 1400);
+        } catch {
+            showToast("Браузер не разрешил копирование.");
+        }
+    });
+
+    if (role === "user") {
+        const editBtn = document.createElement("button");
+        editBtn.type = "button";
+        editBtn.className = "message-action-btn";
+        editBtn.innerHTML = '<i class="fa-regular fa-pen-to-square"></i><span>Изменить</span>';
+        editBtn.addEventListener("click", () => {
+            if (isChatGenerating(chatId)) {
+                showToast("Дождитесь окончания генерации.");
+                return;
+            }
+            if (item.querySelector(".message-inline-edit")) return;
+            body.hidden = true;
+            bar.hidden = true;
+            const editor = document.createElement("div");
+            editor.className = "message-inline-edit";
+            const ta = document.createElement("textarea");
+            ta.className = "message-inline-edit-input";
+            ta.value = text;
+            const controls = document.createElement("div");
+            controls.className = "message-inline-edit-controls";
+            const cancelBtn = document.createElement("button");
+            cancelBtn.type = "button";
+            cancelBtn.className = "message-action-btn";
+            cancelBtn.textContent = "Отмена";
+            const saveBtn = document.createElement("button");
+            saveBtn.type = "button";
+            saveBtn.className = "message-action-btn is-active";
+            saveBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i><span>Сохранить и отправить</span>';
+            cancelBtn.addEventListener("click", () => {
+                editor.remove();
+                body.hidden = false;
+                bar.hidden = false;
+            });
+            saveBtn.addEventListener("click", async () => {
+                const nextText = ta.value.trim();
+                if (!nextText) return;
+                saveBtn.disabled = true;
+                try {
+                    const truncated = await api(`/api/chats/${chatId}/truncate`, {
+                        method: "POST",
+                        body: JSON.stringify({ messageIndex })
+                    });
+                    if (truncated?.chat) {
+                        const idx = chats.findIndex((c) => c.id === chatId);
+                        if (idx >= 0) chats[idx] = truncated.chat;
+                        cacheChats();
+                        openChat(chatId, false, { skipRise: true });
+                    }
+                    await sendMessage(nextText);
+                } catch (err) {
+                    showToast(err?.message || "Не удалось изменить сообщение.");
+                    saveBtn.disabled = false;
+                }
+            });
+            controls.append(cancelBtn, saveBtn);
+            editor.append(ta, controls);
+            item.querySelector(".message-content")?.insertBefore(editor, body.nextSibling);
+            ta.focus();
+            ta.setSelectionRange?.(ta.value.length, ta.value.length);
+        });
+        bar.append(editBtn, copyBtn);
+        return bar;
+    }
+
+    if (Array.isArray(variants) && variants.length > 1) {
+        const nav = document.createElement("div");
+        nav.className = "message-branch-nav";
+        const prev = document.createElement("button");
+        prev.type = "button";
+        prev.className = "message-branch-btn";
+        prev.disabled = activeVariant <= 0;
+        prev.title = "Предыдущий вариант";
+        prev.innerHTML = '<i class="fa-solid fa-chevron-left"></i>';
+        const counter = document.createElement("span");
+        counter.className = "message-branch-counter";
+        counter.textContent = `${activeVariant + 1} / ${variants.length}`;
+        const next = document.createElement("button");
+        next.type = "button";
+        next.className = "message-branch-btn";
+        next.disabled = activeVariant >= variants.length - 1;
+        next.title = "Следующий вариант";
+        next.innerHTML = '<i class="fa-solid fa-chevron-right"></i>';
+        prev.addEventListener("click", () => switchMessageVariant(chatId, messageIndex, activeVariant - 1));
+        next.addEventListener("click", () => switchMessageVariant(chatId, messageIndex, activeVariant + 1));
+        nav.append(prev, counter, next);
+        bar.appendChild(nav);
+    }
+
+    if (!window.formaUser?.isGuest) {
+        const regenBtn = document.createElement("button");
+        regenBtn.type = "button";
+        regenBtn.className = "message-action-btn";
+        regenBtn.title = "Перегенерировать ответ (создать новую ветку)";
+        regenBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i><span>Ещё вариант</span>';
+        regenBtn.addEventListener("click", () => regenerateResponse(chatId, messageIndex));
+        bar.appendChild(regenBtn);
+    }
+
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        const speakBtn = document.createElement("button");
+        speakBtn.type = "button";
+        speakBtn.className = "message-action-btn";
+        speakBtn.title = "Озвучить ответ";
+        speakBtn.innerHTML = '<i class="fa-solid fa-volume-high"></i><span>Озвучить</span>';
+        speakBtn.addEventListener("click", () => {
+            if (activeSpeechBtn === speakBtn) {
+                stopSpeechSynthesis();
+                return;
+            }
+            const spoken = stripMarkdownForSpeech(text);
+            if (!spoken) return;
+            stopSpeechSynthesis();
+            const utter = new SpeechSynthesisUtterance(spoken.slice(0, 6000));
+            const langMap = { ru: "ru-RU", uk: "uk-UA", en: "en-US" };
+            const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+            utter.lang = /[іїєґ]/i.test(spoken) ? "uk-UA" : /[а-яё]/i.test(spoken) ? "ru-RU" : (langMap[uiLang] || "en-US");
+            utter.rate = 1.02;
+            activeSpeechBtn = speakBtn;
+            speakBtn.classList.add("is-active");
+            speakBtn.innerHTML = '<i class="fa-solid fa-stop"></i><span>Стоп</span>';
+            utter.onend = () => { if (activeSpeechBtn === speakBtn) stopSpeechSynthesis(); };
+            utter.onerror = () => { if (activeSpeechBtn === speakBtn) stopSpeechSynthesis(); };
+            window.speechSynthesis.speak(utter);
+        });
+        bar.appendChild(speakBtn);
+    }
+
+    bar.appendChild(copyBtn);
+    return bar;
+}
+
+async function switchMessageVariant(chatId, messageIndex, variantIndex, { acceptCompare = false } = {}) {
+    if (isChatGenerating(chatId)) return;
+    try {
+        const updated = await api(`/api/chats/${chatId}/variant`, {
+            method: "PATCH",
+            body: JSON.stringify({ messageIndex, variantIndex, acceptCompare })
+        });
+        if (updated?.chat) {
+            const idx = chats.findIndex((c) => c.id === chatId);
+            if (idx >= 0) chats[idx] = updated.chat;
+            cacheChats();
+            if (activeId === chatId) openChat(chatId, false, { skipRise: true });
+        }
+    } catch (err) {
+        showToast(err?.message || "Не удалось переключить вариант.");
+    }
+}
+
+async function regenerateResponse(chatId, targetMessageIndex) {
+    if (isChatGenerating(chatId)) return;
+    const chat = chats.find((c) => c.id === chatId);
+    if (!chat || targetMessageIndex < 1 || chat.messages[targetMessageIndex]?.role !== "assistant") return;
+    stopSpeechSynthesis();
+    activeId = chatId;
+    const targetMsgEl = messages.querySelector(`.message.assistant[data-chat-id="${chatId}"][data-message-index="${targetMessageIndex}"]`);
+    if (targetMsgEl) {
+        let sib = targetMsgEl.nextElementSibling;
+        while (sib) {
+            const next = sib.nextElementSibling;
+            sib.remove();
+            sib = next;
+        }
+        targetMsgEl.remove();
+    }
+    const regenJob = {
+        chatId,
+        controller: new AbortController(),
+        continuation: false,
+        regenerate: true,
+        targetMessageIndex,
+        task: "thinking",
+        label: "Генерирую новый вариант…",
+        domains: [],
+        thoughts: "",
+        thoughtDurationMs: 0,
+        streamedReply: "",
+        routedModel: "",
+        routedStrength: ""
+    };
+    activeGenerations.set(chatId, regenJob);
+    renderHistory();
+    syncSendState();
+    showTyping("thinking", regenJob.label);
+    try {
+        await requestChat(chatId, {
+            regenerate: true,
+            targetMessageIndex,
+            job: regenJob
+        });
+    } catch (error) {
+        activeGenerations.delete(chatId);
+        renderHistory();
+        syncSendState();
+        if (activeId === chatId) openChat(chatId, false, { skipRise: true });
+        if (error?.name !== "AbortError") {
+            showToast(error?.message || "Не удалось перегенерировать ответ.");
+        }
+    }
 }
 
 function stopAttachmentViewerMedia() {
@@ -2281,6 +2681,7 @@ async function blobToBase64(blob) {
 function openChat(id, focusInput = true, { preservedFigures = null, skipRise = false } = {}) {
     const chat = chats.find((item) => item.id === id);
     if (!chat) return;
+    stopSpeechSynthesis();
     activeId = chat.id;
     messages.replaceChildren();
     welcome.hidden = chat.messages.length > 0;
@@ -2297,7 +2698,12 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
             routedModel: message.routedModel || "",
             routedStrength: message.routedStrength || "",
             preservedFigures: isFinalAssistant ? preservedFigures : null,
-            settled: skipRise
+            settled: skipRise,
+            messageIndex: index,
+            variants: message.variants || null,
+            activeVariant: Number.isInteger(message.activeVariant) ? message.activeVariant : 0,
+            compareMode: message.compareMode === true,
+            isLastMessage: index === chat.messages.length - 1
         });
     });
     const activeJob = activeGenerations.get(chat.id);
@@ -2386,6 +2792,33 @@ async function togglePinned(id) {
         renderHistory();
     } catch (error) {
         showToast("Не удалось изменить закрепление: " + error.message);
+    }
+}
+
+async function cycleChatProject(id) {
+    if (window.formaUser?.isGuest) return;
+    const chat = chats.find((c) => c.id === id);
+    const projects = window.formaUser?.preferences?.projects || [];
+    if (!chat || !projects.length) {
+        showToast("Сначала создайте проект в боковой панели.");
+        return;
+    }
+    const order = ["", ...projects.map((p) => p.id)];
+    const curIdx = order.indexOf(chat.folderId || "");
+    const nextFolderId = order[(curIdx + 1) % order.length] || null;
+    try {
+        const updated = await api("/api/chats/" + encodeURIComponent(id), {
+            method: "PATCH",
+            body: JSON.stringify({ folderId: nextFolderId })
+        });
+        const idx = chats.findIndex((c) => c.id === id);
+        if (idx >= 0) chats[idx] = updated;
+        cacheChats();
+        renderHistory();
+        const pName = projects.find((p) => p.id === nextFolderId)?.name;
+        showToast(pName ? `Перемещён в проект «${pName}»` : "Убран из проекта");
+    } catch (err) {
+        showToast(err?.message || "Не удалось обновить проект.");
     }
 }
 
@@ -2586,13 +3019,14 @@ async function sendMessage(raw) {
     });
 
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+    const isCompareActive = document.getElementById("agCompareToggle")?.classList.contains("active") && !window.formaUser?.isGuest && outgoingFiles.length === 0 && Boolean(text);
     const job = {
         chatId: existingChat?.id || "",
         controller: new AbortController(),
         optimisticUserMsg: { role: "user", text: visibleText, attachments: optimisticAttachments },
         continuation: false,
-        task: "thinking",
-        label: tr("Анализирую запрос…"),
+        task: isCompareActive ? "routing" : "thinking",
+        label: isCompareActive ? "Сравниваю две модели параллельно…" : tr("Анализирую запрос…"),
         domains: [],
         thoughts: "",
         thoughtDurationMs: 0,
@@ -2621,7 +3055,7 @@ async function sendMessage(raw) {
         chatId: existingChat?.id || "",
         attachments: optimisticAttachments
     });
-    showTyping("thinking", "Анализирую запрос…");
+    showTyping(job.task, job.label);
 
     let chatId = existingChat?.id || "";
     try {
@@ -2629,6 +3063,16 @@ async function sendMessage(raw) {
             existingChat ? Promise.resolve(existingChat) : api("/api/chats", { method: "POST", body: "{}" }),
             outgoingFiles.length ? Promise.all(outgoingFiles.map(encodeAttachment)) : Promise.resolve([])
         ]);
+        const activeFilter = typeof window.formaGetProjectFilter === "function" ? window.formaGetProjectFilter() : "";
+        if (!existingChat && createdChat && activeFilter && !window.formaUser?.isGuest) {
+            try {
+                const assigned = await api("/api/chats/" + encodeURIComponent(createdChat.id), {
+                    method: "PATCH",
+                    body: JSON.stringify({ folderId: activeFilter })
+                });
+                Object.assign(createdChat, assigned);
+            } catch {}
+        }
         if (!existingChat && createdChat) {
             if (pendingNewChatJob === job) pendingNewChatJob = null;
             job.chatId = createdChat.id;
@@ -2646,6 +3090,29 @@ async function sendMessage(raw) {
             cacheChats();
             renderHistory();
             syncSendState();
+        }
+        if (isCompareActive) {
+            const composerState = window.formaComposerState || {};
+            const compareData = await api("/api/chat/compare", {
+                method: "POST",
+                body: JSON.stringify({
+                    chatId,
+                    message: text,
+                    ...(composerState.model && composerState.model !== "auto" ? { modelA: composerState.model } : {})
+                })
+            });
+            activeGenerations.delete(chatId);
+            document.getElementById("typing")?.remove();
+            if (compareData?.chat) {
+                const idx = chats.findIndex((c) => c.id === chatId);
+                if (idx >= 0) chats[idx] = compareData.chat;
+                else chats.unshift(compareData.chat);
+                cacheChats();
+                renderHistory();
+                syncSendState();
+                if (activeId === chatId) openChat(chatId, false, { skipRise: true });
+            }
+            return;
         }
         await requestChat(chatId, { message: text, attachments: encodedAttachments, job });
     } catch (error) {
@@ -2688,12 +3155,14 @@ async function sendMessage(raw) {
     }
 }
 
-async function requestChat(chatId, { message = "", attachments = [], continuation = false, onStatus, onChunk, job = null } = {}) {
+async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, onStatus, onChunk, job = null } = {}) {
     const composerState = window.formaComposerState || {};
     const jobState = job || getActiveJob(chatId) || {
         chatId,
         controller: new AbortController(),
         continuation,
+        regenerate,
+        targetMessageIndex,
         task: "thinking",
         label: "",
         domains: [],
@@ -2719,6 +3188,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 message,
                 attachments,
                 continuation,
+                ...(regenerate ? { regenerate: true, targetMessageIndex } : {}),
                 ...(composerState.model ? { model: composerState.model } : {}),
                 ...(typeof composerState.webSearch === "boolean" ? { webSearch: composerState.webSearch } : {}),
                 ...(typeof composerState.showThinking === "boolean" ? { showThinking: composerState.showThinking } : {}),
@@ -2914,6 +3384,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         openChat(chatId, false, { preservedFigures, skipRise: true });
         setMode(responseData.mode, responseData.model);
     }
+    window.dispatchEvent(new CustomEvent("forma:usage-updated"));
     if (!continuation && !window.formaUser?.isGuest && message) {
         const currentMemory = localStorage.getItem(scopedStorageKey(memoryKey)) || "";
         fetch("/api/memory/synthesize", {
@@ -3443,6 +3914,7 @@ function renderUnifiedDrawerArticle(attachment) {
 
 function openImageSidePanel(attachment) {
     if (!imageDrawer || !attachment?.url) return;
+    closeCanvasDrawer();
     clearTimeout(drawerCleanupTimer);
     drawerSlideDimensions.clear();
     currentDrawerSources = Array.isArray(attachment.sources) ? attachment.sources : [];
@@ -3501,6 +3973,236 @@ document.addEventListener("keydown", (e) => {
 });
 
 imageDrawerClose?.addEventListener("click", closeImageSidePanel);
+
+// Interactive Side Canvas Drawer
+const canvasDrawer = document.getElementById("agCanvasDrawer");
+const canvasDrawerTitle = document.getElementById("agCanvasDrawerTitle");
+const canvasLangBadge = document.getElementById("agCanvasLangBadge");
+const canvasTabPreview = document.getElementById("agCanvasTabPreview");
+const canvasTabCode = document.getElementById("agCanvasTabCode");
+const canvasPreviewPane = document.getElementById("agCanvasPreviewPane");
+const canvasCodePane = document.getElementById("agCanvasCodePane");
+const canvasPreviewStatus = document.getElementById("agCanvasPreviewStatus");
+const canvasFrame = document.getElementById("agCanvasFrame");
+const canvasConsole = document.getElementById("agCanvasConsole");
+const canvasEditor = document.getElementById("agCanvasEditor");
+const canvasDrawerClose = document.getElementById("agCanvasDrawerClose");
+const canvasRunBtn = document.getElementById("agCanvasRunBtn");
+const canvasCopyBtn = document.getElementById("agCanvasCopyBtn");
+const canvasDownloadBtn = document.getElementById("agCanvasDownloadBtn");
+const canvasRefineBar = document.getElementById("agCanvasRefineBar");
+let canvasState = { language: "html", source: "", title: "Canvas" };
+let canvasEventSource = null;
+let canvasSessionId = null;
+const CANVAS_WEB_LANGS = new Set(["html", "htm", "css", "javascript", "js", "svg"]);
+
+function setCanvasTab(mode) {
+    const showPreview = mode === "preview";
+    canvasTabPreview?.classList.toggle("is-active", showPreview);
+    canvasTabPreview?.setAttribute("aria-selected", String(showPreview));
+    canvasTabCode?.classList.toggle("is-active", !showPreview);
+    canvasTabCode?.setAttribute("aria-selected", String(!showPreview));
+    if (canvasPreviewPane) canvasPreviewPane.hidden = !showPreview;
+    if (canvasCodePane) canvasCodePane.hidden = showPreview;
+}
+
+async function stopCanvasSession() {
+    if (canvasEventSource) {
+        canvasEventSource.close();
+        canvasEventSource = null;
+    }
+    if (canvasSessionId) {
+        const sid = canvasSessionId;
+        canvasSessionId = null;
+        fetch(`/api/code/sessions/${sid}`, { method: "DELETE" }).catch(() => {});
+    }
+}
+
+async function runCanvasCode() {
+    const lang = (canvasState.language || "html").toLowerCase();
+    const source = canvasEditor ? canvasEditor.value : canvasState.source;
+    canvasState.source = source;
+    await stopCanvasSession();
+    if (!canvasFrame || !canvasConsole || !canvasPreviewStatus) return;
+
+    if (CANVAS_WEB_LANGS.has(lang)) {
+        canvasConsole.hidden = true;
+        canvasFrame.hidden = false;
+        canvasPreviewStatus.textContent = "Запускаю предпросмотр…";
+        try {
+            const docHtml = buildRunnerDocument(lang, source);
+            const resp = await fetch("/api/code/preview", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ html: docHtml })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.url) throw new Error(data.error || "Ошибка запуска предпросмотра.");
+            canvasFrame.src = data.url;
+            canvasPreviewStatus.textContent = "Предпросмотр активен";
+        } catch (err) {
+            canvasPreviewStatus.textContent = err?.message || "Ошибка предпросмотра";
+        }
+        return;
+    }
+
+    canvasFrame.hidden = true;
+    canvasConsole.hidden = false;
+    canvasConsole.textContent = "";
+    canvasPreviewStatus.textContent = "Выполнение…";
+    try {
+        const resp = await fetch("/api/code/sessions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ language: lang, source })
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || !data.sessionId) {
+            canvasPreviewStatus.textContent = data.error || "Серверное выполнение недоступно (откройте вкладку Код)";
+            return;
+        }
+        canvasSessionId = data.sessionId;
+        const stream = new EventSource(`/api/code/sessions/${canvasSessionId}/events`);
+        canvasEventSource = stream;
+        stream.onmessage = (event) => {
+            if (canvasEventSource !== stream) return;
+            const upd = JSON.parse(event.data);
+            if (upd.type === "output") canvasConsole.textContent += upd.text || "";
+            else if (upd.type === "done") {
+                canvasPreviewStatus.textContent = upd.error || `Готово (код ${upd.exitCode ?? 0})`;
+                if (upd.error || upd.output) canvasConsole.textContent += upd.output || upd.error || "";
+                stream.close();
+                canvasEventSource = null;
+            }
+        };
+    } catch (err) {
+        canvasPreviewStatus.textContent = err?.message || "Ошибка выполнения";
+    }
+}
+
+function openCodeCanvas({ language = "html", source = "", title = "Canvas" } = {}) {
+    if (!canvasDrawer) return;
+    closeImageSidePanel();
+    const lang = String(language || "text").toLowerCase();
+    canvasState = { language: lang, source: String(source || ""), title: title || "Canvas" };
+    if (canvasDrawerTitle) canvasDrawerTitle.textContent = canvasState.title;
+    if (canvasLangBadge) canvasLangBadge.textContent = lang.toUpperCase();
+    if (canvasEditor) canvasEditor.value = canvasState.source;
+
+    const isWeb = CANVAS_WEB_LANGS.has(lang);
+    setCanvasTab(isWeb ? "preview" : "code");
+    canvasDrawer.hidden = false;
+    canvasDrawer.setAttribute("aria-hidden", "false");
+    requestAnimationFrame(() => document.body.classList.add("canvas-drawer-open"));
+    if (isWeb) runCanvasCode();
+}
+
+function closeCanvasDrawer() {
+    if (!canvasDrawer) return;
+    document.body.classList.remove("canvas-drawer-open");
+    canvasDrawer.setAttribute("aria-hidden", "true");
+    stopCanvasSession();
+    if (canvasFrame) canvasFrame.src = "about:blank";
+}
+
+canvasDrawerClose?.addEventListener("click", closeCanvasDrawer);
+canvasTabPreview?.addEventListener("click", () => {
+    setCanvasTab("preview");
+    runCanvasCode();
+});
+canvasTabCode?.addEventListener("click", () => setCanvasTab("code"));
+canvasRunBtn?.addEventListener("click", () => {
+    setCanvasTab("preview");
+    runCanvasCode();
+});
+canvasCopyBtn?.addEventListener("click", async () => {
+    try {
+        await navigator.clipboard.writeText(canvasEditor?.value || canvasState.source || "");
+        canvasCopyBtn.innerHTML = '<i class="fa-solid fa-check"></i><span>Скопировано</span>';
+        setTimeout(() => {
+            canvasCopyBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать</span>';
+        }, 1400);
+    } catch {
+        showToast("Браузер не разрешил копирование.");
+    }
+});
+canvasDownloadBtn?.addEventListener("click", () => {
+    const extMap = { javascript: "js", typescript: "ts", python: "py", htm: "html", bash: "sh", powershell: "ps1" };
+    const ext = extMap[canvasState.language] || canvasState.language || "txt";
+    const blob = new Blob([canvasEditor?.value || canvasState.source || ""], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `forma-canvas.${ext}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+canvasRefineBar?.addEventListener("click", (e) => {
+    const pill = e.target.closest(".ag-canvas-refine-pill");
+    if (!pill) return;
+    const prompt = pill.dataset.refinePrompt || "";
+    const codeText = (canvasEditor?.value || canvasState.source || "").trim();
+    if (!prompt || !codeText) return;
+    if (isChatGenerating(activeId)) {
+        showToast("Дождитесь окончания текущей генерации.");
+        return;
+    }
+    sendMessage(`${prompt}:\n\`\`\`${canvasState.language}\n${codeText.slice(0, 10000)}\n\`\`\``);
+});
+document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && document.body.classList.contains("canvas-drawer-open")) {
+        closeCanvasDrawer();
+    }
+});
+
+// Voice Input Dictation (Browser SpeechRecognition)
+const voiceInputBtn = document.getElementById("voiceInputBtn");
+if (voiceInputBtn) {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let listening = false;
+    let baseTextBeforeVoice = "";
+    const setListeningUi = (active) => {
+        listening = active;
+        voiceInputBtn.classList.toggle("is-listening", active);
+        voiceInputBtn.setAttribute("aria-pressed", String(active));
+        voiceInputBtn.title = active ? "Остановить запись" : "Голосовой ввод";
+        voiceInputBtn.innerHTML = `<i class="fa-solid ${active ? "fa-microphone-lines" : "fa-microphone"}"></i>`;
+    };
+    voiceInputBtn.addEventListener("click", () => {
+        if (!SpeechRec) {
+            showToast("Голосовой ввод поддерживается в Chrome, Edge и Safari.");
+            return;
+        }
+        if (listening && recognition) {
+            try { recognition.stop(); } catch {}
+            setListeningUi(false);
+            return;
+        }
+        recognition = new SpeechRec();
+        const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+        recognition.lang = uiLang === "en" ? "en-US" : uiLang === "uk" ? "uk-UA" : "ru-RU";
+        recognition.interimResults = true;
+        recognition.continuous = false;
+        baseTextBeforeVoice = input.value ? `${input.value.replace(/\s+$/, "")} ` : "";
+        recognition.onresult = (event) => {
+            let transcript = "";
+            for (let i = 0; i < event.results.length; i++) {
+                transcript += event.results[i][0].transcript;
+            }
+            input.value = `${baseTextBeforeVoice}${transcript.trimStart()}`.slice(0, 4000);
+            input.dispatchEvent(new Event("input"));
+        };
+        recognition.onerror = () => setListeningUi(false);
+        recognition.onend = () => setListeningUi(false);
+        try {
+            recognition.start();
+            setListeningUi(true);
+        } catch {
+            setListeningUi(false);
+        }
+    });
+}
 attachmentViewer?.addEventListener("close", stopAttachmentViewerMedia);
 imageDrawerOpenFull?.addEventListener("click", () => {
     if (!currentDrawerImage) return;
@@ -3763,6 +4465,7 @@ historyList.addEventListener("click", (event) => {
     if (action.dataset.action === "rename") renameChat(action.dataset.id);
     if (action.dataset.action === "delete") deleteChat(action.dataset.id);
     if (action.dataset.action === "pin") togglePinned(action.dataset.id);
+    if (action.dataset.action === "folder") cycleChatProject(action.dataset.id);
 });
 document.querySelectorAll("[data-prompt]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -3993,8 +4696,12 @@ document.getElementById("accountDialogClose")?.addEventListener("click", () => {
     document.getElementById("accountDialog")?.close();
 });
 
+window.openCodeCanvas = openCodeCanvas;
+window.formaRenderHistory = renderHistory;
 window.formaGetChats = () => chats;
+window.formaGetActiveChat = currentChat;
 window.formaOpenChat = openChat;
+window.formaShowToast = showToast;
 window.formaOpenAttachment = openAttachmentViewer;
 window.formaClearAllChats = async () => {
     if (window.formaUser && !window.formaUser.isGuest) {
