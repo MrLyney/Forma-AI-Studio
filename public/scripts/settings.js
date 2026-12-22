@@ -5,7 +5,7 @@ const verifiedGrid = document.getElementById("settingsVerifiedGrid");
 const lightBtn = document.getElementById("settingsLightBtn");
 const darkBtn = document.getElementById("settingsDarkBtn");
 
-function openSettings(tab = "ai") {
+function openSettings(tab = "account") {
     settingsDialog.showModal();
     selectSettingsTab(tab);
     syncThemeCards();
@@ -20,14 +20,15 @@ function selectSettingsTab(tabName) {
         view.classList.toggle("active", view.dataset.view === tabName);
     });
     const titles = {
-        neural: ["Нейросвязь", "Интерактивная 3D-топология активной модели и памяти"],
+        account: ["Аккаунт", "Имя профиля, почта и смена пароля с подтверждением по коду"],
         ai: ["Модели и API", "Живая проверка рабочих моделей на вашем API-ключе"],
-        memory: ["Память", "Контекст диалогов и постоянные предпочтения"],
         appearance: ["Внешний вид", "Тема оформления и цветовой акцент студии"],
-        account: ["Аккаунт", "Имя профиля, почта и смена пароля с подтверждением по коду"]
+        memory: ["Память", "Контекст диалогов и постоянные предпочтения"],
+        neural: ["Нейросвязь", "Интерактивная 3D-топология активной модели и памяти"],
+        import: ["Импорт", "Перенос диалогов из ChatGPT, Claude и резервных копий Forma"]
     };
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
-    const [title, subtitle] = titles[tabName] || titles.neural;
+    const [title, subtitle] = titles[tabName] || titles.account;
     document.getElementById("settingsTitle").textContent = tr(title);
     if (settingsSubtitle) settingsSubtitle.textContent = tr(subtitle);
 
@@ -45,7 +46,7 @@ window.addEventListener("forma:open-settings", () => {
         window.dispatchEvent(new CustomEvent("forma:require-account"));
         return;
     }
-    openSettings("ai");
+    openSettings("account");
 });
 settingsClose?.addEventListener("click", () => settingsDialog.close());
 settingsDialog?.addEventListener("click", (event) => {

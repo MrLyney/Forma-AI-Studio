@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve as resolvePath } from "node:path";
 
 import {
     assertSafePublicUrl,
@@ -1448,7 +1448,7 @@ test("40. v2.0.0 i18n completeness: covers Canvas, diagrams, runner, slash comma
         readFile(new URL("../public/scripts/ui-controls.js", import.meta.url), "utf8"),
         readFile(new URL("../package.json", import.meta.url), "utf8")
     ]);
-    assert.equal(JSON.parse(pkgRaw).version, "2.0.0");
+    assert.equal(JSON.parse(pkgRaw).version, "2.1.0");
 
     for (const phrase of [
         "Режим Canvas",
@@ -1475,4 +1475,141 @@ test("40. v2.0.0 i18n completeness: covers Canvas, diagrams, runner, slash comma
     assert.match(uiSrc, /forma:language-changed/);
     assert.match(workspaceSrc, /forma:language-changed/);
     assert.match(workspaceSrc, /titles:\s*\{\s*ru:/);
+});
+
+test("41. v2.0.0 workspace intelligence: ChatGPT/Claude importer, intents, jailed workspace files, incognito, PWA & guest locks", async () => {
+    const { parseExternalConversationsPayload } = await import("../src/services/chat-importer.js");
+    const {
+        detectQueryIntents,
+        buildAdaptiveRoleInstruction,
+        collectSafeWorkspaceFiles,
+        resolveSafeWorkspaceFile
+    } = await import("../src/services/workspace-intelligence.js");
+
+    // ChatGPT + Claude payload imports
+    const chatGptSample = [{
+        title: "React Hook Question",
+        update_time: 1730000000,
+        mapping: {
+            root: { id: "root", children: ["u1"] },
+            u1: { id: "u1", parent: "root", message: { author: { role: "user" }, content: { parts: ["Why useMemo?"] } }, children: ["a1"] },
+            a1: { id: "a1", parent: "u1", message: { author: { role: "assistant" }, content: { parts: ["To cache expensive values."] } }, children: [] }
+        }
+    }];
+    const importedGpt = parseExternalConversationsPayload(chatGptSample);
+    assert.equal(importedGpt.length, 1);
+    assert.equal(importedGpt[0].title, "React Hook Question");
+    assert.equal(importedGpt[0].messages.length, 2);
+
+    const claudeSample = [{
+        name: "Claude SQL Help",
+        chat_messages: [
+            { sender: "human", text: "Optimize JOIN" },
+            { sender: "assistant", text: "Add composite index." }
+        ]
+    }];
+    const importedClaude = parseExternalConversationsPayload(claudeSample);
+    assert.equal(importedClaude.length, 1);
+    assert.equal(importedClaude[0].messages[1].role, "assistant");
+
+    // Query intents & adaptive role
+    const cmpIntent = detectQueryIntents("Сравни RTX 4070 и RX 7800 XT");
+    assert.equal(cmpIntent.isComparison, true);
+    const fcIntent = detectQueryIntents("Проверь точность и свежесть этого текста про курс НБУ");
+    assert.equal(fcIntent.isFactCheck, true);
+    const tlIntent = detectQueryIntents("История развития TypeScript по годам");
+    assert.equal(tlIntent.isTimelineWorthy, true);
+
+    const roleHint = buildAdaptiveRoleInstruction("Проверь этот код на баги", { focus: "coding", experience: "advanced" }, false);
+    assert.match(roleHint, /КОД-РЕВЬЮЕР/);
+
+    // Safe jailed file access
+    const rootDir = resolvePath(".");
+    const safeList = await collectSafeWorkspaceFiles(rootDir, { maxFiles: 30 });
+    assert.ok(safeList.some((f) => f.path === "package.json"));
+    assert.ok(!safeList.some((f) => f.path.includes(".env")));
+    assert.equal(await resolveSafeWorkspaceFile(rootDir, "../package.json"), null);
+    assert.equal(await resolveSafeWorkspaceFile(rootDir, ".env"), null);
+    const pkgFile = await resolveSafeWorkspaceFile(rootDir, "package.json");
+    assert.ok(pkgFile && pkgFile.text.includes("forma-ai"));
+
+    // Live Express server route verification
+    const prevDir = process.env.FORMA_DATA_DIR;
+    const prevSupa = process.env.SUPABASE_URL;
+    const prevGeminiKey = process.env.GEMINI_API_KEY;
+    const prevGeminiKey2 = process.env.GEMINI_API_KEY_2;
+    const prevGeminiKey3 = process.env.GEMINI_API_KEY_3;
+    const tempDir = await mkdtemp(join(tmpdir(), "forma-v2-test-"));
+    process.env.FORMA_DATA_DIR = tempDir;
+    delete process.env.SUPABASE_URL;
+    delete process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY_2;
+    delete process.env.GEMINI_API_KEY_3;
+    try {
+        const { app, authDatabase } = await import(`../src/server/app.js?v2test=${Date.now()}`);
+        const server = app.listen(0, "127.0.0.1");
+        await new Promise((r) => server.once("listening", r));
+        const { port } = server.address();
+        const baseUrl = `http://127.0.0.1:${port}`;
+        try {
+            const [manifestRes, swRes] = await Promise.all([
+                fetch(`${baseUrl}/manifest.webmanifest`),
+                fetch(`${baseUrl}/sw.js`)
+            ]);
+            assert.equal(manifestRes.status, 200);
+            assert.equal(swRes.status, 200);
+            assert.equal(swRes.headers.get("service-worker-allowed"), "/");
+
+            const guestRes = await fetch(`${baseUrl}/api/guest/session`);
+            const guestCookie = (guestRes.headers.get("set-cookie") || "").split(";")[0];
+            assert.equal((await fetch(`${baseUrl}/api/files/index`, { headers: { cookie: guestCookie } })).status, 403);
+            assert.equal((await fetch(`${baseUrl}/api/canvas/chat`, { method: "POST", headers: { "Content-Type": "application/json", cookie: guestCookie }, body: JSON.stringify({ instruction: "fix" }) })).status, 403);
+
+            const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username: "v2tester", email: "v2@example.com", dateOfBirth: "1999-05-01", password: "StrongPassword!123" })
+            });
+            const cookie = (regRes.headers.get("set-cookie") || "").split(";")[0];
+            assert.equal(regRes.status, 201);
+
+            const impRes = await fetch(`${baseUrl}/api/chats/import`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ conversations: chatGptSample })
+            });
+            assert.equal(impRes.status, 200);
+            const impJson = await impRes.json();
+            assert.equal(impJson.imported, 1);
+
+            const incRes = await fetch(`${baseUrl}/api/chat`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json", cookie },
+                body: JSON.stringify({ message: "Привет инкогнито", incognito: true })
+            });
+            assert.equal(incRes.status, 200);
+            const incJson = await incRes.json();
+            assert.equal(incJson.incognito, true);
+            assert.equal(incJson.chat, null);
+
+            const chatsAfterInc = await (await fetch(`${baseUrl}/api/chats`, { headers: { cookie } })).json();
+            assert.equal(chatsAfterInc.length, 1); // Only the imported ChatGPT chat, NOT incognito!
+        } finally {
+            server?.closeAllConnections?.();
+            if (server) await new Promise((r) => server.close(r));
+            authDatabase?.close?.();
+        }
+    } finally {
+        if (prevDir === undefined) delete process.env.FORMA_DATA_DIR;
+        else process.env.FORMA_DATA_DIR = prevDir;
+        if (prevSupa === undefined) delete process.env.SUPABASE_URL;
+        else process.env.SUPABASE_URL = prevSupa;
+        if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevGeminiKey;
+        if (prevGeminiKey2 === undefined) delete process.env.GEMINI_API_KEY_2;
+        else process.env.GEMINI_API_KEY_2 = prevGeminiKey2;
+        if (prevGeminiKey3 === undefined) delete process.env.GEMINI_API_KEY_3;
+        else process.env.GEMINI_API_KEY_3 = prevGeminiKey3;
+        await rm(tempDir, { recursive: true, force: true });
+    }
 });

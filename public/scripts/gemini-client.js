@@ -272,11 +272,20 @@ async function loadChats() {
     }
 }
 
+let incognitoMode = false;
+let incognitoChat = null;
+
 function currentChat() {
+    if (incognitoMode && activeId === "incognito") return incognitoChat;
     return chats.find((chat) => chat.id === activeId);
 }
 
 function updateHeading() {
+    if (incognitoMode && activeId === "incognito") {
+        const tr = typeof window.formaT === "function" ? window.formaT : (s) => s;
+        heading.textContent = tr("Инкогнито (временный чат)");
+        return;
+    }
     heading.textContent = currentChat()?.title || "Новый диалог";
 }
 
@@ -569,6 +578,7 @@ function buildInlineFigure(img, safeSrc, context = null) {
         sources: Array.isArray(context?.sources) ? context.sources : [],
         images: Array.isArray(context?.images) ? context.images : [],
         drawerArticle: String(context?.drawerArticle || ""),
+        drawerExtras: context?.drawerExtras || null,
         replyText: String(context?.replyText || "")
     };
     figure.addEventListener("animationend", () => figure.classList.add("is-settled"), { once: true });
@@ -968,6 +978,7 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
             sources,
             images,
             drawerArticle: extraContext?.drawerArticle || "",
+            drawerExtras: extraContext?.drawerExtras || null,
             replyText: extraContext?.replyText || ""
         };
         const reused = takeInlineFigure(reusableFigures, safeSrc, alt, figCtx);
@@ -1254,7 +1265,7 @@ function createGeneratedFileCard(rawName, content) {
     return card;
 }
 
-function renderMarkdown(target, text, { preservedFigures = null, sources = [], images = [], drawerArticle = "", replyText = "" } = {}) {
+function renderMarkdown(target, text, { preservedFigures = null, sources = [], images = [], drawerArticle = "", drawerExtras = null, replyText = "" } = {}) {
     const extracted = extractMathSegments(text);
     const staging = document.createElement("div");
     staging.innerHTML = DOMPurify.sanitize(marked.parse(extracted.text));
@@ -1310,7 +1321,7 @@ function renderMarkdown(target, text, { preservedFigures = null, sources = [], i
     }
 
     for (let i = matchedPrefix; i < nextBlocks.length; i++) {
-        const upgraded = upgradeMarkdownBlock(nextBlocks[i], reusableFigures, sources, extracted.segments, images, { drawerArticle, replyText, citationContext });
+        const upgraded = upgradeMarkdownBlock(nextBlocks[i], reusableFigures, sources, extracted.segments, images, { drawerArticle, drawerExtras, replyText, citationContext });
         upgraded.dataset.rawBlockHtml = nextHtmls[i];
         if (i < existingChildren.length) {
             target.replaceChild(upgraded, existingChildren[i]);
@@ -1898,6 +1909,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
             sources: searchResults?.sources || [],
             images: unifiedGallery,
             drawerArticle: searchResults?.drawerArticle || "",
+            drawerExtras: searchResults?.drawerExtras || null,
             replyText: text
         });
     }
@@ -2593,6 +2605,17 @@ function renderPendingAttachments() {
             if (event.target.closest(".remove-attachment")) return;
             openPendingFilePreview(file);
         });
+        const pendingAttRef = file;
+        const annotateBtn = document.createElement("button");
+        annotateBtn.type = "button";
+        annotateBtn.className = "annotate-attachment";
+        annotateBtn.title = typeof window.formaT === "function" ? window.formaT("Разметить") : "Разметить";
+        annotateBtn.setAttribute("aria-label", annotateBtn.title);
+        annotateBtn.innerHTML = '<i class="fa-solid fa-pen"></i>';
+        annotateBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            window.formaAnnotatePendingImage?.(index, pendingAttRef);
+        });
         const remove = document.createElement("button");
         remove.type = "button";
         remove.className = "remove-attachment";
@@ -2604,7 +2627,8 @@ function renderPendingAttachments() {
             renderPendingAttachments();
             syncSendState();
         });
-        chip.append(openBtn, remove);
+        if (file.type.startsWith("image/")) chip.append(openBtn, annotateBtn, remove);
+        else chip.append(openBtn, remove);
         attachmentList.appendChild(chip);
     });
 }
@@ -2971,7 +2995,12 @@ async function sendMessage(raw) {
     }
 
     const outgoingFiles = [...pendingAttachments];
+    const isIncogSend = incognitoMode === true;
     const existingChat = currentChat();
+    if (isIncogSend && !incognitoChat) {
+        incognitoChat = { id: "incognito", title: "Инкогнито (временный чат)", messages: [], updatedAt: Date.now(), incognito: true };
+        activeId = "incognito";
+    }
     const visibleText = text || "Посмотри прикреплённые файлы";
     const binaryDocExts = new Set(["pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"]);
     const optimisticAttachments = outgoingFiles.map((file) => {
@@ -3038,11 +3067,13 @@ async function sendMessage(raw) {
     let chatId = existingChat?.id || "";
     try {
         const [createdChat, encodedAttachments] = await Promise.all([
-            existingChat ? Promise.resolve(existingChat) : api("/api/chats", { method: "POST", body: "{}" }),
+            isIncogSend
+                ? Promise.resolve(incognitoChat)
+                : (existingChat ? Promise.resolve(existingChat) : api("/api/chats", { method: "POST", body: "{}" })),
             outgoingFiles.length ? Promise.all(outgoingFiles.map(encodeAttachment)) : Promise.resolve([])
         ]);
         const activeFilter = typeof window.formaGetProjectFilter === "function" ? window.formaGetProjectFilter() : "";
-        if (!existingChat && createdChat && activeFilter && !window.formaUser?.isGuest) {
+        if (!isIncogSend && !existingChat && createdChat && activeFilter && !window.formaUser?.isGuest) {
             try {
                 const assigned = await api("/api/chats/" + encodeURIComponent(createdChat.id), {
                     method: "PATCH",
@@ -3051,7 +3082,7 @@ async function sendMessage(raw) {
                 Object.assign(createdChat, assigned);
             } catch {}
         }
-        if (!existingChat && createdChat) {
+        if (!isIncogSend && !existingChat && createdChat) {
             if (pendingNewChatJob === job) pendingNewChatJob = null;
             job.chatId = createdChat.id;
             chatId = createdChat.id;
@@ -3092,7 +3123,7 @@ async function sendMessage(raw) {
             }
             return;
         }
-        await requestChat(chatId, { message: text, attachments: encodedAttachments, job });
+        await requestChat(chatId, { message: text, attachments: encodedAttachments, job, incognito: isIncogSend, optimisticAttachments });
     } catch (error) {
         if (pendingNewChatJob === job) pendingNewChatJob = null;
         if (chatId) activeGenerations.delete(chatId);
@@ -3133,7 +3164,7 @@ async function sendMessage(raw) {
     }
 }
 
-async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, onStatus, onChunk, job = null } = {}) {
+async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, incognito = false, optimisticAttachments = [], onStatus, onChunk, job = null } = {}) {
     const composerState = window.formaComposerState || {};
     const jobState = job || getActiveJob(chatId) || {
         chatId,
@@ -3166,13 +3197,14 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 message,
                 attachments,
                 continuation,
+                ...(incognito ? { incognito: true, history: (incognitoChat?.messages || []).slice(-20).map((m) => ({ role: m.role, text: m.text })) } : {}),
                 ...(regenerate ? { regenerate: true, targetMessageIndex } : {}),
                 ...(composerState.model ? { model: composerState.model } : {}),
                 ...(typeof composerState.webSearch === "boolean" ? { webSearch: composerState.webSearch } : {}),
                 ...(typeof composerState.showThinking === "boolean" ? { showThinking: composerState.showThinking } : {}),
                 ...(composerState.thinkingStrength ? { thinkingStrength: composerState.thinkingStrength } : {}),
                 language: typeof window.formaGetLang === "function" ? window.formaGetLang() : (document.documentElement.lang || "ru"),
-                memory: window.formaUser?.isGuest ? "" : localStorage.getItem(scopedStorageKey(memoryKey)) || ""
+                memory: (window.formaUser?.isGuest || incognito) ? "" : localStorage.getItem(scopedStorageKey(memoryKey)) || ""
             })
         });
     } catch (err) {
@@ -3347,11 +3379,43 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         responseData = await response.json();
     }
 
-    if (!responseData.chat) throw new Error("Сервер не вернул обновлённый диалог.");
+    if (!responseData.incognito && !responseData.chat) throw new Error("Сервер не вернул обновлённый диалог.");
     activeGenerations.delete(chatId);
     const typingEl = activeId === chatId ? document.getElementById("typing") : null;
     const preservedFigures = typingEl ? collectInlineFigures(typingEl.querySelector(".live-response-preview")) : null;
     typingEl?.remove();
+    if (responseData.incognito || incognito) {
+        if (!incognitoChat) incognitoChat = { id: "incognito", title: "Инкогнито (временный чат)", messages: [], updatedAt: Date.now(), incognito: true };
+        incognitoChat.messages.push(
+            { role: "user", text: message || "Посмотри прикреплённые файлы", attachments: optimisticAttachments },
+            {
+                role: "assistant",
+                text: responseData.reply || "",
+                routedModel: responseData.model || "",
+                routedStrength: responseData.thinkingStrength || "",
+                searchResults: responseData.searchResults || { sources: [], images: [] },
+                offers: responseData.offers || []
+            }
+        );
+        syncSendState();
+        if (activeId === "incognito") {
+            messages.replaceChildren();
+            for (const item of incognitoChat.messages) {
+                renderMessage(item.role, item.text, {
+                    chatId: "incognito",
+                    attachments: item.attachments || [],
+                    searchResults: item.searchResults || {},
+                    offers: item.offers || [],
+                    routedModel: item.routedModel || "",
+                    routedStrength: item.routedStrength || ""
+                });
+            }
+            setMode(responseData.mode, responseData.model);
+        }
+        window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { text: responseData.reply || "", chatId: "incognito", incognito: true } }));
+        window.dispatchEvent(new CustomEvent("forma:usage-updated"));
+        return;
+    }
     const index = chats.findIndex((chat) => chat.id === chatId);
     if (index >= 0) chats[index] = responseData.chat;
     else chats.unshift(responseData.chat);
@@ -3362,8 +3426,9 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         openChat(chatId, false, { preservedFigures, skipRise: true });
         setMode(responseData.mode, responseData.model);
     }
+    window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { text: responseData.reply || "", chatId, incognito: false } }));
     window.dispatchEvent(new CustomEvent("forma:usage-updated"));
-    if (!continuation && !window.formaUser?.isGuest && message) {
+    if (!continuation && !window.formaUser?.isGuest && !incognito && message) {
         const currentMemory = localStorage.getItem(scopedStorageKey(memoryKey)) || "";
         fetch("/api/memory/synthesize", {
             method: "POST",
@@ -3839,6 +3904,7 @@ function renderUnifiedDrawerArticle(attachment) {
             emptyP.textContent = tr("Обзор материала");
             imageDrawerArticle.appendChild(emptyP);
         }
+        window.formaRenderSidePanelExtras?.(imageDrawerArticle, attachment.drawerExtras, sources);
     }
 
     if (imageDrawerRelated) {
@@ -4441,19 +4507,74 @@ document.addEventListener("dragleave", (event) => {
     if (fileDragDepth === 0) setDropOverlayVisible(false);
 });
 
-document.addEventListener("drop", (event) => {
+document.addEventListener("drop", async (event) => {
     if (!hasDraggedFiles(event)) return;
     event.preventDefault();
     fileDragDepth = 0;
     setDropOverlayVisible(false);
-    const dropped = [...(event.dataTransfer?.files || [])];
-    if (!dropped.length) return;
     if (window.formaUser?.isGuest) {
         showToast("В гостевом режиме вложения недоступны. Войдите в аккаунт.");
         return;
     }
+    const items = event.dataTransfer?.items ? [...event.dataTransfer.items] : [];
+    const hasDirectory = items.some((it) => it.webkitGetAsEntry?.()?.isDirectory);
+    if (hasDirectory && typeof window.formaCollectDroppedFolderFiles === "function") {
+        const collected = await window.formaCollectDroppedFolderFiles(items);
+        if (collected.length) {
+            addPendingAttachments(collected);
+            return;
+        }
+    }
+    const dropped = [...(event.dataTransfer?.files || [])];
+    if (!dropped.length) return;
     addPendingAttachments(dropped);
 });
+
+window.formaIncognito = {
+    isActive: () => incognitoMode,
+    set: (next) => {
+        incognitoMode = Boolean(next);
+        document.body.classList.toggle("incognito-active", incognitoMode);
+        if (incognitoMode) {
+            incognitoChat = { id: "incognito", title: "Инкогнито (временный чат)", messages: [], updatedAt: Date.now(), incognito: true };
+            activeId = "incognito";
+            messages.replaceChildren();
+            welcome.hidden = false;
+            updateHeading();
+            renderHistory();
+        } else {
+            incognitoChat = null;
+            if (activeId === "incognito") {
+                activeId = chats[0]?.id || null;
+                if (activeId) openChat(activeId, false);
+                else showWelcome();
+                renderHistory();
+            }
+        }
+    }
+};
+window.formaAttachFiles = (files) => addPendingAttachments(files);
+window.formaGetPendingAttachments = () => pendingAttachments;
+window.formaReplacePendingAttachment = (idx, nextFile) => {
+    if (idx >= 0 && idx < pendingAttachments.length && nextFile) {
+        pendingAttachments[idx] = nextFile;
+        renderPendingAttachments();
+        syncSendState();
+    }
+};
+window.formaRefreshChatsFromServer = () => loadChats();
+window.formaCanvasBridge = {
+    getState: () => ({ ...canvasState, editorValue: canvasEditor?.value ?? canvasState.source }),
+    setCode: (nextCode, { runPreview = true } = {}) => {
+        canvasState.source = String(nextCode ?? "");
+        if (canvasEditor) canvasEditor.value = canvasState.source;
+        if (runPreview && CANVAS_WEB_LANGS.has((canvasState.language || "").toLowerCase())) {
+            runCanvasCode();
+        }
+    },
+    getTabSwitchers: () => ({ setCanvasTab, runCanvasCode }),
+    sendChatPrompt: (text) => sendMessage(text)
+};
 input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();

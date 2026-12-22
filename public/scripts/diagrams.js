@@ -462,6 +462,43 @@
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
+    function downloadSvgAsPng(svgMarkup, filename = "forma-diagram.png") {
+        try {
+            const vbMatch = svgMarkup.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/i);
+            const w = vbMatch ? Math.round(Number(vbMatch[1])) : 720;
+            const h = vbMatch ? Math.round(Number(vbMatch[2])) : 480;
+            const scale = 2;
+            const isLight = document.documentElement.dataset.theme === "light";
+            const styledSvg = svgMarkup.replace(
+                /<svg\b([^>]*)>/i,
+                `<svg$1 style="color:${isLight ? "#111318" : "#f5f5f5"};font-family:Inter,system-ui,-apple-system,sans-serif">`
+            );
+            const svgBlob = new Blob([styledSvg], { type: "image/svg+xml;charset=utf-8" });
+            const svgUrl = URL.createObjectURL(svgBlob);
+            const img = new Image();
+            img.onload = () => {
+                const canvas = document.createElement("canvas");
+                canvas.width = w * scale;
+                canvas.height = h * scale;
+                const ctx = canvas.getContext("2d");
+                ctx.scale(scale, scale);
+                ctx.drawImage(img, 0, 0, w, h);
+                URL.revokeObjectURL(svgUrl);
+                canvas.toBlob((pngBlob) => {
+                    if (!pngBlob) return;
+                    const outUrl = URL.createObjectURL(pngBlob);
+                    const a = document.createElement("a");
+                    a.href = outUrl;
+                    a.download = filename;
+                    a.click();
+                    setTimeout(() => URL.revokeObjectURL(outUrl), 1000);
+                }, "image/png");
+            };
+            img.onerror = () => URL.revokeObjectURL(svgUrl);
+            img.src = svgUrl;
+        } catch {}
+    }
+
     function buildSvgCard({ kindLabel, rawSource, svgMarkup }) {
         const card = document.createElement("section");
         card.className = "diagram-card";
@@ -487,18 +524,24 @@
             }
         });
 
-        const dlBtn = document.createElement("button");
-        dlBtn.type = "button";
-        dlBtn.className = "copy-code";
-        dlBtn.innerHTML = '<i class="fa-solid fa-download"></i> SVG';
-        dlBtn.addEventListener("click", () => downloadSvgString(svgMarkup, `forma-${kindLabel.toLowerCase()}.svg`));
+        const dlSvgBtn = document.createElement("button");
+        dlSvgBtn.type = "button";
+        dlSvgBtn.className = "copy-code";
+        dlSvgBtn.innerHTML = '<i class="fa-solid fa-download"></i> SVG';
+        dlSvgBtn.addEventListener("click", () => downloadSvgString(svgMarkup, `forma-${kindLabel.toLowerCase()}.svg`));
+
+        const dlPngBtn = document.createElement("button");
+        dlPngBtn.type = "button";
+        dlPngBtn.className = "copy-code";
+        dlPngBtn.innerHTML = '<i class="fa-regular fa-image"></i> PNG';
+        dlPngBtn.addEventListener("click", () => downloadSvgAsPng(svgMarkup, `forma-${kindLabel.toLowerCase()}.png`));
 
         const toggleCodeBtn = document.createElement("button");
         toggleCodeBtn.type = "button";
         toggleCodeBtn.className = "copy-code";
         toggleCodeBtn.innerHTML = '<i class="fa-solid fa-code"></i> Код';
 
-        actions.append(canvasBtn, dlBtn, toggleCodeBtn);
+        actions.append(canvasBtn, dlSvgBtn, dlPngBtn, toggleCodeBtn);
         head.append(badge, actions);
 
         const body = document.createElement("div");

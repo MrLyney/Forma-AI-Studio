@@ -852,6 +852,175 @@ RULES:
         }
     }
 
+    async function generateCanvasEdit({ code = "", language = "html", instruction = "", history = [], responseLanguage = "ru" } = {}) {
+        if (!ai) {
+            return { explanation: "Demo mode: Gemini API key is not configured.", updatedCode: "" };
+        }
+        const safeCode = String(code || "").slice(0, 35_000);
+        const safeInstruction = String(instruction || "").trim().slice(0, 2000);
+        const langName = responseLanguage === "en" ? "English" : responseLanguage === "uk" ? "Ukrainian" : "Russian";
+        const recent = Array.isArray(history)
+            ? history.slice(-6).map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").slice(0, 500)}`).join("\n")
+            : "";
+
+        const promptText = `You are a concise, fast Canvas code assistant inside Forma AI Studio.
+Language for explanation: ${langName}.
+Current Canvas language: ${language}.
+
+Recent Canvas conversation:
+${recent || "(none)"}
+
+Current code in Canvas editor:
+\`\`\`${language}
+${safeCode}
+\`\`\`
+
+User instruction:
+${safeInstruction}
+
+Return a JSON object with:
+- "explanation": 1-3 short crisp sentences in ${langName} explaining what you changed or answering the user's question.
+- "updatedCode": the FULL updated ${language} code ready to run cleanly (or "" if the user only asked a question without requesting code changes). Do NOT wrap updatedCode in markdown backticks.`;
+
+        const canvasSchema = {
+            type: "OBJECT",
+            properties: {
+                explanation: { type: "STRING" },
+                updatedCode: { type: "STRING" }
+            },
+            required: ["explanation", "updatedCode"]
+        };
+
+        try {
+            const response = await runWithKeyPool((c) => c.models.generateContent({
+                model: defaultModel,
+                contents: promptText,
+                config: {
+                    temperature: 0.25,
+                    responseMimeType: "application/json",
+                    responseSchema: canvasSchema,
+                    maxOutputTokens: 8192,
+                    thinkingConfig: { thinkingBudget: 0 }
+                }
+            }));
+            const raw = String(response?.text || "").trim();
+            const parsed = JSON.parse(raw);
+            let updatedCode = String(parsed?.updatedCode || "").trim();
+            updatedCode = updatedCode.replace(/^```[\w-]*\r?\n/, "").replace(/\r?\n```$/, "");
+            return {
+                explanation: String(parsed?.explanation || "").trim() || "Готово.",
+                updatedCode
+            };
+        } catch (err) {
+            return {
+                explanation: userFacingGeminiError ? userFacingGeminiError(err) : (err?.message || "Ошибка обновления кода"),
+                updatedCode: ""
+            };
+        }
+    }
+
+    async function generateSidePanelExtras({ userMessage = "", assistantReply = "", sources = [], language = "ru", intent = {} } = {}) {
+        if (!ai || !sources.length) return null;
+        if (!intent.isComparison && !intent.isTimelineWorthy && !intent.isFactCheck) return null;
+
+        const langName = language === "en" ? "English" : language === "uk" ? "Ukrainian" : "Russian";
+        const digest = sources.slice(0, 6).map((s, idx) =>
+            `[${idx + 1}] ${s.title || s.domain} (${s.domain || ""}${s.publishedAt ? `, ${String(s.publishedAt).slice(0, 10)}` : ""}) url=${s.url || ""}\n${String(s.pageExcerpt || s.snippet || "").replace(/\s+/g, " ").trim().slice(0, 900)}`
+        ).join("\n\n");
+
+        const promptText = `Build compact structured side-panel data in ${langName} based ONLY on verified facts below. Never invent facts, dates, or URLs.
+
+User query: "${String(userMessage || "").slice(0, 400)}"
+Assistant summary: "${String(assistantReply || "").slice(0, 1000)}"
+Requested structures: comparison=${Boolean(intent.isComparison)}, timeline=${Boolean(intent.isTimelineWorthy)}, factCheck=${Boolean(intent.isFactCheck)}
+
+Sources:
+${digest.slice(0, 6500)}
+
+Instructions:
+- If comparison=true: populate "comparison" comparing 2 subjects across 4-6 auto-selected key criteria, short pros/cons (up to 3 each), and a short verdict. Leave null if < 2 concrete subjects.
+- If timeline=true: populate "timeline" with up to 7 chronological dated milestones [{ date, title, note, url }]. Leave [] if no dated events exist.
+- If factCheck=true: populate "factCheck" with up to 6 key claims and verdict status: "confirmed" | "disputed" | "unverified", plus short note & source url. Leave [].`;
+
+        const extrasSchema = {
+            type: "OBJECT",
+            properties: {
+                comparison: {
+                    type: "OBJECT",
+                    nullable: true,
+                    properties: {
+                        leftName: { type: "STRING" },
+                        rightName: { type: "STRING" },
+                        criteria: {
+                            type: "ARRAY",
+                            items: {
+                                type: "OBJECT",
+                                properties: {
+                                    label: { type: "STRING" },
+                                    leftValue: { type: "STRING" },
+                                    rightValue: { type: "STRING" }
+                                },
+                                required: ["label", "leftValue", "rightValue"]
+                            }
+                        },
+                        leftPros: { type: "ARRAY", items: { type: "STRING" } },
+                        rightPros: { type: "ARRAY", items: { type: "STRING" } },
+                        verdict: { type: "STRING" }
+                    },
+                    required: ["leftName", "rightName", "criteria", "verdict"]
+                },
+                timeline: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            date: { type: "STRING" },
+                            title: { type: "STRING" },
+                            note: { type: "STRING" },
+                            url: { type: "STRING" }
+                        },
+                        required: ["date", "title", "note"]
+                    }
+                },
+                factCheck: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            claim: { type: "STRING" },
+                            status: { type: "STRING" },
+                            note: { type: "STRING" },
+                            url: { type: "STRING" }
+                        },
+                        required: ["claim", "status", "note"]
+                    }
+                }
+            }
+        };
+
+        try {
+            const response = await runWithKeyPool((c) => c.models.generateContent({
+                model: defaultModel,
+                contents: promptText,
+                config: {
+                    temperature: 0.2,
+                    responseMimeType: "application/json",
+                    responseSchema: extrasSchema,
+                    maxOutputTokens: 2048,
+                    thinkingConfig: { thinkingBudget: 0 }
+                }
+            }));
+            const parsed = JSON.parse(String(response?.text || "{}"));
+            return {
+                comparison: intent.isComparison && parsed?.comparison?.leftName && parsed?.comparison?.rightName ? parsed.comparison : null,
+                timeline: intent.isTimelineWorthy && Array.isArray(parsed?.timeline) ? parsed.timeline.slice(0, 7) : [],
+                factCheck: intent.isFactCheck && Array.isArray(parsed?.factCheck) ? parsed.factCheck.slice(0, 6) : []
+            };
+        } catch {
+            return null;
+        }
+    }
+
     return {
         defaultModel,
         isConfigured,
@@ -879,6 +1048,8 @@ RULES:
         generateSearchQueries,
         extractGroundedClaims,
         generateSidePanelArticle,
+        generateSidePanelExtras,
+        generateCanvasEdit,
         generateTitle,
         synthesizeUserMemory,
         rebuildUserMemory

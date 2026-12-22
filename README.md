@@ -4,10 +4,10 @@
 
 **Локальная и облачная AI-студия на Node.js и Google Gemini API с 3D-интерфейсом, живым веб-поиском, песочницей для кода и проверяемыми источниками.**
 
-[![Latest Release v2.0.0](https://img.shields.io/badge/release-v2.0.0-e5e7eb?style=flat-square&labelColor=111318)](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v2.0.0)
+[![Latest Release v2.1.0](https://img.shields.io/badge/release-v2.1.0-e5e7eb?style=flat-square&labelColor=111318)](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v2.1.0)
 [![Node.js 22.5+](https://img.shields.io/badge/node-%3E%3D22.5-e5e7eb?style=flat-square&labelColor=111318)](https://nodejs.org/)
 [![Express 5](https://img.shields.io/badge/express-5.x-e5e7eb?style=flat-square&labelColor=111318)](https://expressjs.com/)
-[![Tests 57/57](https://img.shields.io/badge/tests-57%20passed-e5e7eb?style=flat-square&labelColor=111318)](#скрипты-и-проверки)
+[![Tests 58/58](https://img.shields.io/badge/tests-58%20passed-e5e7eb?style=flat-square&labelColor=111318)](#скрипты-и-проверки)
 [![License](https://img.shields.io/badge/license-Proprietary-e5e7eb?style=flat-square&labelColor=111318)](LICENSE)
 
 [**Открыть публичную бету**](https://forma-ai-studio.oakyak32.chatgpt.site/) &nbsp;·&nbsp;
@@ -223,7 +223,7 @@ Forma-AI-Studio/
 │   └── styles/                   # Темы, анимации, композиция, rich-блоки и адаптивность
 ├── ai-docs/                      # Техническая документация для разработчиков
 ├── assets/icons/                 # Монохромные векторные иконки для README
-├── test/                         # 57 автоматических тестов
+├── test/                         # 58 автоматических тестов
 └── screenshots/                  # Скриншоты интерфейса для README
 ```
 
@@ -233,7 +233,7 @@ Forma-AI-Studio/
 | :--- | :--- |
 | `npm start` | Запуск продакшен-сервера (`node src/server/app.js`) |
 | `npm run dev` / `npm run ai` | Режим разработки с автоперезагрузкой (`nodemon` + `browser-sync`) |
-| `npm test` | Прогон всех **57** модульных и интеграционных тестов (`node --test`) |
+| `npm test` | Прогон всех **58** модульных и интеграционных тестов (`node --test`) |
 
 ### Документация
 
@@ -247,7 +247,14 @@ Forma-AI-Studio/
 
 <h2 id="история-изменений"><img src="assets/icons/changelog.svg" width="22" height="22" align="absmiddle" alt="" /> История изменений</h2>
 
-### [`v2.0.0`](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v2.0.0) — Full Multilingual UI, Media Showcase & Polish *(актуальный релиз)*
+### [`v2.1.0`](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v2.1.0) — Canvas AI Assistant, Incognito, Side Comparison, `#` Files & PWA *(актуальный релиз)*
+
+- **Режим инкогнито и защита лимитов гостя**: кнопка временного диалога рядом с *«Новый диалог»* (не сохраняется в историю и долговременную память), а для гостевого режима принудительно отключены размышление, глубокие циклы поиска и тяжёлые модели.
+- **Продвинутый Canvas**: встроенный экономичный **Ассистент Canvas** (`POST /api/canvas/chat`), вкладка **Изменения (Diff)** с подсветкой `+`/`-` строк и кнопками *Принять / Откатить*, перетаскиваемый ресайзер ширины и **Split-режим** *Превью + Код* рядом.
+- **Умная адаптация и боковая панель без лишних кнопок**: автоподстройка роли под запрос и тест персонализации (*Код-ревьюер*, *Наставник*, *Редактор*), режим **Сравнения 2 объектов** с автовыбором критериев и таблицей, вертикальная **Хронология (Timeline)** и **Пакетный факт-чек** текста.
+- **Удобство работы и PWA**: живой голосовой диалог (hands-free STT → TTS), выбор файлов из чатов и проекта через `#`, разметка скриншотов кистью перед отправкой, перетаскивание папок, сортировка и фильтрация таблиц + экспорт схем в **PNG (`2×`)**, структурированные карточки памяти, импорт историй из ChatGPT/Claude/JSON и приоритетный порядок вкладок настроек (**Аккаунт** первым) + установка как **PWA** (**58 из 58** автотестов).
+
+### [`v2.0.0`](https://github.com/MrLyney/Forma-AI-Studio/releases/tag/v2.0.0) — Full Multilingual UI, Media Showcase & Polish
 
 - **Полная локализация всех новых интерфейсов (RU / UK / EN)**: адаптированы боковые панели *Canvas* (*Превью ↔ Код*, быстрые правки `data-refine-prompt`) и *Обзора*, карточки SVG-диаграмм и графиков (`DIAGRAM` / `CHART`), экспорт таблиц CSV, консоль выполнения кода, меню слэш-команд `/`, контекстные меню, модальные окна смены имени/почты/пароля, поповер лимитов API, follow-up подсказки, уведомления и счётчики 3D-графа «Нейросвязь» (включая живое обновление при смене языка без перезагрузки).
 - **Обновлённая галерея документации**: добавлены полноэкранные скриншоты веб-поиска с обзорной боковой панелью и источниками, живого Canvas, Mermaid-схем, CSV-таблиц и 3D-графа «Нейросвязь», актуализирован список функций (**57 из 57** автотестов).

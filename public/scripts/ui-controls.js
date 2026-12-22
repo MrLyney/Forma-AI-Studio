@@ -163,7 +163,31 @@
     applyStrength(composerState.thinkingStrength);
 
     strengthDock?.addEventListener("click", (event) => event.stopPropagation());
+    function enforceGuestComposerLimits() {
+        const isGuest = window.formaUser?.isGuest === true;
+        if (thinkingToggle) {
+            thinkingToggle.disabled = isGuest;
+            thinkingToggle.classList.toggle("is-guest-locked", isGuest);
+            if (isGuest && composerState.showThinking) applyThinkingToggle(false);
+        }
+        if (strengthSlider) {
+            strengthSlider.disabled = isGuest;
+        }
+        strengthTicks?.querySelectorAll("[data-ag-strength]").forEach((item) => {
+            const lockedForGuest = isGuest && item.dataset.agStrength !== "eco";
+            item.disabled = lockedForGuest;
+            item.classList.toggle("is-guest-locked", lockedForGuest);
+        });
+        if (isGuest && composerState.thinkingStrength !== "eco") {
+            applyStrength("eco");
+        }
+    }
     strengthSlider?.addEventListener("input", () => {
+        if (window.formaUser?.isGuest) {
+            applyStrength("eco");
+            window.formaShowError?.("В гостевом режиме доступен только режим Eco. Войдите в аккаунт для глубокого анализа.");
+            return;
+        }
         const idx = Number(strengthSlider.value);
         const step = STRENGTH_STEPS[idx] || STRENGTH_STEPS[0];
         applyStrength(step.key);
@@ -171,6 +195,11 @@
     strengthTicks?.querySelectorAll("[data-ag-strength]").forEach((item) => {
         item.addEventListener("click", (event) => {
             event.stopPropagation();
+            if (window.formaUser?.isGuest && item.dataset.agStrength !== "eco") {
+                window.formaShowError?.("В гостевом режиме доступен только режим Eco. Войдите в аккаунт для глубокого анализа.");
+                window.dispatchEvent(new CustomEvent("forma:require-account"));
+                return;
+            }
             applyStrength(item.dataset.agStrength);
         });
     });
@@ -178,7 +207,7 @@
     // Visual Thinking Toggle
     const thinkingToggle = document.getElementById("agThinkingToggle");
     function applyThinkingToggle(enabled) {
-        composerState.showThinking = Boolean(enabled);
+        composerState.showThinking = window.formaUser?.isGuest ? false : Boolean(enabled);
         persistState();
         thinkingToggle?.setAttribute("aria-pressed", String(composerState.showThinking));
         thinkingToggle?.classList.toggle("active", composerState.showThinking);
@@ -186,12 +215,16 @@
     applyThinkingToggle(composerState.showThinking);
     thinkingToggle?.addEventListener("click", () => {
         if (window.formaUser?.isGuest) {
-            window.formaShowError?.("Визуальное мышление доступно после входа в аккаунт.");
+            window.formaShowError?.("В гостевом режиме размышление отключено для экономии лимитов.");
             window.dispatchEvent(new CustomEvent("forma:require-account"));
             return;
         }
         applyThinkingToggle(!composerState.showThinking);
     });
+    enforceGuestComposerLimits();
+    window.addEventListener("forma:account-ready", enforceGuestComposerLimits);
+    window.addEventListener("forma:profile-updated", enforceGuestComposerLimits);
+    window.addEventListener("forma:account-logout", enforceGuestComposerLimits);
 
     // Model Selector (populated from /api/models + /api/health + Auto)
     const modelMenu = document.getElementById("agModelMenu");
