@@ -712,6 +712,18 @@
         });
     }
 
+    window.addEventListener("forma:incognito-changed", (event) => {
+        const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+        if (event.detail?.active) {
+            clearTimeout(heroSwapTimer);
+            if (heroTitleEl) heroTitleEl.innerHTML = `${tr("Приватный режим.")}<br><em>${tr("Диалог инкогнито")}</em>`;
+            if (heroIntroEl) heroIntroEl.textContent = tr("Переписка не сохраняется в историю, не попадает в память и видна только в этой вкладке.");
+        } else {
+            const mode = modeChips[activeModeIndex]?.dataset?.agMode || "everyday";
+            updateHeroCopy(mode, false);
+        }
+    });
+
     modeChips.forEach((chip, nextIndex) => {
         chip.addEventListener("click", () => {
             const cards = modePresets[chip.dataset.agMode];

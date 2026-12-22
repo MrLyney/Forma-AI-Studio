@@ -1715,7 +1715,8 @@ test("43. Voice chat automatic 3-language detection (RU/UK/EN), STT service, and
     ]);
     assert.match(appSrc, /app\.post\("\/api\/voice\/transcribe"/);
     assert.match(voiceSrc, /detectVoiceSpeechLang/);
-    assert.match(voiceSrc, /\/api\/voice\/transcribe/);
+    assert.match(voiceSrc, /EN_PHONETIC_CYRILLIC_RE/);
+    assert.match(voiceSrc, /EXPLICIT_LANG_CMD_RE/);
     assert.match(clientSrc, /formaPendingVoiceLang/);
 
     const prevDir = process.env.FORMA_DATA_DIR;
@@ -1800,23 +1801,32 @@ test("44. Voice-input user message marker persisted in backend and rendered with
     assert.equal(chat.messages[0].voiceInput, true);
 });
 
-test("45. 6 virtual AI voice profiles persisted in preferences and configurable in Settings", async () => {
-    const [appSrc, voiceSrc, settingsSrc, cssSrc] = await Promise.all([
+test("45. 6 natural human AI voice profiles (3F/3M) and Incognito 3D emblem + clean welcome", async () => {
+    const [appSrc, voiceSrc, settingsSrc, cssSrc, threeSrc, uiSrc] = await Promise.all([
         readFile(resolvePath("src/server/app.js"), "utf8"),
         readFile(resolvePath("public/scripts/v2-workspace.js"), "utf8"),
         readFile(resolvePath("public/scripts/settings.js"), "utf8"),
-        readFile(resolvePath("public/styles/v2-features.css"), "utf8")
+        readFile(resolvePath("public/styles/v2-features.css"), "utf8"),
+        readFile(resolvePath("public/scripts/forma-3d.js"), "utf8"),
+        readFile(resolvePath("public/scripts/ui-controls.js"), "utf8")
     ]);
-    assert.match(appSrc, /VOICE_PROFILE_IDS\s*=\s*\["aurora",\s*"orion",\s*"lyra",\s*"atlas",\s*"solaris",\s*"pulse"\]/);
+    assert.match(appSrc, /VOICE_PROFILE_IDS\s*=\s*\["alisa",\s*"sofia",\s*"polina",\s*"dmitry",\s*"maxim",\s*"artem"\]/);
     assert.match(appSrc, /data-tab="voice"/);
     assert.match(appSrc, /id="settingsVoiceGrid"/);
-    for (const id of ["aurora", "orion", "lyra", "atlas", "solaris", "pulse"]) {
+    for (const id of ["alisa", "sofia", "polina", "dmitry", "maxim", "artem"]) {
         assert.match(voiceSrc, new RegExp(`id:\\s*"${id}"`));
     }
+    assert.match(voiceSrc, /selectNaturalBrowserVoice/);
     assert.match(voiceSrc, /formaApplyVoiceProfile/);
     assert.match(settingsSrc, /renderVoiceProfilesGrid/);
     assert.match(cssSrc, /\.settings-voice-grid/);
     assert.match(cssSrc, /\.voice-profile-avatar/);
+    assert.doesNotMatch(cssSrc, /incognito-active\s+\.ag-heading-pill/);
+    assert.match(cssSrc, /body\.incognito-active\s+\.ag-mode-chips/);
+    assert.match(cssSrc, /body\.incognito-active\s+#agSuggestionsViewport/);
+    assert.match(threeSrc, /function buildIncognito\(\)/);
+    assert.match(threeSrc, /forma:incognito-changed/);
+    assert.match(uiSrc, /forma:incognito-changed/);
 
     const prevDir = process.env.FORMA_DATA_DIR;
     const prevSupa = process.env.SUPABASE_URL;
@@ -1846,11 +1856,11 @@ test("45. 6 virtual AI voice profiles persisted in preferences and configurable 
         const prefRes = await fetch(`${baseUrl}/api/auth/profile`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json", cookie },
-            body: JSON.stringify({ preferences: { voiceProfile: "orion" } })
+            body: JSON.stringify({ preferences: { voiceProfile: "dmitry" } })
         });
         assert.equal(prefRes.status, 200);
         const prefJson = await prefRes.json();
-        assert.equal(prefJson.user.preferences.voiceProfile, "orion");
+        assert.equal(prefJson.user.preferences.voiceProfile, "dmitry");
 
         const badPrefRes = await fetch(`${baseUrl}/api/auth/profile`, {
             method: "PATCH",

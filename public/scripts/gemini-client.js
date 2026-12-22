@@ -4616,6 +4616,7 @@ window.formaIncognito = {
                 renderHistory();
             }
         }
+        window.dispatchEvent(new CustomEvent("forma:incognito-changed", { detail: { active: incognitoMode } }));
     }
 };
 window.formaAttachFiles = (files) => addPendingAttachments(files);

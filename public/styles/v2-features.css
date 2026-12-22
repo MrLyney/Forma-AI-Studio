@@ -44,8 +44,11 @@ body.incognito-active .incognito-toggle-btn {
     border-color: var(--ink, #f5f5f5);
 }
 
-body.incognito-active .ag-heading-pill {
-    border-style: dashed;
+/* Incognito: keep heading pill clean without visual dashed/highlight border, and hide template prompts */
+body.incognito-active .ag-mode-chips,
+body.incognito-active .suggestion-label,
+body.incognito-active #agSuggestionsViewport {
+    display: none !important;
 }
 
 /* Guest Quota Lock */

@@ -16,7 +16,8 @@ import * as THREE from "/vendor/three/three.module.js";
         { key: "writing", initialRot: { x: 0.26, y: -0.22 } },
         { key: "work", initialRot: { x: 0.24, y: -0.35 } },
         { key: "search", initialRot: { x: 0.14, y: -0.22 } },
-        { key: "code", initialRot: { x: 1.02, y: -0.18 } }
+        { key: "code", initialRot: { x: 1.02, y: -0.18 } },
+        { key: "incognito", initialRot: { x: 0.14, y: -0.18 } }
     ];
 
     let activePresetIdx = 0;
@@ -515,6 +516,52 @@ import * as THREE from "/vendor/three/three.module.js";
         return g;
     }
 
+    // 8. Incognito: Detective Fedora Hat & Twin Round Sunglasses Emblem
+    function buildIncognito() {
+        const g = new THREE.Group();
+
+        // Hat wide brim
+        const brim = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.08, 0.055, 48), mats.darkSlate);
+        brim.position.y = 0.08;
+        const brimEdge = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.024, 12, 48), mats.brass);
+        brimEdge.rotation.x = Math.PI / 2;
+        brimEdge.position.y = 0.08;
+
+        // Hat crown + ribbon band
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.62, 0.62, 40), mats.slate);
+        crown.position.y = 0.4;
+        const crownTop = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.06, 40), mats.darkSlate);
+        crownTop.position.y = 0.72;
+        const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.61, 0.62, 0.12, 40), mats.accent);
+        hatBand.position.y = 0.165;
+
+        // Classic incognito spectacles below brim
+        const glassesGroup = new THREE.Group();
+        glassesGroup.position.set(0, -0.34, 0.2);
+
+        const rimGeo = new THREE.TorusGeometry(0.31, 0.038, 14, 36);
+        const lensGeo = new THREE.CylinderGeometry(0.285, 0.285, 0.032, 32);
+        const leftRim = new THREE.Mesh(rimGeo, mats.brass);
+        leftRim.position.x = -0.39;
+        const leftLens = new THREE.Mesh(lensGeo, mats.darkSlate);
+        leftLens.rotation.x = Math.PI / 2;
+        leftLens.position.x = -0.39;
+
+        const rightRim = new THREE.Mesh(rimGeo, mats.brass);
+        rightRim.position.x = 0.39;
+        const rightLens = new THREE.Mesh(lensGeo, mats.darkSlate);
+        rightLens.rotation.x = Math.PI / 2;
+        rightLens.position.x = 0.39;
+
+        const bridge = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.22, 12), mats.brass);
+        bridge.rotation.z = Math.PI / 2;
+        bridge.position.y = 0.05;
+
+        glassesGroup.add(leftRim, leftLens, rightRim, rightLens, bridge);
+        g.add(brim, brimEdge, crown, crownTop, hatBand, glassesGroup);
+        return g;
+    }
+
     const BUILDERS = {
         everyday: buildEveryday,
         study: buildStudy,
@@ -522,7 +569,8 @@ import * as THREE from "/vendor/three/three.module.js";
         work: buildWork,
         ideas: buildIdeas,
         search: buildSearch,
-        code: buildCode
+        code: buildCode,
+        incognito: buildIncognito
     };
 
     function getSculpture(key) {
@@ -608,13 +656,36 @@ import * as THREE from "/vendor/three/three.module.js";
         const cy = h * 0.5;
         const r = Math.min(w, h) * 0.24;
         ctx.save();
-        ctx.strokeStyle = c.brass;
-        ctx.fillStyle = c.paper;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        if (MODES[activePresetIdx]?.key === "incognito") {
+            ctx.strokeStyle = c.paper;
+            ctx.fillStyle = c.darkSlate;
+            ctx.lineWidth = 2.4;
+            ctx.beginPath();
+            ctx.moveTo(cx - r * 1.15, cy - r * 0.12);
+            ctx.lineTo(cx + r * 1.15, cy - r * 0.12);
+            ctx.moveTo(cx - r * 0.65, cy - r * 0.12);
+            ctx.lineTo(cx - r * 0.45, cy - r * 0.85);
+            ctx.lineTo(cx + r * 0.45, cy - r * 0.85);
+            ctx.lineTo(cx + r * 0.65, cy - r * 0.12);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(cx - r * 0.44, cy + r * 0.42, r * 0.34, 0, Math.PI * 2);
+            ctx.arc(cx + r * 0.44, cy + r * 0.42, r * 0.34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(cx - r * 0.1, cy + r * 0.38);
+            ctx.lineTo(cx + r * 0.1, cy + r * 0.38);
+            ctx.stroke();
+        } else {
+            ctx.strokeStyle = c.brass;
+            ctx.fillStyle = c.paper;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(cx, cy, r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+        }
         ctx.restore();
     }
 
@@ -708,9 +779,24 @@ import * as THREE from "/vendor/three/three.module.js";
     });
 
     window.addEventListener("forma:mode-changed", (event) => {
+        if (document.body.classList.contains("incognito-active")) return;
         const mode = event.detail?.mode;
         const idx = MODES.findIndex((m) => m.key === mode);
         if (idx >= 0) applyPreset(idx);
+    });
+
+    window.addEventListener("forma:incognito-changed", (event) => {
+        if (event.detail?.active) {
+            const idx = MODES.findIndex((m) => m.key === "incognito");
+            if (idx >= 0) applyPreset(idx);
+            currentRot.y = targetRot.y - 0.55;
+            currentRot.x = targetRot.x + 0.12;
+            renderOnce();
+        } else {
+            const activeChipMode = document.querySelector(".ag-chip.active")?.dataset?.agMode || "everyday";
+            const idx = MODES.findIndex((m) => m.key === activeChipMode);
+            applyPreset(idx >= 0 ? idx : 0);
+        }
     });
 
     window.addEventListener("forma:welcome-replay", () => {

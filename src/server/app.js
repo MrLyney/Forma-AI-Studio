@@ -1122,11 +1122,20 @@ const preferenceChoices = {
     language: ["russian", "english", "automatic"]
 };
 
-const VOICE_PROFILE_IDS = ["aurora", "orion", "lyra", "atlas", "solaris", "pulse"];
+const VOICE_PROFILE_IDS = ["alisa", "sofia", "polina", "dmitry", "maxim", "artem"];
+const LEGACY_VOICE_PROFILE_MAP = {
+    aurora: "alisa",
+    lyra: "sofia",
+    solaris: "polina",
+    orion: "dmitry",
+    atlas: "maxim",
+    pulse: "artem"
+};
 
 function parsePreferences(value) {
     try {
         const parsed = value && typeof value === "object" ? value : JSON.parse(value || "{}");
+        const mappedVoice = LEGACY_VOICE_PROFILE_MAP[parsed.voiceProfile] || parsed.voiceProfile;
         return {
             ...Object.fromEntries(Object.entries(preferenceChoices)
                 .filter(([key, choices]) => choices.includes(parsed[key]))
@@ -1136,7 +1145,7 @@ function parsePreferences(value) {
             model: typeof parsed.model === "string" && (parsed.model === "auto" || MODEL_NAME_PATTERN.test(parsed.model)) ? parsed.model : MODEL,
             webSearchEnabled: parsed.webSearchEnabled !== false,
             researchMode: ["auto", "quick", "extended", "deep"].includes(parsed.researchMode) ? parsed.researchMode : "auto",
-            voiceProfile: VOICE_PROFILE_IDS.includes(parsed.voiceProfile) ? parsed.voiceProfile : "aurora",
+            voiceProfile: VOICE_PROFILE_IDS.includes(mappedVoice) ? mappedVoice : "alisa",
             projects: Array.isArray(parsed.projects)
                 ? parsed.projects
                     .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
@@ -2854,11 +2863,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 ? String(req.body.voiceLanguage).toLowerCase()
                 : "";
             const responseLanguage = detectSupportedVoiceLang(originalUserMessage, voiceLanguage || uiLanguage);
-            const languageLockInstruction = responseLanguage === "en"
+            const voiceMultilingualHint = voiceInput
+                ? "\n\n[ГОЛОСОВОЙ ВВОД — 3 ЯЗЫКА (RU/UK/EN)]: Сообщение надиктовано голосом. Если распознаватель речи браузера записал английскую или українську фразу русскими буквами (например, «хау ар ю», «вот из», «привит як справи»), распознай исходный язык и отвечай на ИСХОДНОМ языке пользователя (русском, українській або English)."
+                : "";
+            const languageLockInstruction = (responseLanguage === "en"
                 ? "\n\n[STRICT LANGUAGE LOCK]: The user is communicating in ENGLISH. Write your ENTIRE reply (explanations, headings, lists, image captions, source notes) strictly in ENGLISH. NEVER answer in Russian even though internal instructions or metadata keys are in Russian."
                 : responseLanguage === "uk"
                     ? "\n\n[МОВНЕ ПРАВИЛО]: Відповідай користувачу виключно українською мовою."
-                    : "";
+                    : "") + voiceMultilingualHint;
 
             const sendEvent = (event, data) => {
                 if (clientAborted || res.destroyed || res.writableEnded) return false;
