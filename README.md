@@ -18,7 +18,7 @@
 
 <br />
 
-<img src="screenshots/01-welcome-dark.png" alt="Forma AI Studio — главный экран в тёмной теме" width="100%" />
+<img src="screenshots/01-home-dark.png" alt="Forma AI Studio — главный экран в тёмной теме" width="100%" />
 
 </div>
 
