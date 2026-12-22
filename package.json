@@ -1,6 +1,6 @@
 {
   "name": "forma-ai",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Forma AI Studio — локальная AI-студия на Node.js и Gemini API",
   "main": "src/server/app.js",
   "scripts": {
