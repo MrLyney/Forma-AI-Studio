@@ -1775,3 +1775,27 @@ test("43. Voice chat automatic 3-language detection (RU/UK/EN), STT service, and
         await rm(tempDir, { recursive: true, force: true });
     }
 });
+
+test("44. Voice-input user message marker persisted in backend and rendered with right-edge icon", async () => {
+    const [appSrc, clientSrc, voiceSrc, cssSrc] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("public/scripts/gemini-client.js"), "utf8"),
+        readFile(resolvePath("public/scripts/v2-workspace.js"), "utf8"),
+        readFile(resolvePath("public/styles/v2-features.css"), "utf8")
+    ]);
+    assert.match(clientSrc, /is-voice-input/);
+    assert.match(clientSrc, /message-voice-badge/);
+    assert.match(clientSrc, /VOICE_WAVE_SVG/);
+    assert.match(voiceSrc, /formaPendingVoiceInput\s*=\s*true/);
+    assert.match(cssSrc, /\.message\.user\.is-voice-input\s+\.message-text/);
+    assert.match(cssSrc, /\.message-voice-badge/);
+    assert.match(appSrc, /voiceInput/);
+
+    const { applyStopToChatMessages } = await import("../src/server/app.js");
+    const chat = { id: "c-voice", messages: [], updatedAt: 0 };
+    applyStopToChatMessages(chat, { message: "Голосовой вопрос", partialText: "Ответ", voiceInput: true });
+    assert.equal(chat.messages[0].voiceInput, true);
+    applyStopToChatMessages(chat, { message: "Голосовой вопрос", partialText: "Ответ дополненный", voiceInput: true });
+    assert.equal(chat.messages.length, 2);
+    assert.equal(chat.messages[0].voiceInput, true);
+});

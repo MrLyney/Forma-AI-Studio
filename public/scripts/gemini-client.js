@@ -1876,9 +1876,11 @@ function renderSearchCards(container, searchResults = {}, offers = []) {
 
 const GEMINI_SPARK_SVG = '<svg class="ag-gemini-avatar-svg" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg>';
 
-function renderMessage(role, text, { incomplete = false, chatId = activeId, attachments = [], searchResults = {}, offers = [], thoughts = "", thoughtDurationMs = 0, routedModel = "", routedStrength = "", preservedFigures = null, settled = false, messageIndex = null, variants = null, activeVariant = 0, compareMode = false, isLastMessage = false } = {}) {
+const VOICE_WAVE_SVG = `<svg class="message-voice-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2.5 6.5v3M5.5 3.5v9M8.5 5v6M11.5 2.5v11M14.5 6v4"/></svg>`;
+
+function renderMessage(role, text, { incomplete = false, chatId = activeId, attachments = [], searchResults = {}, offers = [], thoughts = "", thoughtDurationMs = 0, routedModel = "", routedStrength = "", preservedFigures = null, settled = false, messageIndex = null, variants = null, activeVariant = 0, compareMode = false, isLastMessage = false, voiceInput = false } = {}) {
     const item = document.createElement("article");
-    item.className = "message " + role + (settled ? " is-settled" : "");
+    item.className = "message " + role + (settled ? " is-settled" : "") + (role === "user" && voiceInput ? " is-voice-input" : "");
     item.dataset.chatId = chatId || "";
     if (incomplete) item.dataset.incomplete = "true";
     if (Number.isInteger(messageIndex)) item.dataset.messageIndex = String(messageIndex);
@@ -1959,6 +1961,15 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
                 list.appendChild(chip);
             });
             body.appendChild(list);
+        }
+        if (voiceInput) {
+            const voiceBadge = document.createElement("span");
+            voiceBadge.className = "message-voice-badge";
+            const voiceLabel = typeof window.formaT === "function" ? window.formaT("Введено голосом") : "Введено голосом";
+            voiceBadge.title = voiceLabel;
+            voiceBadge.setAttribute("aria-label", voiceLabel);
+            voiceBadge.innerHTML = VOICE_WAVE_SVG;
+            body.appendChild(voiceBadge);
         }
     }
     if (role === "assistant" && typeof thoughts === "string" && thoughts.trim()) {
@@ -2732,7 +2743,8 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
             variants: message.variants || null,
             activeVariant: Number.isInteger(message.activeVariant) ? message.activeVariant : 0,
             compareMode: message.compareMode === true,
-            isLastMessage: index === chat.messages.length - 1
+            isLastMessage: index === chat.messages.length - 1,
+            voiceInput: message.voiceInput === true
         });
     });
     const activeJob = activeGenerations.get(chat.id);
@@ -2742,7 +2754,8 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
             renderMessage("user", activeJob.optimisticUserMsg.text, {
                 chatId: chat.id,
                 attachments: activeJob.optimisticUserMsg.attachments || [],
-                settled: true
+                settled: true,
+                voiceInput: activeJob.optimisticUserMsg.voiceInput === true
             });
         }
         showTyping(activeJob.task || "thinking", activeJob.label || "Анализирую запрос…", activeJob.domains || []);
@@ -3025,12 +3038,14 @@ async function sendMessage(raw) {
         return att;
     });
 
+    const isVoiceInput = window.formaPendingVoiceInput === true;
+    window.formaPendingVoiceInput = false;
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     const isCompareActive = document.getElementById("agCompareToggle")?.classList.contains("active") && !window.formaUser?.isGuest && outgoingFiles.length === 0 && Boolean(text);
     const job = {
         chatId: existingChat?.id || "",
         controller: new AbortController(),
-        optimisticUserMsg: { role: "user", text: visibleText, attachments: optimisticAttachments },
+        optimisticUserMsg: { role: "user", text: visibleText, attachments: optimisticAttachments, ...(isVoiceInput ? { voiceInput: true } : {}) },
         continuation: false,
         task: isCompareActive ? "routing" : "thinking",
         label: isCompareActive ? "Сравниваю две модели параллельно…" : tr("Анализирую запрос…"),
@@ -3060,7 +3075,8 @@ async function sendMessage(raw) {
     }
     renderMessage("user", visibleText, {
         chatId: existingChat?.id || "",
-        attachments: optimisticAttachments
+        attachments: optimisticAttachments,
+        voiceInput: isVoiceInput
     });
     showTyping(job.task, job.label);
 
@@ -3123,7 +3139,7 @@ async function sendMessage(raw) {
             }
             return;
         }
-        await requestChat(chatId, { message: text, attachments: encodedAttachments, job, incognito: isIncogSend, optimisticAttachments });
+        await requestChat(chatId, { message: text, attachments: encodedAttachments, job, incognito: isIncogSend, optimisticAttachments, voiceInput: isVoiceInput });
     } catch (error) {
         if (pendingNewChatJob === job) pendingNewChatJob = null;
         if (chatId) activeGenerations.delete(chatId);
@@ -3165,7 +3181,7 @@ async function sendMessage(raw) {
     }
 }
 
-async function handleChatAbortStop({ chatId, message = "", partialText = "", continuation = false, incognito = false, optimisticAttachments = [] }) {
+async function handleChatAbortStop({ chatId, message = "", partialText = "", continuation = false, incognito = false, optimisticAttachments = [], voiceInput = false }) {
     if (activeId === chatId) document.getElementById("typing")?.remove();
     if (chatId) activeGenerations.delete(chatId);
     syncSendState();
@@ -3174,7 +3190,7 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
         const cleanMsg = String(message || "").trim();
         const last = incognitoChat.messages.at(-1);
         if (!continuation && cleanMsg && !(last?.role === "user" && last.text === cleanMsg)) {
-            incognitoChat.messages.push({ role: "user", text: cleanMsg, attachments: optimisticAttachments });
+            incognitoChat.messages.push({ role: "user", text: cleanMsg, attachments: optimisticAttachments, ...(voiceInput ? { voiceInput: true } : {}) });
         }
         if (partialText && String(partialText).trim()) {
             if (continuation && last?.role === "assistant") {
@@ -3193,7 +3209,8 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
                     incomplete: item.incomplete === true,
                     attachments: item.attachments || [],
                     searchResults: item.searchResults || {},
-                    offers: item.offers || []
+                    offers: item.offers || [],
+                    voiceInput: item.voiceInput === true
                 });
             }
         }
@@ -3201,7 +3218,7 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
         try {
             const stopped = await api(`/api/chats/${chatId}/stop`, {
                 method: "POST",
-                body: JSON.stringify({ message, partialText, continuation })
+                body: JSON.stringify({ message, partialText, continuation, ...(voiceInput ? { voiceInput: true } : {}) })
             });
             if (stopped?.chat) {
                 const idx = chats.findIndex((c) => c.id === chatId);
@@ -3219,7 +3236,7 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
     throw abortErr;
 }
 
-async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, incognito = false, optimisticAttachments = [], onStatus, onChunk, job = null } = {}) {
+async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, incognito = false, optimisticAttachments = [], voiceInput = false, onStatus, onChunk, job = null } = {}) {
     const composerState = window.formaComposerState || {};
     const jobState = job || getActiveJob(chatId) || {
         chatId,
@@ -3261,6 +3278,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 ...(typeof composerState.showThinking === "boolean" ? { showThinking: composerState.showThinking } : {}),
                 ...(composerState.thinkingStrength ? { thinkingStrength: composerState.thinkingStrength } : {}),
                 ...(pendingVoiceLang ? { voiceLanguage: pendingVoiceLang } : {}),
+                ...(voiceInput ? { voiceInput: true } : {}),
                 language: typeof window.formaGetLang === "function" ? window.formaGetLang() : (document.documentElement.lang || "ru"),
                 memory: (window.formaUser?.isGuest || incognito) ? "" : localStorage.getItem(scopedStorageKey(memoryKey)) || ""
             })
@@ -3273,7 +3291,8 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 partialText: continuation ? "" : jobState.streamedReply,
                 continuation,
                 incognito,
-                optimisticAttachments
+                optimisticAttachments,
+                voiceInput
             });
         }
         throw err;
@@ -3403,7 +3422,8 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                     partialText: continuation ? "" : jobState.streamedReply,
                     continuation,
                     incognito,
-                    optimisticAttachments
+                    optimisticAttachments,
+                    voiceInput
                 });
             }
             throw streamErr;
@@ -3425,7 +3445,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
     if (responseData.incognito || incognito) {
         if (!incognitoChat) incognitoChat = { id: "incognito", title: "Инкогнито (временный чат)", messages: [], updatedAt: Date.now(), incognito: true };
         incognitoChat.messages.push(
-            { role: "user", text: message || "Посмотри прикреплённые файлы", attachments: optimisticAttachments },
+            { role: "user", text: message || "Посмотри прикреплённые файлы", attachments: optimisticAttachments, ...(voiceInput ? { voiceInput: true } : {}) },
             {
                 role: "assistant",
                 text: responseData.reply || "",
@@ -3445,7 +3465,8 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                     searchResults: item.searchResults || {},
                     offers: item.offers || [],
                     routedModel: item.routedModel || "",
-                    routedStrength: item.routedStrength || ""
+                    routedStrength: item.routedStrength || "",
+                    voiceInput: item.voiceInput === true
                 });
             }
             setMode(responseData.mode, responseData.model);
@@ -4258,6 +4279,7 @@ if (voiceInputBtn) {
                 transcript += event.results[i][0].transcript;
             }
             input.value = `${baseTextBeforeVoice}${transcript.trimStart()}`.slice(0, 4000);
+            if (transcript.trim()) window.formaPendingVoiceInput = true;
             input.dispatchEvent(new Event("input"));
         };
         recognition.onerror = () => setListeningUi(false);
@@ -4648,6 +4670,7 @@ window.addEventListener("forma:language-changed", () => {
     }
 });
 input.addEventListener("input", () => {
+    if (!input.value.trim()) window.formaPendingVoiceInput = false;
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 130) + "px";
     syncSendState();

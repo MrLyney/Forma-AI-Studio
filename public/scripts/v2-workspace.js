@@ -246,6 +246,7 @@
         lastVoiceSubmitText = clean;
         lastVoiceSubmitAt = now;
         window.formaPendingVoiceLang = resolvedLang;
+        window.formaPendingVoiceInput = true;
         msgInput.value = clean;
         msgInput.dispatchEvent(new Event("input"));
         composer.requestSubmit();

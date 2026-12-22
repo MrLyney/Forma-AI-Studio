@@ -2425,7 +2425,7 @@ function detectActiveResponseTask(reply, { isContinuation = false } = {}) {
     return { task: "writing", label: isContinuation ? "Продолжаю ответ…" : "Заполняю ответ…" };
 }
 
-function applyStopToChatMessages(chat, { message = "", partialText = "", continuation = false } = {}) {
+function applyStopToChatMessages(chat, { message = "", partialText = "", continuation = false, voiceInput = false } = {}) {
     if (!chat || !Array.isArray(chat.messages)) return null;
     const cleanMessage = typeof message === "string" ? message.trim().slice(0, 12000) : "";
     const cleanPartial = typeof partialText === "string" ? partialText.slice(0, 50000) : "";
@@ -2446,9 +2446,12 @@ function applyStopToChatMessages(chat, { message = "", partialText = "", continu
         if (cleanPartial.trim() && cleanPartial.length > String(last.text || "").length) {
             last.text = cleanPartial;
         }
+        if (voiceInput && prev?.role === "user") prev.voiceInput = true;
     } else {
         if (cleanMessage && !(last?.role === "user" && last.text === cleanMessage)) {
-            chat.messages.push({ role: "user", text: cleanMessage, attachments: [] });
+            chat.messages.push({ role: "user", text: cleanMessage, attachments: [], ...(voiceInput ? { voiceInput: true } : {}) });
+        } else if (voiceInput && last?.role === "user" && last.text === cleanMessage) {
+            last.voiceInput = true;
         }
         if (cleanPartial.trim()) {
             chat.messages.push({ role: "assistant", text: cleanPartial, incomplete: true });
@@ -2464,10 +2467,11 @@ app.post("/api/chats/:id/stop", async (req, res) => {
     const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 12000) : "";
     const partialText = typeof req.body?.partialText === "string" ? req.body.partialText.slice(0, 50000) : "";
     const continuation = req.body?.continuation === true;
+    const voiceInput = req.body?.voiceInput === true;
     const updatedChat = await updateChats(req.user.id, (chats) => {
         const chat = chats.find((item) => item.id === chatId);
         if (!chat) return null;
-        return applyStopToChatMessages(chat, { message, partialText, continuation });
+        return applyStopToChatMessages(chat, { message, partialText, continuation, voiceInput });
     });
     if (!updatedChat) return res.status(404).json({ error: "Диалог не найден." });
     res.json({ chat: updatedChat });
@@ -2666,6 +2670,7 @@ function wantsMathCalculation(text) {
 app.post("/api/chat", aiRateLimit, async (req, res) => {
     const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
     const isIncognito = req.body?.incognito === true;
+    const voiceInput = req.body?.voiceInput === true;
     const memory = (!req.user.isGuest && !isIncognito && typeof req.body?.memory === "string")
         ? req.body.memory.trim().slice(0, 12000)
         : "";
@@ -3736,7 +3741,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         {
                             role: "user",
                             text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
-                            attachments: storedAttachments
+                            attachments: storedAttachments,
+                            ...(voiceInput ? { voiceInput: true } : {})
                         },
                         {
                             role: "assistant",
@@ -3801,7 +3807,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 {
                     role: "user",
                     text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
-                    attachments: storedAttachments
+                    attachments: storedAttachments,
+                    ...(voiceInput ? { voiceInput: true } : {})
                 },
                 { role: "assistant", text: reply }
             );
