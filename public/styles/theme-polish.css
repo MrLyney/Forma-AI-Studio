@@ -7608,12 +7608,38 @@ body:not(.image-drawer-open) .ag-image-drawer {
 
 @media (min-width: 1440px) {
     body.image-drawer-open:not(.sidebar-collapsed) .app {
-        grid-template-columns: 260px minmax(0, 1fr) 900px !important;
+        grid-template-columns: 260px minmax(0, 1fr) 780px !important;
     }
 
     body.image-drawer-open.sidebar-collapsed .app {
-        grid-template-columns: 0px minmax(0, 1fr) 980px !important;
+        grid-template-columns: 0px minmax(0, 1fr) 920px !important;
     }
+}
+
+body.image-drawer-open .composer-tools {
+    align-items: flex-end !important;
+    gap: 8px !important;
+}
+
+body.image-drawer-open .composer-left-tools {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+}
+
+body.image-drawer-open .composer-left-tools .ag-pill-btn,
+body.image-drawer-open .composer-left-tools .ag-tool-pill {
+    max-width: 100%;
+    min-width: 0;
+}
+
+body.image-drawer-open #agModelBtnLabel {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+body.image-drawer-open #sendButton {
+    flex: 0 0 auto !important;
 }
 
 @media (max-width: 900px) {
