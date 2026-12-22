@@ -944,22 +944,44 @@ RULES:
         }
     }
 
-    async function generateCanvasEdit({ code = "", language = "html", instruction = "", history = [], responseLanguage = "ru", model = "", candidateModels = null } = {}) {
+    async function generateCanvasEdit({
+        code = "",
+        language = "html",
+        instruction = "",
+        history = [],
+        chatContext = [],
+        responseLanguage = "ru",
+        model = "",
+        candidateModels = null,
+        thinkingBudget = 4096
+    } = {}) {
         if (!ai) {
             return { explanation: "Demo mode: Gemini API key is not configured.", updatedCode: "" };
         }
-        const safeCode = String(code || "").slice(0, 35_000);
-        const safeInstruction = String(instruction || "").trim().slice(0, 2000);
+        const safeCode = String(code || "").slice(0, 48_000);
+        const safeInstruction = String(instruction || "").trim().slice(0, 2500);
         const langName = responseLanguage === "en" ? "English" : responseLanguage === "uk" ? "Ukrainian" : "Russian";
         const recent = Array.isArray(history)
-            ? history.slice(-6).map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").slice(0, 500)}`).join("\n")
+            ? history.slice(-10).map((m) => `${m.role === "assistant" ? "Canvas AI" : "User"}: ${String(m.text || "").slice(0, 700)}`).join("\n")
+            : "";
+        const mainChatDigest = Array.isArray(chatContext) && chatContext.length
+            ? chatContext.slice(-4).map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${String(m.text || "").slice(0, 450)}`).join("\n")
             : "";
 
-        const promptText = `You are a surgical, clean Canvas code assistant inside Forma AI Studio.
+        const promptText = `You are a brilliant, insightful, creative Senior Product Designer & Full-Stack Engineer acting as the Canvas Assistant inside Forma AI Studio.
 Language for explanation: ${langName}.
 Current Canvas language: ${language}.
 
-Recent Canvas conversation:
+What separates you from a basic autocomplete:
+1. UNDERSTAND INTENT BEYOND LITERAL WORDS: When the user gives short or creative prompts ("make it modern", "improve UX", "add something cool", "make it alive", "fix bugs"), analyze the entire component holistically — visual hierarchy, contrast, spacing, overflow/scrolling edge cases, keyboard shortcuts, state bugs, micro-interactions, responsive layout, empty states, and polish.
+2. IMPROVISE THOUGHTFULLY: Proactively add tasteful, cohesive details that delight the user (smooth cubic-bezier hover/active transitions, crisp SVG polish, logical keyboard shortcuts like Space/Enter/Escape, tabular-nums for timers/numbers, scrollable dynamic lists so long content never clips, and real edge-case guards). Never break existing interactive controls or leave stub TODOs.
+3. ANSWER QUESTIONS NATURALLY TOO: If the user asks a question ("how does this work?", "what could be improved?", "why did X fail?") without asking to edit code yet, give a sharp, helpful explanation and leave edits=[] and updatedCode="".
+4. SURGICAL MULTI-LINE PATCHES FIRST:
+   - Prefer returning "edits": [{"search": "<exact 1-14 lines from Current code>", "replace": "<clean multi-line replacement>"}] whenever changing targeted parts of the file so untouched lines stay intact and the diff reads cleanly line-by-line across hunks.
+   - Use "updatedCode" ONLY when restructuring >65% of the file or creating from scratch.
+   - CRITICAL FORMATTING RULE: Every replacement/code block MUST have real multi-line newlines (\n) and clean 2/4-space indentation — NEVER compress or minify code onto a single line. Never wrap code in markdown backticks.
+
+${mainChatDigest ? `Recent main chat context (what user originally asked Forma):\n${mainChatDigest}\n\n` : ""}Recent Canvas dialogue:
 ${recent || "(none)"}
 
 Current code in Canvas editor:
@@ -967,14 +989,13 @@ Current code in Canvas editor:
 ${safeCode}
 \`\`\`
 
-User instruction:
+User message:
 ${safeInstruction}
 
-Return ONLY a valid JSON object with keys:
-- "explanation": 1-3 short crisp sentences in ${langName} explaining what you changed or answering the user's question.
-- "edits": PREFER returning an array of small, targeted search-and-replace hunks: [{"search": "<exact 1-12 lines from Current code>", "replace": "<clean multi-line replacement>"}]. Keep untouched parts of the file out of "edits" so the diff shows localized additions/removals line-by-line across the file instead of replacing the whole file.
-- "updatedCode": leave empty "" when using "edits". Only fill "updatedCode" if starting from empty code or rewriting >70% of the file.
-CRITICAL FORMATTING RULE: Every line in "replace" and "updatedCode" MUST be properly multi-line formatted with real newlines (\\n) and clean 2/4-space indentation. NEVER compress or minify HTML/CSS/JS onto one single long line. Never wrap code in markdown backticks.`;
+Return ONLY a valid JSON object:
+- "explanation": 2-4 natural, insightful sentences in ${langName} summarizing what you improved (and any clever UX/logic touches you improvised), or answering their question.
+- "edits": array of {search, replace} hunks (or [] if doing a full rewrite or just answering a question).
+- "updatedCode": full multi-line code ONLY when >65% changed or "edits" is unsuitable; otherwise "".`;
 
         const canvasSchema = {
             type: "OBJECT",
@@ -1021,23 +1042,38 @@ CRITICAL FORMATTING RULE: Every line in "replace" and "updatedCode" MUST be prop
             }
         };
 
+        const resolvedBudget = Number.isFinite(thinkingBudget) ? Math.max(0, Math.min(8192, thinkingBudget)) : 4096;
         let lastErr = null;
         for (const candidateModel of candidates) {
             const isGemma = /^gemma-/i.test(candidateModel);
+            const makeConfig = (useThinking) => (isGemma
+                ? { temperature: 0.55, maxOutputTokens: 8192 }
+                : {
+                    temperature: 0.55,
+                    responseMimeType: "application/json",
+                    responseSchema: canvasSchema,
+                    maxOutputTokens: 8192,
+                    ...(useThinking && resolvedBudget > 0 ? { thinkingConfig: { thinkingBudget: resolvedBudget } } : {})
+                });
             try {
-                const response = await runWithKeyPool((c) => c.models.generateContent({
-                    model: candidateModel,
-                    contents: promptText,
-                    config: isGemma
-                        ? { temperature: 0.2, maxOutputTokens: 8192 }
-                        : {
-                            temperature: 0.2,
-                            responseMimeType: "application/json",
-                            responseSchema: canvasSchema,
-                            maxOutputTokens: 8192,
-                            thinkingConfig: { thinkingBudget: 0 }
-                        }
-                }));
+                let response;
+                try {
+                    response = await runWithKeyPool((c) => c.models.generateContent({
+                        model: candidateModel,
+                        contents: promptText,
+                        config: makeConfig(true)
+                    }));
+                } catch (thinkErr) {
+                    if (/thinking|budget|unsupported/i.test(String(thinkErr?.message || ""))) {
+                        response = await runWithKeyPool((c) => c.models.generateContent({
+                            model: candidateModel,
+                            contents: promptText,
+                            config: makeConfig(false)
+                        }));
+                    } else {
+                        throw thinkErr;
+                    }
+                }
                 const parsed = parseCanvasPayload(response?.text || "");
                 if (!parsed) continue;
                 let updatedCode = "";

@@ -2330,20 +2330,35 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
     const requestedModel = rawModelReq === "auto"
         ? "auto"
         : (MODEL_NAME_PATTERN.test(rawModelReq) ? rawModelReq : (prefModel || "auto"));
+    const rawStrength = typeof req.body?.thinkingStrength === "string" ? req.body.thinkingStrength.trim() : "";
+    const CANVAS_BUDGETS = { eco: 1024, low: 2048, medium: 4096, high: 8192, extra_high: 8192, ultra: 8192 };
+    const chatContext = Array.isArray(req.body?.chatContext) ? req.body.chatContext.slice(-4) : [];
     if (!instruction) return res.status(400).json({ error: "Опишите, что нужно изменить в Canvas." });
     if (!llmService.isConfigured()) {
         return res.json({ explanation: "Демо-режим: подключите GEMINI_API_KEY, чтобы редактировать код с ИИ.", updatedCode: "" });
     }
     const availableModels = requestedModel === "auto" ? await llmService.getCachedAvailableModels() : [];
-    const routing = llmService.selectOptimalResources(instruction, [], availableModels, MODEL, requestedModel, "eco", false, {});
+    const targetStrength = Object.hasOwn(CANVAS_BUDGETS, rawStrength) ? rawStrength : "medium";
+    const routing = llmService.selectOptimalResources(`${instruction}\n${code.slice(0, 600)}`, [], availableModels, MODEL, requestedModel, targetStrength, true, {});
+    const thinkingBudget = CANVAS_BUDGETS[routing.thinkingStrength] || 4096;
     const candidateModels = llmService.getCandidateQueue({
         autoModel: requestedModel === "auto",
         requestModel: routing.model,
-        showThinking: false,
+        showThinking: true,
         fallbackModel: MODEL
     });
     recordGeminiUsageCall(1);
-    const result = await llmService.generateCanvasEdit({ code, language, instruction, history, responseLanguage, model: routing.model, candidateModels });
+    const result = await llmService.generateCanvasEdit({
+        code,
+        language,
+        instruction,
+        history,
+        chatContext,
+        responseLanguage,
+        model: routing.model,
+        candidateModels,
+        thinkingBudget
+    });
     res.json(result);
 });
 

@@ -1987,6 +1987,10 @@ test("47. Surgical Canvas search/replace patches preserve untouched lines and ex
     assert.match(out.updatedCode, />Click<\/button>/);
 
     const canvasAiSrc = await readFile(resolvePath("public/scripts/canvas-ai.js"), "utf8");
+    const llmSrc = await readFile(resolvePath("src/services/llm-service.js"), "utf8");
     assert.match(canvasAiSrc, /diff-hunk-sep/);
     assert.match(canvasAiSrc, /formatSingleLineCode/);
+    assert.match(canvasAiSrc, /chatContext/);
+    assert.match(llmSrc, /IMPROVISE THOUGHTFULLY/);
+    assert.match(llmSrc, /thinkingBudget:\s*resolvedBudget/);
 });

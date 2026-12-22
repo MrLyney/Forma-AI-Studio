@@ -302,6 +302,11 @@
         const pendingEl = appendCanvasMsg("assistant", tr("Обновляю код…"), "is-loading");
         try {
             const activeModel = window.formaComposerState?.model || window.formaUser?.preferences?.model || "auto";
+            const activeStrength = window.formaComposerState?.thinkingStrength || "medium";
+            const mainMsgs = [...document.querySelectorAll("#messages .message")].slice(-4).map((el) => ({
+                role: el.classList.contains("user") ? "user" : "assistant",
+                text: (el.querySelector(".message-text")?.textContent || "").trim().slice(0, 450)
+            })).filter((m) => m.text);
             const resp = await fetch("/api/canvas/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -309,8 +314,10 @@
                     instruction: cleanInstr,
                     code: currentCode,
                     language: state?.language || "html",
-                    history: canvasHistory.slice(-8),
+                    history: canvasHistory.slice(-10),
+                    chatContext: mainMsgs,
                     model: activeModel,
+                    thinkingStrength: activeStrength,
                     languageUi: typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru"
                 })
             });
