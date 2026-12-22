@@ -4,7 +4,7 @@
 
 **Локальная и облачная AI-студия на Node.js и Google Gemini API с 3D-интерфейсом, живым веб-поиском, песочницей для кода и проверяемыми источниками.**
 
-[![Release v1.8.0](https://img.shields.io/badge/release-v1.8.0-c5f866?style=flat-square&labelColor=111318)](https://github.com/Glieb4ik/Forma-AI-Studio/releases/tag/v1.8.0)
+[![Latest Release v1.8.0](https://img.shields.io/badge/release-v1.8.0-c5f866?style=flat-square&labelColor=111318)](https://github.com/Glieb4ik/Forma-AI-Studio/releases/tag/v1.8.0)
 [![Node.js 22.5+](https://img.shields.io/badge/node-%3E%3D22.5-3c873a?style=flat-square&labelColor=111318)](https://nodejs.org/)
 [![Express 5](https://img.shields.io/badge/express-5.x-353b48?style=flat-square&labelColor=111318)](https://expressjs.com/)
 [![Tests 56/56](https://img.shields.io/badge/tests-56%20passed-2ea043?style=flat-square&labelColor=111318)](#-скрипты-и-проверки)
