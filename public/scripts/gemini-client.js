@@ -2285,8 +2285,12 @@ function buildMessageActionsBar({ role, text, chatId, messageIndex, variants, ac
             const utter = new SpeechSynthesisUtterance(spoken.slice(0, 6000));
             const langMap = { ru: "ru-RU", uk: "uk-UA", en: "en-US" };
             const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
-            utter.lang = /[іїєґ]/i.test(spoken) ? "uk-UA" : /[а-яё]/i.test(spoken) ? "ru-RU" : (langMap[uiLang] || "en-US");
-            utter.rate = 1.02;
+            if (typeof window.formaApplyVoiceProfile === "function") {
+                window.formaApplyVoiceProfile(utter, spoken, uiLang);
+            } else {
+                utter.lang = /[іїєґ]/i.test(spoken) ? "uk-UA" : /[а-яё]/i.test(spoken) ? "ru-RU" : (langMap[uiLang] || "en-US");
+                utter.rate = 1.02;
+            }
             activeSpeechBtn = speakBtn;
             speakBtn.classList.add("is-active");
             speakBtn.innerHTML = '<i class="fa-solid fa-stop"></i><span>Стоп</span>';

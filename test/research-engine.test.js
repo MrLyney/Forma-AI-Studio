@@ -1799,3 +1799,75 @@ test("44. Voice-input user message marker persisted in backend and rendered with
     assert.equal(chat.messages.length, 2);
     assert.equal(chat.messages[0].voiceInput, true);
 });
+
+test("45. 6 virtual AI voice profiles persisted in preferences and configurable in Settings", async () => {
+    const [appSrc, voiceSrc, settingsSrc, cssSrc] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("public/scripts/v2-workspace.js"), "utf8"),
+        readFile(resolvePath("public/scripts/settings.js"), "utf8"),
+        readFile(resolvePath("public/styles/v2-features.css"), "utf8")
+    ]);
+    assert.match(appSrc, /VOICE_PROFILE_IDS\s*=\s*\["aurora",\s*"orion",\s*"lyra",\s*"atlas",\s*"solaris",\s*"pulse"\]/);
+    assert.match(appSrc, /data-tab="voice"/);
+    assert.match(appSrc, /id="settingsVoiceGrid"/);
+    for (const id of ["aurora", "orion", "lyra", "atlas", "solaris", "pulse"]) {
+        assert.match(voiceSrc, new RegExp(`id:\\s*"${id}"`));
+    }
+    assert.match(voiceSrc, /formaApplyVoiceProfile/);
+    assert.match(settingsSrc, /renderVoiceProfilesGrid/);
+    assert.match(cssSrc, /\.settings-voice-grid/);
+    assert.match(cssSrc, /\.voice-profile-avatar/);
+
+    const prevDir = process.env.FORMA_DATA_DIR;
+    const prevSupa = process.env.SUPABASE_URL;
+    const prevGeminiKey = process.env.GEMINI_API_KEY;
+    const tempDir = await mkdtemp(join(tmpdir(), "forma-voice-profiles-"));
+    process.env.FORMA_DATA_DIR = tempDir;
+    delete process.env.SUPABASE_URL;
+    delete process.env.GEMINI_API_KEY;
+    let server;
+    let authDatabase;
+    try {
+        const mod = await import(`../src/server/app.js?voiceprof=${Date.now()}`);
+        authDatabase = mod.authDatabase;
+        server = mod.app.listen(0, "127.0.0.1");
+        await new Promise((r) => server.once("listening", r));
+        const { port } = server.address();
+        const baseUrl = `http://127.0.0.1:${port}`;
+
+        const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username: "voicepro", email: "voicepro@example.com", dateOfBirth: "1998-04-12", password: "StrongPassword!123" })
+        });
+        const cookie = (regRes.headers.get("set-cookie") || "").split(";")[0];
+        assert.equal(regRes.status, 201);
+
+        const prefRes = await fetch(`${baseUrl}/api/auth/profile`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", cookie },
+            body: JSON.stringify({ preferences: { voiceProfile: "orion" } })
+        });
+        assert.equal(prefRes.status, 200);
+        const prefJson = await prefRes.json();
+        assert.equal(prefJson.user.preferences.voiceProfile, "orion");
+
+        const badPrefRes = await fetch(`${baseUrl}/api/auth/profile`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json", cookie },
+            body: JSON.stringify({ preferences: { voiceProfile: "unknown_voice" } })
+        });
+        assert.equal(badPrefRes.status, 400);
+    } finally {
+        server?.closeAllConnections?.();
+        if (server) await new Promise((r) => server.close(r));
+        authDatabase?.close?.();
+        if (prevDir === undefined) delete process.env.FORMA_DATA_DIR;
+        else process.env.FORMA_DATA_DIR = prevDir;
+        if (prevSupa === undefined) delete process.env.SUPABASE_URL;
+        else process.env.SUPABASE_URL = prevSupa;
+        if (prevGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = prevGeminiKey;
+        await rm(tempDir, { recursive: true, force: true });
+    }
+});

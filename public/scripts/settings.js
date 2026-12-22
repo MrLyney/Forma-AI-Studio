@@ -23,6 +23,7 @@ function selectSettingsTab(tabName) {
         account: ["Аккаунт", "Имя профиля, почта и смена пароля с подтверждением по коду"],
         ai: ["Модели и API", "Живая проверка рабочих моделей на вашем API-ключе"],
         appearance: ["Внешний вид", "Тема оформления и цветовой акцент студии"],
+        voice: ["Голос ИИ", "Виртуальные профили, тембр и озвучивание ответов"],
         memory: ["Память", "Контекст диалогов и постоянные предпочтения"],
         neural: ["Нейросвязь", "Интерактивная 3D-топология активной модели и памяти"],
         import: ["Импорт", "Перенос диалогов из ChatGPT, Claude и резервных копий Forma"]
@@ -38,8 +39,130 @@ function selectSettingsTab(tabName) {
         window.dispatchEvent(new CustomEvent("forma:neural-stop"));
     }
     if (tabName === "ai") loadModelCatalog(false);
+    if (tabName === "appearance") renderVoiceProfilesGrid();
+    if (tabName === "voice") renderVoiceProfilesGrid();
     if (tabName === "account") syncAccountSettingsFields();
 }
+
+let voicePreviewPlayingId = "";
+
+function stopVoiceProfilePreview() {
+    voicePreviewPlayingId = "";
+    try { window.speechSynthesis?.cancel(); } catch {}
+    document.querySelectorAll(".voice-profile-preview-btn.is-playing").forEach((btn) => {
+        const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+        btn.classList.remove("is-playing");
+        btn.innerHTML = `<i class="fa-solid fa-play" aria-hidden="true"></i><span>${tr("Прослушать")}</span>`;
+    });
+}
+
+function renderVoiceProfilesGrid() {
+    const grid = document.getElementById("settingsVoiceGrid");
+    const profiles = window.formaVoiceProfiles;
+    if (!grid || !Array.isArray(profiles)) return;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+    const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+    const active = window.formaGetActiveVoiceProfile?.() || profiles[0];
+
+    grid.replaceChildren();
+    profiles.forEach((profile) => {
+        const isActive = profile.id === active.id;
+        const isPlaying = profile.id === voicePreviewPlayingId;
+        const card = document.createElement("div");
+        card.className = "voice-profile-card" + (isActive ? " active" : "");
+        card.setAttribute("role", "radio");
+        card.setAttribute("tabindex", "0");
+        card.setAttribute("aria-checked", String(isActive));
+        card.dataset.voiceProfileId = profile.id;
+
+        const name = profile.name[uiLang] || profile.name.ru;
+        const role = profile.role[uiLang] || profile.role.ru;
+        const desc = profile.desc[uiLang] || profile.desc.ru;
+
+        card.innerHTML = `
+            <div class="voice-profile-head">
+                <div class="voice-profile-avatar">${profile.avatarSvg}</div>
+                <div class="voice-profile-meta">
+                    <div class="voice-profile-name-row">
+                        <strong></strong>
+                        ${isActive ? '<i class="fa-solid fa-check accent-option-check" aria-hidden="true"></i>' : ""}
+                    </div>
+                    <span class="voice-profile-role"></span>
+                </div>
+            </div>
+            <p class="voice-profile-desc"></p>
+            <div class="voice-profile-foot">
+                <span class="voice-profile-specs">pitch ${profile.pitch.toFixed(2)} · rate ${profile.rate.toFixed(2)}</span>
+                <button type="button" class="voice-profile-preview-btn${isPlaying ? " is-playing" : ""}">
+                    <i class="fa-solid ${isPlaying ? "fa-stop" : "fa-play"}" aria-hidden="true"></i>
+                    <span>${isPlaying ? tr("Остановить") : tr("Прослушать")}</span>
+                </button>
+            </div>
+        `;
+        card.querySelector(".voice-profile-name-row strong").textContent = name;
+        card.querySelector(".voice-profile-role").textContent = role;
+        card.querySelector(".voice-profile-desc").textContent = desc;
+
+        const selectProfile = async () => {
+            window.formaSetVoiceProfile?.(profile.id);
+            renderVoiceProfilesGrid();
+            if (!window.formaUser?.isGuest && typeof window.formaUpdatePreferences === "function") {
+                try {
+                    await window.formaUpdatePreferences({ voiceProfile: profile.id });
+                } catch {}
+            }
+        };
+
+        card.addEventListener("click", (ev) => {
+            if (ev.target.closest(".voice-profile-preview-btn")) return;
+            selectProfile();
+        });
+        card.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+                ev.preventDefault();
+                selectProfile();
+            }
+        });
+
+        const previewBtn = card.querySelector(".voice-profile-preview-btn");
+        previewBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (!("speechSynthesis" in window)) return;
+            if (voicePreviewPlayingId === profile.id) {
+                stopVoiceProfilePreview();
+                return;
+            }
+            stopVoiceProfilePreview();
+            selectProfile();
+            const sampleText = profile.sample[uiLang] || profile.sample.ru;
+            const utter = new SpeechSynthesisUtterance(sampleText);
+            window.formaApplyVoiceProfile?.(utter, sampleText, uiLang);
+            voicePreviewPlayingId = profile.id;
+            renderVoiceProfilesGrid();
+            utter.onend = () => {
+                if (voicePreviewPlayingId === profile.id) {
+                    voicePreviewPlayingId = "";
+                    renderVoiceProfilesGrid();
+                }
+            };
+            utter.onerror = () => {
+                if (voicePreviewPlayingId === profile.id) {
+                    voicePreviewPlayingId = "";
+                    renderVoiceProfilesGrid();
+                }
+            };
+            try {
+                window.speechSynthesis.speak(utter);
+            } catch {
+                stopVoiceProfilePreview();
+            }
+        });
+
+        grid.appendChild(card);
+    });
+}
+
+window.addEventListener("forma:voice-profile-sync", renderVoiceProfilesGrid);
 
 window.addEventListener("forma:open-settings", () => {
     if (window.formaUser?.isGuest) {
@@ -54,6 +177,7 @@ settingsDialog?.addEventListener("click", (event) => {
 });
 settingsDialog?.addEventListener("close", () => {
     window.dispatchEvent(new CustomEvent("forma:neural-stop"));
+    stopVoiceProfilePreview();
 });
 document.querySelectorAll(".settings-tab").forEach((tab) => {
     tab.addEventListener("click", () => selectSettingsTab(tab.dataset.tab));
@@ -713,6 +837,7 @@ window.addEventListener("forma:language-changed", () => {
     syncSettingsModelDropdown();
     renderVerifiedCards();
     renderAccentGrid();
+    renderVoiceProfilesGrid();
 });
 
 function syncThemeCards() {

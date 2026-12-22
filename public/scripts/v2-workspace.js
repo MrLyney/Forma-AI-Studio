@@ -94,6 +94,190 @@
         return "ru-RU";
     }
 
+    const VOICE_PROFILE_STORAGE_KEY = "forma-voice-profile";
+    const FORMA_VOICE_PROFILES = [
+        {
+            id: "aurora",
+            name: { ru: "Аврора", uk: "Аврора", en: "Aurora" },
+            role: { ru: "Спокойный баланс", uk: "Спокійний баланс", en: "Balanced Clarity" },
+            desc: {
+                ru: "Мягкий, ясный женский тембр для повседневного общения и поиска.",
+                uk: "М’який, чіткий жіночий тембр для щоденного спілкування та пошуку.",
+                en: "Calm, warm female tone tuned for everyday conversation and research."
+            },
+            sample: {
+                ru: "Привет! Я Аврора. Подскажу факты и помогу с любой задачей.",
+                uk: "Привіт! Я Аврора. Підкажу факти й допоможу з будь-яким завданням.",
+                en: "Hello! I am Aurora. Ask me anything and I will help right away."
+            },
+            pitch: 1.08,
+            rate: 1.0,
+            voiceHints: ["svetlana", "irina", "lesya", "polina", "aria", "jenny", "zira", "samantha", "female"],
+            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="11" r="4.5"/><path d="M6.5 23.5c1.6-4.1 4.4-5.8 7.5-5.8s5.9 1.7 7.5 5.8"/><path d="M14 2.5v2M7 5l1.3 1.4M21 5l-1.3 1.4"/></svg>`
+        },
+        {
+            id: "orion",
+            name: { ru: "Орион", uk: "Оріон", en: "Orion" },
+            role: { ru: "Технический баритон", uk: "Технічний баритон", en: "Deep Analyst" },
+            desc: {
+                ru: "Уверенный мужской голос для архитектуры, кода и глубоких разборов.",
+                uk: "Впевнений чоловічий голос для архітектури, коду та глибокого аналізу.",
+                en: "Steady lower baritone tailored for engineering, code, and analysis."
+            },
+            sample: {
+                ru: "На связи Орион. Готов разобрать код, логи и архитектуру проекта.",
+                uk: "На зв’язку Оріон. Готовий розібрати код, логи та архітектуру проєкту.",
+                en: "Orion online. Ready to review code, architecture, and systems."
+            },
+            pitch: 0.86,
+            rate: 0.96,
+            voiceHints: ["dmitry", "ostap", "pavel", "david", "guy", "andrew", "daniel", "male"],
+            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="14,3 23,8.5 23,19.5 14,25 5,19.5 5,8.5"/><path d="M8.5 13h11M11 17.5h6"/></svg>`
+        },
+        {
+            id: "lyra",
+            name: { ru: "Лира", uk: "Ліра", en: "Lyra" },
+            role: { ru: "Живой темп", uk: "Жвавий темп", en: "Energetic Muse" },
+            desc: {
+                ru: "Лёгкий и выразительный голос для динамичных идей и быстрых диалогов.",
+                uk: "Легкий і виразний голос для динамічних ідей та швидких діалогів.",
+                en: "Bright, expressive delivery built for fast brainstorming and dialogue."
+            },
+            sample: {
+                ru: "Привет! Это Лира — давай быстро придумаем и проверим крутую идею!",
+                uk: "Привіт! Це Ліра — нумо швидко вигадаємо й перевіримо круту ідею!",
+                en: "Hi! I am Lyra — let us brainstorm fast and explore something new!"
+            },
+            pitch: 1.18,
+            rate: 1.08,
+            voiceHints: ["dariya", "kateryna", "emma", "ava", "hazel", "tessa", "female"],
+            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-2a8 8 0 0 1 16 0v2"/><rect x="4" y="15" width="4" height="7" rx="2"/><rect x="20" y="15" width="4" height="7" rx="2"/><path d="M11 21c1.8 1.4 4.2 1.4 6 0"/></svg>`
+        },
+        {
+            id: "atlas",
+            name: { ru: "Атлас", uk: "Атлас", en: "Atlas" },
+            role: { ru: "Наставник", uk: "Наставник", en: "Calm Mentor" },
+            desc: {
+                ru: "Неспешный глубокий тон для обучения, пошаговых гайдов и чтения.",
+                uk: "Неспішний глибокий тон для навчання, покрокових порад і пояснень.",
+                en: "Measured, grounded voice suited for step-by-step teaching and study."
+            },
+            sample: {
+                ru: "Здравствуйте. Я Атлас. Объясню сложную тему спокойно и по шагам.",
+                uk: "Вітаю. Я Атлас. Поясню складну тему спокійно та крок за кроком.",
+                en: "Greetings. I am Atlas. I will walk you through every detail clearly."
+            },
+            pitch: 0.78,
+            rate: 0.91,
+            voiceHints: ["ostap", "dmitry", "george", "mark", "ryan", "male"],
+            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="14" r="9.5"/><ellipse cx="14" cy="14" rx="4.2" ry="9.5"/><path d="M5 14h18"/></svg>`
+        },
+        {
+            id: "solaris",
+            name: { ru: "Солярис", uk: "Соляріс", en: "Solaris" },
+            role: { ru: "Студийный ИИ", uk: "Студійний ШІ", en: "Studio Core" },
+            desc: {
+                ru: "Ровный нейтральный синтез в духе бортового научного ассистента.",
+                uk: "Рівний нейтральний синтез у стилі бортового наукового асистента.",
+                en: "Clean, neutral studio cadence inspired by orbital AI systems."
+            },
+            sample: {
+                ru: "Система Солярис активна. Голосовой канал и синтез настроены.",
+                uk: "Система Соляріс активна. Голосовий канал та синтез налаштовані.",
+                en: "Solaris core active. Voice synthesis channel calibrated and ready."
+            },
+            pitch: 1.0,
+            rate: 1.03,
+            voiceHints: ["google", "microsoft", "natural", "enhanced"],
+            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="14" r="3.5"/><circle cx="14" cy="14" r="8"/><path d="M14 2.5v3M14 22.5v3M2.5 14h3M22.5 14h3"/></svg>`
+        },
+        {
+            id: "pulse",
+            name: { ru: "Пульс", uk: "Пульс", en: "Pulse" },
+            role: { ru: "Новости и сводки", uk: "Новини та факти", en: "Briefing Pro" },
+            desc: {
+                ru: "Чёткий репортёрский тембр и ускоренная подача для быстрых сводок.",
+                uk: "Чіткий репортерський тембр і прискорена подача для новин і фактів.",
+                en: "Crisp broadcaster cadence built for rapid news and live summaries."
+            },
+            sample: {
+                ru: "Пульс в эфире. Главные факты и свежие обновления за секунду.",
+                uk: "Пульс в ефірі. Головні факти та свіжі оновлення за секунду.",
+                en: "Pulse live. Delivering headlines and verified summaries rapidly."
+            },
+            pitch: 0.94,
+            rate: 1.12,
+            voiceHints: ["brian", "christopher", "maxim", "vladimir", "guy"],
+            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15h4l2.5-7 3.5 12 3-8 2 3h5"/><circle cx="14" cy="14" r="10.5" stroke-dasharray="3 3"/></svg>`
+        }
+    ];
+
+    function getActiveVoiceProfileId() {
+        const pref = window.formaUser?.preferences?.voiceProfile;
+        if (FORMA_VOICE_PROFILES.some((p) => p.id === pref)) return pref;
+        const stored = localStorage.getItem(VOICE_PROFILE_STORAGE_KEY);
+        if (FORMA_VOICE_PROFILES.some((p) => p.id === stored)) return stored;
+        return FORMA_VOICE_PROFILES[0].id;
+    }
+
+    function getActiveVoiceProfile() {
+        const id = getActiveVoiceProfileId();
+        return FORMA_VOICE_PROFILES.find((p) => p.id === id) || FORMA_VOICE_PROFILES[0];
+    }
+
+    function setActiveVoiceProfileId(profileId) {
+        const found = FORMA_VOICE_PROFILES.find((p) => p.id === profileId) || FORMA_VOICE_PROFILES[0];
+        localStorage.setItem(VOICE_PROFILE_STORAGE_KEY, found.id);
+        if (window.formaUser?.preferences) window.formaUser.preferences.voiceProfile = found.id;
+        syncHandsFreeBtnTooltip();
+        window.dispatchEvent(new CustomEvent("forma:voice-profile-sync", { detail: { profile: found } }));
+        return found;
+    }
+
+    function applyVoiceProfileToUtterance(utter, text, preferredLang = "") {
+        const profile = getActiveVoiceProfile();
+        const profileIdx = FORMA_VOICE_PROFILES.findIndex((p) => p.id === profile.id);
+        const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+        const replyLang = detectVoiceSpeechLang(text, preferredLang || uiLang);
+        utter.lang = voiceLangToBcp47(replyLang);
+        utter.pitch = profile.pitch;
+        utter.rate = profile.rate;
+        try {
+            const voices = window.speechSynthesis?.getVoices?.() || [];
+            const langVoices = voices.filter((v) => String(v.lang || "").toLowerCase().startsWith(replyLang));
+            if (langVoices.length) {
+                const hinted = langVoices.find((v) => profile.voiceHints.some((h) => String(v.name || "").toLowerCase().includes(h)));
+                utter.voice = hinted || langVoices[Math.max(0, profileIdx) % langVoices.length];
+            }
+        } catch {}
+        return { profile, lang: replyLang };
+    }
+
+    function syncHandsFreeBtnTooltip() {
+        if (!handsFreeBtn) return;
+        const lang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+        const activeProf = getActiveVoiceProfile();
+        const profName = activeProf.name[lang] || activeProf.name.ru;
+        handsFreeBtn.title = `${tr("Живой голосовой диалог (авто-отправка и озвучивание)")} · ${profName}`;
+    }
+
+    window.formaVoiceProfiles = FORMA_VOICE_PROFILES;
+    window.formaGetActiveVoiceProfile = getActiveVoiceProfile;
+    window.formaSetVoiceProfile = setActiveVoiceProfileId;
+    window.formaApplyVoiceProfile = applyVoiceProfileToUtterance;
+    window.addEventListener("forma:account-ready", (ev) => {
+        const pref = ev?.detail?.user?.preferences?.voiceProfile;
+        if (pref && FORMA_VOICE_PROFILES.some((p) => p.id === pref)) {
+            setActiveVoiceProfileId(pref);
+        }
+    });
+    window.addEventListener("forma:profile-updated", (ev) => {
+        const pref = ev?.detail?.user?.preferences?.voiceProfile;
+        if (pref && FORMA_VOICE_PROFILES.some((p) => p.id === pref)) {
+            setActiveVoiceProfileId(pref);
+        }
+    });
+
     function updateVoiceLangBadge(lang = "") {
         if (!handsFreeBtn) return;
         const badge = handsFreeBtn.querySelector(".voice-lang-tag");
@@ -451,8 +635,8 @@
         handsFreeBtn.id = "voiceHandsFreeBtn";
         handsFreeBtn.className = "voice-handsfree-pill";
         handsFreeBtn.setAttribute("aria-pressed", "false");
-        handsFreeBtn.title = tr("Живой голосовой диалог (авто-отправка и озвучивание)");
         handsFreeBtn.innerHTML = `<i class="fa-solid fa-headset" aria-hidden="true"></i><span>${tr("Живой диалог")}</span><span class="voice-lang-tag">AUTO</span>`;
+        syncHandsFreeBtnTooltip();
         voiceBtn.insertAdjacentElement("afterend", handsFreeBtn);
 
         handsFreeBtn.addEventListener("click", async () => {
@@ -488,7 +672,7 @@
 
         window.addEventListener("forma:language-changed", () => {
             if (!handsFreeBtn) return;
-            handsFreeBtn.title = tr("Живой голосовой диалог (авто-отправка и озвучивание)");
+            syncHandsFreeBtnTooltip();
             const span = handsFreeBtn.querySelector("span:not(.voice-lang-tag)");
             if (span) span.textContent = tr("Живой диалог");
         });
@@ -634,11 +818,7 @@
         try {
             const utter = new SpeechSynthesisUtterance(clean);
             const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
-            const replyLang = detectVoiceSpeechLang(clean, detectedVoiceLang || uiLang);
-            utter.lang = voiceLangToBcp47(replyLang);
-            const voices = window.speechSynthesis.getVoices?.() || [];
-            const matchedVoice = voices.find((v) => String(v.lang || "").toLowerCase().startsWith(replyLang));
-            if (matchedVoice) utter.voice = matchedVoice;
+            applyVoiceProfileToUtterance(utter, clean, detectedVoiceLang || uiLang);
             ttsSpeaking = true;
             ttsText = clean;
             ttsStartedAt = Date.now();

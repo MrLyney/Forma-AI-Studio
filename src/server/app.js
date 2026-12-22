@@ -1122,6 +1122,8 @@ const preferenceChoices = {
     language: ["russian", "english", "automatic"]
 };
 
+const VOICE_PROFILE_IDS = ["aurora", "orion", "lyra", "atlas", "solaris", "pulse"];
+
 function parsePreferences(value) {
     try {
         const parsed = value && typeof value === "object" ? value : JSON.parse(value || "{}");
@@ -1134,6 +1136,7 @@ function parsePreferences(value) {
             model: typeof parsed.model === "string" && (parsed.model === "auto" || MODEL_NAME_PATTERN.test(parsed.model)) ? parsed.model : MODEL,
             webSearchEnabled: parsed.webSearchEnabled !== false,
             researchMode: ["auto", "quick", "extended", "deep"].includes(parsed.researchMode) ? parsed.researchMode : "auto",
+            voiceProfile: VOICE_PROFILE_IDS.includes(parsed.voiceProfile) ? parsed.voiceProfile : "aurora",
             projects: Array.isArray(parsed.projects)
                 ? parsed.projects
                     .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
@@ -1362,6 +1365,10 @@ function validatePreferences(source) {
     if (source.researchMode !== undefined) {
         if (!["auto", "quick", "extended", "deep"].includes(source.researchMode)) return null;
         result.researchMode = source.researchMode;
+    }
+    if (source.voiceProfile !== undefined) {
+        if (!VOICE_PROFILE_IDS.includes(source.voiceProfile)) return null;
+        result.voiceProfile = source.voiceProfile;
     }
     if (source.projects !== undefined) {
         if (!Array.isArray(source.projects) || source.projects.length > 20) return null;
@@ -4220,6 +4227,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <button class="settings-tab active" type="button" data-tab="account"><i class="fa-solid fa-user-shield"></i><span>Аккаунт</span></button>
                 <button class="settings-tab" type="button" data-tab="ai"><i class="fa-solid fa-microchip"></i><span>Модели и API</span></button>
                 <button class="settings-tab" type="button" data-tab="appearance"><i class="fa-solid fa-palette"></i><span>Внешний вид</span></button>
+                <button class="settings-tab" type="button" data-tab="voice"><i class="fa-solid fa-headphones"></i><span>Голос ИИ</span></button>
                 <button class="settings-tab" type="button" data-tab="memory"><i class="fa-solid fa-brain"></i><span>Память</span></button>
                 <button class="settings-tab" type="button" data-tab="neural"><i class="fa-solid fa-circle-nodes"></i><span>Нейросвязь</span></button>
                 <button class="settings-tab" type="button" data-tab="import"><i class="fa-solid fa-file-import"></i><span>Импорт</span></button>
@@ -4382,6 +4390,17 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                         </div>
                     </div>
                     <div class="settings-theme-grid" id="settingsAccentGrid"></div>
+                </div>
+            </section>
+            <section class="settings-view" data-view="voice">
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3>Виртуальные профили голоса</h3>
+                            <p>Выберите персонажа, аватар и тембр озвучивания ответов в голосовом чате</p>
+                        </div>
+                    </div>
+                    <div class="settings-voice-grid" id="settingsVoiceGrid" role="radiogroup" aria-label="Голос ИИ"></div>
                 </div>
             </section>
             <section class="settings-view active" data-view="account">
