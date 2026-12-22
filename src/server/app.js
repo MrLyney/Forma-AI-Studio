@@ -20,7 +20,7 @@ import {
     wantsSourcesVisible,
     wantsVisualImages
 } from "../utils/web-search.js";
-import { CitationRegistry, buildNumberedSourceChunks, normalizeAssistantOutputText, pruneExportToCitedAndSubject, runPostGenerationVerificationPass, validateClaims } from "../services/citation-engine.js";
+import { CitationRegistry, assessSourceFreshness, buildNumberedSourceChunks, normalizeAssistantOutputText, pruneExportToCitedAndSubject, runPostGenerationVerificationPass, validateClaims } from "../services/citation-engine.js";
 import { extractRelevantExcerpts } from "../services/browser-engine.js";
 import { RESEARCH_MODE_CONFIG, runDeepResearch } from "../services/deep-research.js";
 import { createResearchToolExecutor, RESEARCH_FUNCTION_DECLARATIONS } from "../services/research-tools.js";
@@ -2627,7 +2627,6 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 searchRequest
                 && !isContinuation
                 && !req.user.isGuest
-                && !shoppingSearch
                 && citationRegistry.entries.length > 0
                 && typeof llmService.extractGroundedClaims === "function"
             ) {
@@ -2637,6 +2636,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     extractExcerptFn: extractRelevantExcerpts
                 });
                 if (chunkPack.formattedContext) {
+                    const freshnessReport = assessSourceFreshness(chunkPack.orderedSources, originalUserMessage);
                     sendEvent("status", { task: "search", stage: "verifying", label: "Проверяю факты по первоисточникам…" });
                     const extracted = await llmService.extractGroundedClaims({
                         message: originalUserMessage,
@@ -2646,11 +2646,20 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     if (extracted) {
                         const validatedClaims = validateClaims(extracted.claims, chunkPack.sourcesMap);
                         const sourceLegend = chunkPack.orderedSources
-                            .map((s) => `[${s.id}] ${s.title} (${s.domain} | date: ${s.modifiedAt?.slice(0, 10) || s.publishedAt?.slice(0, 10) || "unknown"} | trust: ${s.trust})\nURL: ${s.url}`)
+                            .map((s) => `[${s.id}] ${s.title} (${s.domain} | date: ${s.resolvedDate || s.modifiedAt?.slice(0, 10) || s.publishedAt?.slice(0, 10) || "unknown"} | trust: ${s.trust} | freshness: ${s.freshness || "UNKNOWN"})\nURL: ${s.url}`)
                             .join("\n");
                         const imageLines = (groundedResults.images || []).slice(0, 6)
                             .map((img, idx) => `[IMG ${idx + 1}] [${img.category || "photo"}] ${img.title}: ${img.url}`)
                             .join("\n");
+                        const freshnessDirective = (freshnessReport.strictFreshnessRequired && !freshnessReport.hasFreshDatedSource)
+                            ? [
+                                "",
+                                `КРИТИЧЕСКАЯ ПРОВЕРКА СВЕЖЕСТИ НЕ ПРОЙДЕНА (самая свежая дата в источниках: ${freshnessReport.newestSourceDate || "не указана"}):`,
+                                "НИ ОДИН найденный фрагмент не подтверждён свежей датой за запрошенный период.",
+                                "СТРОГО ЗАПРЕЩЕНО уверенным тоном выдавать старые ставки, курсы, цены, версии или должности как актуальные «на сегодня» или ставить приблизительные «~» числа из памяти.",
+                                "Обязательно начни ответ с пометки «⚠️ Не верифицировано по актуальности:» и приведи только факты с их реальной датой или честно перечисли missing_info."
+                            ].join("\n")
+                            : "";
                         const writerPayload = [
                             "ПРОВЕРЕННЫЕ ФАКТЫ ДЛЯ ШАГА Б (сырые сниппеты отрезаны; СТРОГО ЗАПРЕЩЕНО добавлять новые числа, модели, версии, перки или URL, которых нет в этом списке):",
                             "",
@@ -2660,6 +2669,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                             validatedClaims.length
                                 ? `ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ (JSON):\n${JSON.stringify(validatedClaims.map((c) => ({ index: c.sourceIndex, fact: c.fact, quote: c.exact_quote })), null, 2)}`
                                 : "ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ: 0 подтверждённых фактов прошло программную проверку цитат. Честно сообщи пользователю, каких именно подтверждённых данных не хватает в открытых источниках, и не выдумывай ответы из старой памяти.",
+                            freshnessDirective,
                             extracted.missing_info?.length
                                 ? `\nНЕПОДТВЕРЖДЁННЫЕ / ОТСУТСТВУЮЩИЕ АСПЕКТЫ:\n- ${extracted.missing_info.join("\n- ")}`
                                 : "",

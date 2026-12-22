@@ -27,6 +27,7 @@ import {
 } from "../src/services/browser-engine.js";
 import {
     CitationRegistry,
+    assessSourceFreshness,
     buildNumberedSourceChunks,
     deduplicateParagraphsAndEntities,
     enforceGroundedQuotesAndDigitsGate,
@@ -58,9 +59,12 @@ import {
 import {
     analyzeSearchNeed,
     collectGroundingResults,
+    extractGitHubRepoSlugs,
+    inferPrimaryAuthorityHosts,
     isAggregatorOrSeoCloneDomain,
     isProductCardWithoutDiscussion,
-    scoreSearchResult
+    scoreSearchResult,
+    shouldSearchWeb
 } from "../src/utils/web-search.js";
 
 function buildMinimalPdf(text) {
@@ -954,7 +958,7 @@ test("34. 2-stage extractor chunk formatting, 0ms validateClaims filtering, prod
     ], query);
 
     assert.equal(orderedSources.length, 1);
-    assert.match(formattedContext, /^\[S1\] \| url: https:\/\/diysolarforum\.com\/threads\/must-pv1800-lifepo4-bms-overheat\.8812\/ \| date: 2026-10-12 \| trust: (?:high|medium) \| status: OPENED/);
+    assert.match(formattedContext, /^\[S1\] \| url: https:\/\/diysolarforum\.com\/threads\/must-pv1800-lifepo4-bms-overheat\.8812\/ \| date: 2026-10-12 \| trust: (?:high|medium) \| freshness: \w+ \| status: OPENED/);
     assert.doesNotMatch(formattedContext, /news\.google\.com\/rss\/articles/);
 
     const validated = validateClaims([
@@ -993,4 +997,88 @@ test("34. 2-stage extractor chunk formatting, 0ms validateClaims filtering, prod
     const pruned = pruneExportToCitedAndSubject("Обсуждение владельцев инверторов Must", exported, query);
     assert.equal(pruned.searchResults.sources.length, 1);
     assert.equal(pruned.searchResults.sources[0].url, forumUrl);
+});
+
+test("35. Strict freshness date filter, primary authority routing, bare GitHub slugs, and unverified freshness warning gate", () => {
+    const slugs = extractGitHubRepoSlugs("Прочитай последний релиз MrLyney/Forma-AI-Studio на GitHub и сравни USD/UAH и RPM/RPD за 2025/2026");
+    assert.deepEqual(slugs, ["MrLyney/Forma-AI-Studio"]);
+
+    assert.equal(shouldSearchWeb("Какая текущая ключевая ставка НБУ на конец 2026 года?"), true);
+    assert.equal(shouldSearchWeb("Какие требования к минимальной версии Android / API Level для Google Play в 2026?"), true);
+    assert.equal(shouldSearchWeb("Прочитай последний релиз MrLyney/Forma-AI-Studio"), true);
+    assert.equal(shouldSearchWeb("Какие новые методы ECMAScript 2025/2026 появились в JavaScript для Promise или Set на MDN?"), true);
+
+    assert.ok(inferPrimaryAuthorityHosts("Курс НБУ USD/UAH и учётная ставка на сегодня").includes("bank.gov.ua"));
+    assert.ok(inferPrimaryAuthorityHosts("Требования Android targetSdkVersion Google Play Console").includes("developer.android.com"));
+    assert.ok(inferPrimaryAuthorityHosts("Ограничения бесплатного тарифа Gemini API RPM").includes("ai.google.dev"));
+    assert.ok(inferPrimaryAuthorityHosts("Самый свежий Node.js LTS и EOL на nodejs.org").includes("nodejs.org"));
+
+    const refNow = new Date("2026-12-22T12:00:00Z");
+    const nbuQuery = "Какая текущая ключевая ставка НБУ на декабрь 2026 и последний релиз?";
+    const nbuTokens = ["ставка", "нбу", "декабрь", "2026"];
+    const officialRecent = {
+        url: "https://bank.gov.ua/ua/news/all/rishennya-pravlinnya-nbu-dec-2026",
+        domain: "bank.gov.ua",
+        title: "Рішення Правління НБУ про облікову ставку — грудень 2026",
+        snippet: "Ставка НБУ на декабрь 2026 року",
+        publishedAt: "2026-12-12T10:00:00Z",
+        sourceType: "official"
+    };
+    const staleForum2024 = {
+        url: "https://example-blog.com/nbu-rate-2024",
+        domain: "example-blog.com",
+        title: "Учетная ставка НБУ в июне 2024 года",
+        snippet: "Ставка НБУ в 2024 году составляла...",
+        publishedAt: "2024-06-15T10:00:00Z",
+        sourceType: "web"
+    };
+
+    const recentScore = scoreSearchResult(officialRecent, nbuTokens, { isTimeSensitive: true, queryContext: nbuQuery, now: refNow });
+    const staleScore = scoreSearchResult(staleForum2024, nbuTokens, { isTimeSensitive: true, queryContext: nbuQuery, now: refNow });
+    assert.ok(recentScore >= 25);
+    assert.equal(staleScore, 0);
+
+    // Freshness gate rejects unverified confident claims & hedged approximate figures when no recent dated source exists
+    const staleSources = [
+        {
+            url: "https://example.org/old-rate",
+            domain: "example.org",
+            title: "Архив курса за 2024 год",
+            snippet: "Старый материал за 2024-05-01.",
+            publishedAt: "2024-05-01",
+            opened: true
+        }
+    ];
+    const staleReport = assessSourceFreshness(staleSources, "Какой официальный курс НБУ USD/UAH на сегодня?", refNow);
+    assert.equal(staleReport.strictFreshnessRequired, true);
+    assert.equal(staleReport.hasFreshDatedSource, false);
+
+    const gatedStale = runPostGenerationVerificationPass("Курс USD/UAH на сегодня составляет ~42.50 грн, а смартфон стоит ~13 999 грн.", {
+        sources: staleSources,
+        userQuery: "Какой официальный курс НБУ USD/UAH на сегодня?",
+        isSearch: true,
+        now: refNow
+    });
+    assert.match(gatedStale.reply, /Не верифицировано по актуальности/);
+    assert.doesNotMatch(gatedStale.reply, /~42\.50/);
+    assert.doesNotMatch(gatedStale.reply, /~13 999/);
+
+    // Fresh dated source passes cleanly without non-verified banner
+    const freshSources = [
+        {
+            url: "https://bank.gov.ua/ua/markets/exchangerates",
+            domain: "bank.gov.ua",
+            title: "Официальный курс НБУ",
+            snippet: "USD/UAH на 22.12.2026 = 41.8250 грн",
+            publishedAt: "2026-12-22",
+            opened: true
+        }
+    ];
+    const gatedFresh = runPostGenerationVerificationPass("По официальным данным НБУ, курс USD/UAH равен 41.8250 грн [1].", {
+        sources: freshSources,
+        userQuery: "Какой официальный курс НБУ USD/UAH на сегодня?",
+        isSearch: true,
+        now: refNow
+    });
+    assert.doesNotMatch(gatedFresh.reply, /Не верифицировано по актуальности/);
 });

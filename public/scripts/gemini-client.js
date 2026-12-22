@@ -1906,7 +1906,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
                     name.textContent = attachment.name;
                     chip.append(icon, name);
                 }
-                chip.addEventListener("click", () => openAttachmentViewer(attachment));
+                chip.addEventListener("click", () => openMessageAttachmentPreview(attachment));
                 list.appendChild(chip);
             });
             body.appendChild(list);
@@ -2032,9 +2032,9 @@ function openAttachmentViewer(attachment) {
         };
         viewerImage.src = imageSrc;
         viewerImageViewport.hidden = false;
-    } else if ((attachment.kind === "code" || attachment.kind === "pdf") && typeof attachment.text === "string") {
+    } else if (typeof attachment.text === "string") {
         const code = viewerCode.querySelector("code");
-        const extension = attachment.name.includes(".") ? attachment.name.split(".").at(-1).toLowerCase() : "";
+        const extension = attachment.name && attachment.name.includes(".") ? attachment.name.split(".").at(-1).toLowerCase() : "";
         const languageAliases = {
             py: "python", pyw: "python", cc: "cpp", cxx: "cpp", hpp: "cpp", hxx: "cpp",
             cs: "csharp", rs: "rust", js: "javascript", mjs: "javascript", cjs: "javascript",
@@ -2043,28 +2043,52 @@ function openAttachmentViewer(attachment) {
         };
         const language = attachment.language?.toLowerCase() || extension;
         const highlightLanguage = languageAliases[language] || language;
-        const detectedLanguage = hljs.getLanguage(highlightLanguage) ? highlightLanguage : null;
-        if (detectedLanguage) {
-            const highlighted = hljs.highlight(attachment.text, {
-                language: detectedLanguage,
-                ignoreIllegals: true
-            });
-            code.className = `hljs language-${detectedLanguage}`;
-            code.innerHTML = highlighted.value;
+        const safeText = attachment.text;
+        let highlightedHtml = "";
+        let resolvedLang = "";
+        if (typeof hljs !== "undefined" && safeText.length <= 120_000) {
+            try {
+                const detectedLanguage = highlightLanguage && hljs.getLanguage(highlightLanguage) ? highlightLanguage : null;
+                if (detectedLanguage) {
+                    highlightedHtml = hljs.highlight(safeText, { language: detectedLanguage, ignoreIllegals: true }).value;
+                    resolvedLang = detectedLanguage;
+                } else {
+                    const detected = hljs.highlightAuto(safeText);
+                    highlightedHtml = detected.value;
+                    resolvedLang = detected.language || "";
+                }
+            } catch {
+                highlightedHtml = "";
+            }
+        }
+        if (highlightedHtml) {
+            code.className = `hljs${resolvedLang ? ` language-${resolvedLang}` : ""}`;
+            code.innerHTML = highlightedHtml;
         } else {
-            const detected = hljs.highlightAuto(attachment.text);
-            code.className = `hljs${detected.language ? ` language-${detected.language}` : ""}`;
-            code.innerHTML = detected.value;
+            code.className = "hljs";
+            code.textContent = safeText;
         }
         viewerCodePanel.hidden = false;
+    } else if (attachment._sourceFile) {
+        openPendingFilePreview(attachment._sourceFile);
+        return;
     } else {
         showToast("Содержимое файла недоступно.");
         return;
     }
 
     if (!attachmentViewer.open) attachmentViewer.showModal();
-    if (attachment.kind === "image" && viewerImage.complete) setAttachmentImageZoom(attachmentImageZoom);
-    else if (attachment.kind === "code" || attachment.kind === "pdf") setAttachmentImageZoom(attachmentImageZoom);
+    if (isImageAttachment && viewerImage.complete) setAttachmentImageZoom(attachmentImageZoom);
+    else if (typeof attachment.text === "string") setAttachmentImageZoom(attachmentImageZoom);
+}
+
+function openMessageAttachmentPreview(attachment) {
+    if (!attachment) return;
+    if (attachment._sourceFile && attachment.kind !== "image" && typeof attachment.text !== "string") {
+        openPendingFilePreview(attachment._sourceFile);
+        return;
+    }
+    openAttachmentViewer(attachment);
 }
 
 function setAttachmentImageZoom(nextZoom) {
@@ -2156,7 +2180,12 @@ function renderPendingAttachments() {
         const name = document.createElement("span");
         name.textContent = file.name;
         openBtn.append(icon, name);
-        openBtn.addEventListener("click", () => {
+        openBtn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            openPendingFilePreview(file);
+        });
+        chip.addEventListener("click", (event) => {
+            if (event.target.closest(".remove-attachment")) return;
             openPendingFilePreview(file);
         });
         const remove = document.createElement("button");
@@ -2533,12 +2562,27 @@ async function sendMessage(raw) {
     const outgoingFiles = [...pendingAttachments];
     const existingChat = currentChat();
     const visibleText = text || "Посмотри прикреплённые файлы";
+    const binaryDocExts = new Set(["pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"]);
     const optimisticAttachments = outgoingFiles.map((file) => {
         if (file.type.startsWith("image/")) {
-            return { name: file.name, kind: "image", url: URL.createObjectURL(file) };
+            const att = { name: file.name, kind: "image", url: URL.createObjectURL(file), _sourceFile: file };
+            try {
+                const reader = new FileReader();
+                reader.onload = () => {
+                    if (typeof reader.result === "string" && reader.result.startsWith("data:image/")) {
+                        att.previewData = reader.result;
+                    }
+                };
+                reader.readAsDataURL(file);
+            } catch {}
+            return att;
         }
         const ext = (file.name.split(".").at(-1) || "").toLowerCase();
-        return { name: file.name, kind: ext === "pdf" ? "pdf" : "code", language: ext || "text" };
+        const att = { name: file.name, kind: ext === "pdf" ? "pdf" : "code", language: ext || "text", _sourceFile: file };
+        if (!binaryDocExts.has(ext)) {
+            file.text().then((content) => { att.text = content; }).catch(() => {});
+        }
+        return att;
     });
 
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
@@ -2729,6 +2773,9 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
             const shouldFollow = codeIsStreaming ||
                 conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 120;
             preview.hidden = false;
+            if (preview.querySelector(".ag-generated-file-card:active, .code-card button:active, .message-attachment:active")) {
+                return;
+            }
             renderMarkdown(preview, jobState.streamedReply, {sources: jobState.sources});
             if (shouldFollow) conversation.scrollTop = conversation.scrollHeight;
         };
@@ -3616,7 +3663,6 @@ input.addEventListener("paste", (event) => {
                 { type: "text/plain", lastModified: Date.now() }
             );
             addPendingAttachments([textFile]);
-            showToast(`Вставленный текст прикреплён как ${textFile.name}`);
         }
         return;
     }

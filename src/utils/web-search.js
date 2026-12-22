@@ -1,5 +1,5 @@
 import { createBrowserEngine, decodeHtmlEntities, normalizeIsoDate } from "../services/browser-engine.js";
-import { assessFreshness, canonicalizeSourceUrl, CitationRegistry, classifySourceType, isOpaqueRedirectWrapperUrl } from "../services/citation-engine.js";
+import { assessFreshness, canonicalizeSourceUrl, CitationRegistry, classifySourceType, extractSourceDateIso, isOpaqueRedirectWrapperUrl, isStrictFreshnessQuery } from "../services/citation-engine.js";
 import { consonantSkeleton, extractSteamTargetTitle, isGenericOrIrrelevantImage, matchesTokenCrossScript, scoreImageRelevance, searchImagesUniversal, searchSteamAssets, searchWikimediaImages } from "../services/image-search-engine.js";
 import { isSafePublicHostname, safeGroundingUrl, safePublicUrl, sanitizeUntrustedWebText } from "../services/security-guard.js";
 
@@ -35,15 +35,16 @@ export function shouldSearchWeb(message) {
     const casualOrMeta = /^(?:привет|здравствуй|здравствуйте|хай|ку|доброе\s+утро|добрый\s+(?:день|вечер)|спасибо|благодарю|пока|ок|ладно|понятно|хорошо|hello|hi|hey|thanks|ok|bye)[!?.]*$/iu.test(text)
         || /(?:правда\s+ли\s+ты\s+видишь|ты\s+видишь\s+инфу|кто\s+ты|что\s+ты\s+умеешь|как\s+тебя\s+зовут)/iu.test(text);
     const explicitWebRequest = isExplicitWebRequest(text) ||
-        /(?:новост[ией]|погод[аы]|прогноз|курс\s+(?:валют|доллар|евро|биткоин|btc|eth)|стать[яюи]\b|обзор\b|паблик|блог|зацени|посмотри\s+(?:сайт|ссылк|репозитор|проект)|открой\s+(?:сайт|ссылк)|проанализируй\s+(?:сайт|ссылк|репозитор|проект)|что\s+на\s+сайте|\b(?:github|gitlab|habr|хабр|reddit|реддит|youtube|ютуб|wikipedia|википеди|stackoverflow|steam|steamdb|arxiv|huggingface|npm|pypi|crates\.io|twitch|telegram|t\.me|supabase|vercel)\b|стим|гитхаб|репозитори)/iu.test(text);
+        /(?:новост[ией]|погод[аы]|прогноз|курс\s+(?:валют|доллар|евро|нбу|биткоин|btc|eth)|usd\s*\/\s*uah|eur\s*\/\s*uah|уч[её]тн\p{L}*\s+ставк|ключев\p{L}*\s+ставк|минимальн\p{L}*\s+зарплат|прожиточн\p{L}*\s+минимум|госбюджет|стать[яюи]\b|обзор\b|паблик|блог|зацени|посмотри\s+(?:сайт|ссылк|репозитор|проект)|открой\s+(?:сайт|ссылк)|проанализируй\s+(?:сайт|ссылк|репозитор|проект)|что\s+на\s+сайте|\b(?:github|gitlab|habr|хабр|reddit|реддит|youtube|ютуб|wikipedia|википеди|stackoverflow|steam|steamdb|arxiv|huggingface|npm|pypi|crates\.io|twitch|telegram|t\.me|supabase|vercel|mdn|whatwg|tc39|ecmascript|ai\.google\.dev|nodejs\.org|android|google\s*play|gartner|нбу)\b|стим|гитхаб|репозитори)/iu.test(text)
+        || extractGitHubRepoSlugs(text).length > 0;
 
     if (casualOrMeta && !explicitWebRequest) return false;
 
     const dynamicOrResearchSignal =
-        /(?:последн\p{L}*\s+(?:новост|событ|верси|релиз|обновлен|патч|выпуск|ролик|видео|исследован)|текущ\p{L}*\s+(?:статистик|онлайн|курс|цен|верси|ситуац|событ|рейтинг)|актуальн\p{L}*\s+(?:верси|релиз|изменен|цен|характеристик|новост|данные|статистик|чарт|топ)|существует\s+ли|есть\s+ли\s+(?:такая|такой|игра|программ|сервис|компани|приложен)|вышел\s+ли|вышла\s+ли|когда\s+(?:вышел|выйдет|будет|релиз|анонс)|сколько\s+(?:стоит|весит|длится|людей|населени|игроков|онлайн)|сравни\b|сравнен\p{L}*|что\s+лучше\b|отлич\p{L}*\s+между|о\s+компан\p{L}*|расскажи\s+(?:о|про|об)\s+(?!бинарн\w*\s+поиск)|информац\p{L}*\s+(?:о|по|об)\s+|что\s+за\s+(?:игра|проект|программ|приложен)|как\s+называется\s+(?:игра|фильм|песня|программ)|найди\s+игру|игр[аеуы]?[,\s]+(?:где|в\s+которой|про\s+то)|кто\s+(?:такой|такая|такие)\s+|что\s+такое\s+|почему\s+|зачем\s+|где\s+(?:находится|посмотреть|купить|скачать|почитать)|обсужда\p{L}*\s+на\s+форум|(?:лучшие|топ|чарт|рейтинг|отзывы|характеристики|симптомы|причины|рецепт|статистик|исследован|превью)\s+|проверь\s+(?:правда|миф|утвержден|факт|информац)|достоверн\p{L}*\s+ли)/iu.test(text);
+        /(?:последн\p{L}*\s+(?:новост|событ|верси|релиз|обновлен|патч|заседан|выпуск|ролик|видео|исследован)|текущ\p{L}*\s+(?:статистик|онлайн|курс|цен|ставк\p{L}*|верси|ситуац|событ|рейтинг)|актуальн\p{L}*\s+(?:верси|релиз|изменен|цен|характеристик|новост|данные|статистик|чарт|топ)|по\s+состоянию\s+на|на\s+конец\s+202[5-9]|на\s+сегодня|кто\s+сейчас|какая\s+(?:сейчас|действующ)|главн\p{L}*\s+тренер|требовани\p{L}*\s+к\s+(?:минимальн|api\s*level|targetsdk)|eol\b|поддержк\p{L}*\s+(?:node|lts)|существует\s+ли|есть\s+ли\s+(?:такая|такой|игра|программ|сервис|компани|приложен)|вышел\s+ли|вышла\s+ли|когда\s+(?:вышел|выйдет|будет|релиз|анонс|было\s+заседан)|сколько\s+(?:стоит|весит|длится|людей|населени|игроков|онлайн)|сравни\b|сравнен\p{L}*|что\s+лучше\b|отлич\p{L}*\s+между|о\s+компан\p{L}*|расскажи\s+(?:о|про|об)\s+(?!бинарн\w*\s+поиск)|информац\p{L}*\s+(?:о|по|об)\s+|что\s+за\s+(?:игра|проект|программ|приложен)|как\s+называется\s+(?:игра|фильм|песня|программ)|найди\s+игру|игр[аеуы]?[,\s]+(?:где|в\s+которой|про\s+то)|кто\s+(?:такой|такая|такие)\s+|что\s+такое\s+|почему\s+|зачем\s+|где\s+(?:находится|посмотреть|купить|скачать|почитать)|обсужда\p{L}*\s+на\s+форум|(?:лучшие|топ|чарт|рейтинг|отзывы|характеристики|симптомы|причины|рецепт|статистик|исследован|превью)\s+|проверь\s+(?:правда|миф|утвержден|факт|информац)|достоверн\p{L}*\s+ли|автономност\p{L}*\s+ноутбук)/iu.test(text);
 
     const pureCodeRequest = /(?:напиши\s+(?:код|скрипт|программ|функци|класс|sql)|отсортируй|сортировк\p{L}*\s+массив|рефактор\w*\s+(?:код|функц)|исправ\w*\s+баг\s+в\s+моём\s+коде)/iu.test(text)
-        || (/(?:код|программ|скрипт|функци|компиляц|javascript|typescript|python|c\+\+|html|css)/iu.test(text) && !/(?:документац|верси|релиз|сравни|новост|библиотек\p{L}*\s+\d|github)/iu.test(text));
+        || (/(?:код|программ|скрипт|функци|компиляц|javascript|typescript|python|c\+\+|html|css)/iu.test(text) && !/(?:документац|верси|релиз|сравни|новост|библиотек\p{L}*\s+\d|github|ecmascript|mdn|whatwg|метод\p{L}*\s+(?:появил|добав)|es202[4-9])/iu.test(text));
 
     if (pureCodeRequest && !explicitWebRequest && !isShoppingSearch(text)) {
         return false;
@@ -658,18 +659,83 @@ export function isAggregatorOrSeoCloneDomain(rawHost = "") {
     return /(?:qastack|copyprogramming|gitmemory|code-examples|errorsfind|fixexception|it-swarm|softonic|uptodown|apkpure)/i.test(host);
 }
 
+export function extractGitHubRepoSlugs(text = "") {
+    const clean = String(text || "");
+    const slugs = [];
+    for (const m of clean.matchAll(/(?:https?:\/\/github\.com\/|(?:^|[\s([{"'«]))([a-zA-Z0-9][a-zA-Z0-9-]{1,38}\/[a-zA-Z0-9._-]{2,80})(?=[)\]}"'».,;:!?\s]|$)/gi)) {
+        const slug = m[1].replace(/\/+$/, "");
+        if (/^(?:usd\/uah|eur\/uah|usd\/eur|rpm\/rpd|rpd\/tpm|api\/v\d|text\/html|application\/json|202\d\/202\d|es202\d\/202\d|android\/ios)$/i.test(slug)) continue;
+        if (/^(?:src|test|public|ai-docs|docs|dist|node_modules)\//i.test(slug)) continue;
+        if (/^\d+\/\d+$/.test(slug)) continue;
+        if (!slugs.includes(slug)) slugs.push(slug);
+    }
+    return slugs.slice(0, 3);
+}
+
+const AUTHORITY_RULES = [
+    {
+        pattern: /(?:нбу|уч[её]тн\p{L}*\s+ставк|ключев\p{L}*\s+ставк|курс\s+(?:нбу|валют|гривн)|usd\s*\/\s*uah|eur\s*\/\s*uah)/iu,
+        hosts: ["bank.gov.ua", "index.minfin.com.ua", "minfin.com.ua"]
+    },
+    {
+        pattern: /(?:госбюджет\p{L}*\s+украин|минимальн\p{L}*\s+зарплат\p{L}*\s+(?:в\s+)?украин|прожиточн\p{L}*\s+минимум)/iu,
+        hosts: ["mof.gov.ua", "zakon.rada.gov.ua", "kmu.gov.ua", "bank.gov.ua", "minfin.com.ua"]
+    },
+    {
+        pattern: /(?:android|google\s*play|api\s*level|targetsdk|play\s*console)/iu,
+        hosts: ["developer.android.com", "support.google.com"]
+    },
+    {
+        pattern: /(?:gemini\s+api|ai\.google\.dev|rate\s*limit|rpm\s*\/\s*rpd|бесплатн\p{L}*\s+тариф\p{L}*\s+gemini)/iu,
+        hosts: ["ai.google.dev"]
+    },
+    {
+        pattern: /(?:node\.js|nodejs\.org|\beol\b.*node|\blts\b.*node|node.*\blts\b)/iu,
+        hosts: ["nodejs.org", "endoflife.date"]
+    },
+    {
+        pattern: /(?:ecmascript|mdn|whatwg|tc39|promise\.try|set\.prototype)/iu,
+        hosts: ["developer.mozilla.org", "tc39.es", "html.spec.whatwg.org", "whatwg.org", "github.com"]
+    },
+    {
+        pattern: /(?:челси|chelsea|главн\p{L}*\s+тренер)/iu,
+        hosts: ["chelseafc.com", "bbc.com", "skysports.com", "premierleague.com"]
+    },
+    {
+        pattern: /(?:comfy|фокстрот|foxtrot|rozetka|розетк)/iu,
+        hosts: ["rozetka.com.ua", "comfy.ua", "foxtrot.com.ua"]
+    },
+    {
+        pattern: /(?:автономност\p{L}*\s+ноутбук|notebookcheck|браузинг\p{L}*\s+vs\s+игр)/iu,
+        hosts: ["notebookcheck.net", "notebookcheck.org", "rtings.com", "ultrabookreview.com"]
+    }
+];
+
+export function inferPrimaryAuthorityHosts(queryText = "") {
+    const q = String(queryText || "");
+    const hosts = [];
+    for (const rule of AUTHORITY_RULES) {
+        if (rule.pattern.test(q)) {
+            for (const h of rule.hosts) {
+                if (!hosts.includes(h)) hosts.push(h);
+            }
+        }
+    }
+    return hosts;
+}
+
 export function detectPrimarySourceIntent(queryText = "") {
     const q = String(queryText || "");
-    const wantsPrimary = /(?:первоисточник\p{L}*|официальн\p{L}*|документац\p{L}*|original\s+source|official\s+docs|primary\s+source|patch\s*notes|патчноут)/iu.test(q);
-    const requestedHosts = [];
+    const wantsPrimary = /(?:первоисточник\p{L}*|официальн\p{L}*|документац\p{L}*|справк\p{L}*|сверь\s+строго|original\s+source|official\s+docs|primary\s+source|patch\s*notes|патчноут)/iu.test(q);
+    const requestedHosts = [...inferPrimaryAuthorityHosts(q)];
     if (/\bdevforum\b/i.test(q)) requestedHosts.push("devforum.roblox.com", "create.roblox.com");
-    if (/\bgithub\b/i.test(q)) requestedHosts.push("github.com", "docs.github.com", "raw.githubusercontent.com");
+    if (/\bgithub\b/i.test(q) || extractGitHubRepoSlugs(q).length > 0) requestedHosts.push("github.com", "docs.github.com", "raw.githubusercontent.com");
     if (/\b(?:ms\s*learn|microsoft\s*learn|msdn)\b/i.test(q)) requestedHosts.push("learn.microsoft.com");
     if (/\bmdn\b/i.test(q)) requestedHosts.push("developer.mozilla.org");
     if (/\b(?:steam|стим)\b/iu.test(q)) requestedHosts.push("store.steampowered.com");
     return {
         wantsPrimarySource: wantsPrimary || requestedHosts.length > 0,
-        requestedHosts
+        requestedHosts: [...new Set(requestedHosts)]
     };
 }
 
@@ -686,7 +752,7 @@ export function isProductCardWithoutDiscussion(item = {}) {
     return isStoreHost || isProductPath || isPriceListing;
 }
 
-export function scoreSearchResult(item, tokens, { isTimeSensitive = false, queryContext = "" } = {}) {
+export function scoreSearchResult(item, tokens, { isTimeSensitive = false, queryContext = "", now = new Date() } = {}) {
     if (!item?.url) return 0;
     if (isOpaqueRedirectWrapperUrl(item.url) && !item.opened) return 0;
     let host = "";
@@ -700,7 +766,7 @@ export function scoreSearchResult(item, tokens, { isTimeSensitive = false, query
     } catch {
         return 0;
     }
-    const filterProductCards = /(?:отфильтруй\s+карточ|без\s+(?:карточек|магазин)|реальн\p{L}*\s+отзыв|владельц\p{L}*|обсужден\p{L}*\s+на\s+форум)/iu.test(queryContext || "");
+    const filterProductCards = /(?:отфильтруй\s+карточ|без\s+(?:карточек|магазин)|реальн\p{L}*\s+отзыв|владельц\p{L}*|обсужден\p{L}*\s+на\s+форум|исключи\s+маркетингов\p{L}*\s+цифр\p{L}*\s+с\s+сайтов\s+магазин)/iu.test(queryContext || "");
     if (filterProductCards && isProductCardWithoutDiscussion(item)) {
         return 0;
     }
@@ -717,28 +783,47 @@ export function scoreSearchResult(item, tokens, { isTimeSensitive = false, query
         if (hits < minRequired) return 0;
         score += hits * 3;
     }
-    const freshness = item.freshnessStatus || assessFreshness(item.publishedAt, item.modifiedAt);
-    const hasDate = Boolean(item.publishedAt || item.modifiedAt);
-    if (isTimeSensitive) {
-        if (freshness === "RECENT") score += 4;
-        else if (freshness === "OUTDATED") score -= 3;
+    const freshness = item.freshnessStatus || assessFreshness(item.publishedAt, item.modifiedAt, now);
+    const extractedIso = extractSourceDateIso(item);
+    const hasDate = Boolean(extractedIso || item.publishedAt || item.modifiedAt);
+    const strictFresh = isStrictFreshnessQuery(queryContext);
+    const nowTs = now instanceof Date ? now.getTime() : Date.now();
+    const ageDays = extractedIso ? (nowTs - Date.parse(extractedIso)) / (24 * 60 * 60 * 1000) : null;
+
+    if (isTimeSensitive || strictFresh) {
+        if (ageDays !== null && ageDays <= 21 && ageDays >= -7) score += 12;
+        else if (freshness === "RECENT") score += 6;
+        else if (ageDays !== null && ageDays > 30) {
+            // Drop stale non-official articles when user explicitly asks for "today / current / Dec 2026" unless comparing historical date
+            const isHistoricalBaseline = /202\d/.test(extractedIso) && String(queryContext || "").includes(extractedIso.slice(0, 4)) && /сравни.*(?:январ|202\d)/iu.test(queryContext || "");
+            if (!isHistoricalBaseline) {
+                if (strictFresh && ageDays > 180 && item.sourceType !== "official" && item.sourceType !== "repository") {
+                    return 0;
+                }
+                score -= 12;
+            }
+        } else if (freshness === "OUTDATED") {
+            score -= 8;
+        }
     }
-    if (item.sourceType === "official" || item.sourceType === "academic" || item.sourceType === "repository") score += 2;
+    if (item.sourceType === "official" || item.sourceType === "academic" || item.sourceType === "repository") score += 3;
 
     const intent = detectPrimarySourceIntent(queryContext);
     const isRequestedExactHost = intent.requestedHosts.some((reqHost) => host === reqHost || host.endsWith(`.${reqHost}`));
-    const isOfficialDocsHost = /^(?:docs\.|developer\.|learn\.|support\.)/.test(host) || /\.(?:gov|edu)$/.test(host) || /^(?:learn\.microsoft\.com|github\.com|create\.roblox\.com|devforum\.roblox\.com|nodejs\.org|python\.org|react\.dev|rust-lang\.org|store\.steampowered\.com)$/.test(host);
+    const isOfficialDocsHost = /^(?:docs\.|developer\.|learn\.|support\.|api\.)/.test(host)
+        || /\.(?:gov|edu)(?:\.[a-z]{2})?$/.test(host)
+        || /^(?:learn\.microsoft\.com|github\.com|create\.roblox\.com|devforum\.roblox\.com|nodejs\.org|endoflife\.date|python\.org|react\.dev|rust-lang\.org|store\.steampowered\.com|bank\.gov\.ua|mof\.gov\.ua|zakon\.rada\.gov\.ua|kmu\.gov\.ua|ai\.google\.dev|developer\.android\.com|support\.google\.com|developer\.mozilla\.org|tc39\.es|whatwg\.org|chelseafc\.com)$/.test(host);
     const isSeoNoise = isAggregatorOrSeoCloneDomain(host);
 
     if (intent.wantsPrimarySource) {
-        if (isRequestedExactHost) score += 14;
-        else if (isOfficialDocsHost) score += 6;
+        if (isRequestedExactHost) score += 20;
+        else if (isOfficialDocsHost) score += 8;
         if (isSeoNoise) {
             if (intent.requestedHosts.length > 0 || !hasDate) return 0;
-            score -= 12;
+            score -= 14;
         }
     } else if (isSeoNoise) {
-        score -= (hasDate ? 3 : 5);
+        score -= (hasDate ? 3 : 6);
     }
     return Math.max(1, score);
 }
@@ -1443,10 +1528,144 @@ export async function searchRedditJson(query, limit = 5) {
     }
 }
 
-async function fetchLiveExchangeRates() {
+async function fetchGitHubRepoReleaseBundle(slug) {
+    if (!slug) return null;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3200);
+    const timer = setTimeout(() => controller.abort(), 4500);
     try {
+        const headers = { "User-Agent": "FormaStudio/2.0", Accept: "application/vnd.github+json" };
+        const [repoResp, relResp] = await Promise.all([
+            fetch(`https://api.github.com/repos/${slug}`, { signal: controller.signal, headers }),
+            fetch(`https://api.github.com/repos/${slug}/releases?per_page=3`, { signal: controller.signal, headers }).catch(() => null)
+        ]);
+        if (!repoResp.ok) return null;
+        const repo = await repoResp.json().catch(() => null);
+        if (!repo?.html_url) return null;
+        const releases = relResp?.ok ? await relResp.json().catch(() => []) : [];
+        const latest = Array.isArray(releases) ? releases[0] : null;
+        const relList = Array.isArray(releases)
+            ? releases.slice(0, 3).map((r) => `- ${r.tag_name} (${String(r.published_at || "").slice(0, 10)}): ${r.name || ""}\n${String(r.body || "").slice(0, 1200)}`).join("\n\n")
+            : "";
+        const excerpt = sanitizeUntrustedWebText([
+            `GitHub репозиторий: ${repo.full_name} (★ ${repo.stargazers_count || 0}, язык: ${repo.language || "?"}, обновлено: ${String(repo.pushed_at || "").slice(0, 10)})`,
+            repo.description ? `Описание: ${repo.description}` : "",
+            latest ? `Последний релиз: ${latest.tag_name} — ${latest.name || ""} (опубликован: ${String(latest.published_at || "").slice(0, 10)})` : "Опубликованных релизов нет.",
+            relList
+        ].filter(Boolean).join("\n\n"), 4000);
+        return {
+            title: `${repo.full_name}${latest?.tag_name ? ` (${latest.tag_name})` : ""} — GitHub`,
+            domain: "github.com",
+            url: canonicalizeSourceUrl(latest?.html_url || repo.html_url),
+            sourceType: "repository",
+            publishedAt: normalizeIsoDate(latest?.published_at || repo.pushed_at || ""),
+            modifiedAt: normalizeIsoDate(latest?.published_at || repo.pushed_at || ""),
+            opened: true,
+            snippet: excerpt.slice(0, 420),
+            pageExcerpt: excerpt
+        };
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function fetchNodeJsLtsSchedule() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+        const resp = await fetch("https://nodejs.org/dist/index.json", {
+            signal: controller.signal,
+            headers: { "User-Agent": "FormaStudio/2.0" }
+        });
+        if (!resp.ok) return null;
+        const rows = await resp.json().catch(() => null);
+        if (!Array.isArray(rows) || !rows.length) return null;
+        const latestLts = rows.find((r) => Boolean(r?.lts));
+        const latestCurrent = rows[0];
+        let eolLine = "";
+        try {
+            const eolResp = await fetch("https://endoflife.date/api/nodejs.json", { signal: controller.signal });
+            if (eolResp.ok) {
+                const cycles = await eolResp.json().catch(() => null);
+                if (Array.isArray(cycles)) {
+                    const topCycles = cycles.slice(0, 4).map((c) => `v${c.cycle}: latest=${c.latest}, LTS=${c.lts || "no"}, EOL=${c.eol || "?"}`);
+                    eolLine = `График поддержки (endoflife.date): ${topCycles.join(" | ")}`;
+                }
+            }
+        } catch {}
+        const excerpt = sanitizeUntrustedWebText([
+            latestLts ? `Самый свежий LTS-релиз Node.js: ${latestLts.version} (кодовое имя: ${latestLts.lts}, дата выхода: ${latestLts.date})` : "",
+            latestCurrent ? `Самый свежий Current-релиз: ${latestCurrent.version} (дата: ${latestCurrent.date})` : "",
+            eolLine
+        ].filter(Boolean).join("\n"), 2000);
+        return {
+            title: `Node.js Releases & LTS Schedule (${latestLts?.version || "official"})`,
+            domain: "nodejs.org",
+            url: "https://nodejs.org/en/about/previous-releases",
+            sourceType: "official",
+            publishedAt: normalizeIsoDate(latestLts?.date || latestCurrent?.date || ""),
+            modifiedAt: normalizeIsoDate(latestCurrent?.date || ""),
+            opened: true,
+            snippet: excerpt.slice(0, 420),
+            pageExcerpt: excerpt
+        };
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function fetchLiveExchangeRates(queryContext = "") {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+        const wantsNbu = /(?:нбу|uah|гривн|usd\s*\/\s*uah|eur\s*\/\s*uah)/iu.test(queryContext);
+        if (wantsNbu) {
+            const wantsJan1_2026 = /(?:1\s*январ\p{L}*\s*2026|01\.01\.2026|2026-01-01|начал\p{L}*\s*2026)/iu.test(queryContext);
+            const [todayResp, pastResp] = await Promise.all([
+                fetch("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json", { signal: controller.signal }),
+                wantsJan1_2026
+                    ? fetch("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?date=20260101&json", { signal: controller.signal }).catch(() => null)
+                    : Promise.resolve(null)
+            ]);
+            if (todayResp.ok) {
+                const todayList = await todayResp.json().catch(() => null);
+                const pastList = pastResp?.ok ? await pastResp.json().catch(() => null) : null;
+                if (Array.isArray(todayList) && todayList.length) {
+                    const pick = (list, cc) => list.find((x) => String(x?.cc || "").toUpperCase() === cc);
+                    const usdNow = pick(todayList, "USD");
+                    const eurNow = pick(todayList, "EUR");
+                    const usdPast = Array.isArray(pastList) ? pick(pastList, "USD") : null;
+                    const eurPast = Array.isArray(pastList) ? pick(pastList, "EUR") : null;
+                    const fmtDiff = (nowItem, pastItem, label) => {
+                        if (!nowItem) return "";
+                        const nowRate = Number(nowItem.rate);
+                        if (pastItem) {
+                            const pastRate = Number(pastItem.rate);
+                            const pct = (((nowRate - pastRate) / pastRate) * 100).toFixed(2);
+                            const sign = Number(pct) >= 0 ? "+" : "";
+                            return `${label}: на ${pastItem.exchangedate} = ${pastRate.toFixed(4)} грн -> на ${nowItem.exchangedate} = ${nowRate.toFixed(4)} грн (${sign}${pct}%)`;
+                        }
+                        return `${label}: на ${nowItem.exchangedate} = ${nowRate.toFixed(4)} грн`;
+                    };
+                    const lines = [fmtDiff(usdNow, usdPast, "USD/UAH"), fmtDiff(eurNow, eurPast, "EUR/UAH")].filter(Boolean);
+                    const refDate = normalizeIsoDate((usdNow?.exchangedate || "").split(".").reverse().join("-")) || new Date().toISOString();
+                    return {
+                        title: `Официальный курс НБУ (${usdNow?.exchangedate || "сегодня"}) — bank.gov.ua`,
+                        domain: "bank.gov.ua",
+                        url: "https://bank.gov.ua/ua/markets/exchangerates",
+                        sourceType: "official",
+                        publishedAt: refDate,
+                        modifiedAt: refDate,
+                        opened: true,
+                        snippet: lines.join(" | "),
+                        pageExcerpt: `Официальные курсы НБУ (bank.gov.ua API):\n${lines.join("\n")}`
+                    };
+                }
+            }
+        }
         const resp = await fetch("https://open.er-api.com/v6/latest/USD", { signal: controller.signal });
         if (!resp.ok) return null;
         const data = await resp.json().catch(() => null);
@@ -1515,6 +1734,8 @@ export async function runUniversalSearchPass(query, {
 
     const combinedContext = `${clean} ${originalMessage || ""}`;
     const directUrls = await fetchDirectUrlsFromMessage(combinedContext);
+    const repoSlugs = extractGitHubRepoSlugs(combinedContext);
+    const inferredHosts = inferPrimaryAuthorityHosts(combinedContext);
     const queries = Array.isArray(searchQueries) && searchQueries.length
         ? searchQueries.map((q) => String(q || "").trim().slice(0, 120)).filter(Boolean).slice(0, 4)
         : buildCleanSearchQueries(clean);
@@ -1522,13 +1743,14 @@ export async function runUniversalSearchPass(query, {
     const secondary = queries[1] || "";
     const tokens = extractQueryTokens(queries.length ? queries : [clean]);
 
-    const isTimeSensitive = /(?:новост|сегодня|недавн|последн|сейчас|текущ|актуальн|новинк|202[56]|цена|курс|погода|топ|чарт|верси|рейтинг)/iu.test(combinedContext);
-    const isGitHubQuery = /\b(?:github|repo|репозитор|библиотек|sdk|npm|open\s*source)\b/iu.test(combinedContext);
+    const isTimeSensitive = /(?:новост|сегодня|недавн|последн|сейчас|текущ|актуальн|новинк|202[56]|цена|курс|погода|топ|чарт|верси|рейтинг|ставк|бюджет|зарплат|минимум|тренер)/iu.test(combinedContext);
+    const isGitHubQuery = repoSlugs.length > 0 || /\b(?:github|repo|репозитор|библиотек|sdk|npm|open\s*source)\b/iu.test(combinedContext);
+    const isNodeLtsQuery = /\bnode\.?js\b/i.test(combinedContext) && /(?:lts|eol|верси|релиз|поддержк)/iu.test(combinedContext);
     const isGameQuery = /\b(?:игр[аеуы]?|steam|стим\p{L}*|steamdb|патч|dlc|cs2|dota|gta|minecraft|game)\b/iu.test(combinedContext);
     const isSteamChartsQuery = /(?:steam|стим\p{L}*|steamdb)/iu.test(combinedContext) && /(?:чарт|топ|онлайн|популярн|лидер|новинк|свеж|релиз|игр|chart|most\s*played|new\s*releases)/iu.test(combinedContext);
     const isYouTubeQuery = /(?:youtube|ютуб|видео|выпуск|ролик|блогер|канал|стрим|трейлер|подкаст|топлес)/iu.test(combinedContext);
     const isCryptoQuery = /(?:биткоин|btc|эфир|eth|solana|sol|крипт|coinmarketcap|coingecko)/iu.test(combinedContext);
-    const isFxQuery = /(?:курс\s+(?:валют|доллар|евро|гривн|рубл)|сколько\s+(?:стоит|сейчас)\s+(?:доллар|евро))/iu.test(combinedContext);
+    const isFxQuery = /(?:курс\s+(?:нбу|валют|доллар|евро|гривн|рубл)|usd\s*\/\s*uah|eur\s*\/\s*uah|сколько\s+(?:стоит|сейчас)\s+(?:доллар|евро))/iu.test(combinedContext);
     const isNewsQuery = newsOnly || /(?:новост|сегодня|случил|произош|событ|выбор|закон|конфликт|сводка|breaking|news)/iu.test(combinedContext);
     const isScienceQuery = /(?:исследован|научн|стать[яюи]|arxiv|pubmed|journal|study|paper|публикац|учёные|мета-анализ)/iu.test(combinedContext);
     const wantsForumOpinions = /(?:форум|отзыв|опыт|мнен|совет|обсужден|как\s+лучше|стоит\s+ли|проблем|ошибк|рецепт|владельц)/iu.test(combinedContext);
@@ -1558,6 +1780,9 @@ export async function runUniversalSearchPass(query, {
         isScienceQuery ? searchAcademicPapers(wikiQuery, 4) : Promise.resolve([]),
         (isYouTubeQuery || looksLikeIndieOrSteam) ? searchYouTubeVideos(catalogSubject, 3, originalMessage || clean) : Promise.resolve([]),
         isGitHubQuery ? searchGitHubRepos(wikiQuery, 4) : Promise.resolve([]),
+        ...repoSlugs.slice(0, 2).map((slug) => fetchGitHubRepoReleaseBundle(slug)),
+        isNodeLtsQuery ? fetchNodeJsLtsSchedule() : Promise.resolve(null),
+        ...inferredHosts.slice(0, 2).map((h) => searchDuckDuckGoLite(`${primary} site:${h}`, 4)),
         looksLikeIndieOrSteam ? searchSteamAssets(queries) : Promise.resolve({ sources: [], images: [] }),
         looksLikeIndieOrSteam ? searchItchIo(catalogSubject, 4) : Promise.resolve([]),
         looksLikeIndieOrSteam ? searchSpeedrunGames(catalogSubject, 3) : Promise.resolve([]),
@@ -1565,7 +1790,7 @@ export async function runUniversalSearchPass(query, {
         looksLikeIndieOrSteam ? searchCheapSharkGames(catalogSubject, 2) : Promise.resolve([]),
         isSteamChartsQuery ? fetchSteamLiveCharts() : Promise.resolve(null),
         isCryptoQuery ? fetchCryptoLiveMarkets() : Promise.resolve(null),
-        isFxQuery ? fetchLiveExchangeRates() : Promise.resolve(null)
+        isFxQuery ? fetchLiveExchangeRates(combinedContext) : Promise.resolve(null)
     ];
 
     if (wantsForumOpinions || forumProfile.category !== "general") {
@@ -1589,12 +1814,19 @@ export async function runUniversalSearchPass(query, {
     const optCount = Math.min(2, optionalProviders.length);
     const optionalHits = rest.slice(0, optCount).flat();
     const afterOpt = rest.slice(optCount);
-    const [bingNews, googleNews, academicHits, ytResults, ghResults, steamResults, itchResults, speedrunHits, appStoreHits, cheapSharkHits, steamChartsLive, cryptoLive, fxLive, ...forumArrays] = afterOpt;
+    const ghSlugCount = Math.min(2, repoSlugs.length);
+    const authorityCount = Math.min(2, inferredHosts.length);
+    const [bingNews, googleNews, academicHits, ytResults, ghResults, ...afterGh] = afterOpt;
+    const ghSlugBundles = afterGh.slice(0, ghSlugCount).filter(Boolean);
+    const nodeLtsLive = afterGh[ghSlugCount];
+    const authorityHits = afterGh.slice(ghSlugCount + 1, ghSlugCount + 1 + authorityCount).flat();
+    const afterAuthority = afterGh.slice(ghSlugCount + 1 + authorityCount);
+    const [steamResults, itchResults, speedrunHits, appStoreHits, cheapSharkHits, steamChartsLive, cryptoLive, fxLive, ...forumArrays] = afterAuthority;
     const forumHits = forumArrays.flat();
 
     // 2. Fallback / Scoped Forum Threads (avoid injecting Google News RSS on non-news forum/hardware queries)
     let secondaryHits = [];
-    const initialPool = [...ddgPrimary, ...bingPrimary, ...optionalHits, ...bingNews, ...googleNews, ...academicHits, ...itchResults, ...speedrunHits, ...appStoreHits, ...cheapSharkHits, ...forumHits, ...wikiResults.sources, ...wikidataResults, ...ghResults];
+    const initialPool = [...ddgPrimary, ...bingPrimary, ...optionalHits, ...authorityHits, ...bingNews, ...googleNews, ...academicHits, ...itchResults, ...speedrunHits, ...appStoreHits, ...cheapSharkHits, ...forumHits, ...wikiResults.sources, ...wikidataResults, ...ghResults, ...ghSlugBundles];
     const strongInitialHits = initialPool.filter((item) => scoreSearchResult(item, tokens, { isTimeSensitive, queryContext: combinedContext }) > 0);
     if (strongInitialHits.length < 3) {
         const extraTasks = [];
@@ -1618,11 +1850,11 @@ export async function runUniversalSearchPass(query, {
     const activeTokens = cleanTokens.length ? cleanTokens : tokens;
     const isDescriptiveSearch = /(?:игра[,\s]+(?:где|в\s+которой|про\s+то)|что\s+за\s+игра|как\s+называется\s+игра|найди\s+игру|в\s+стиме\s+где)/iu.test(combinedContext);
 
-    for (const item of [steamChartsLive, cryptoLive, fxLive, ...(steamResults?.sources || []), ...directUrls].filter(Boolean)) {
+    for (const item of [steamChartsLive, cryptoLive, fxLive, nodeLtsLive, ...ghSlugBundles, ...(steamResults?.sources || []), ...directUrls].filter(Boolean)) {
         const added = registry.addSource(item);
         if (added) scored.push({ item: added, score: 100 });
     }
-    for (const item of [...optionalHits, ...appStoreHits, ...ytResults, ...ddgPrimary, ...secondaryHits, ...itchResults, ...speedrunHits, ...cheapSharkHits, ...wikidataResults, ...academicHits, ...bingNews, ...googleNews, ...forumHits, ...bingPrimary, ...wikiResults.sources, ...ghResults]) {
+    for (const item of [...authorityHits, ...optionalHits, ...appStoreHits, ...ytResults, ...ddgPrimary, ...secondaryHits, ...itchResults, ...speedrunHits, ...cheapSharkHits, ...wikidataResults, ...academicHits, ...bingNews, ...googleNews, ...forumHits, ...bingPrimary, ...wikiResults.sources, ...ghResults]) {
         const primaryScore = scoreSearchResult(item, activeTokens, { isTimeSensitive, queryContext: combinedContext });
         const plannedScore = (isDescriptiveSearch && tokens.length)
             ? scoreSearchResult(item, tokens, { isTimeSensitive, queryContext: combinedContext })

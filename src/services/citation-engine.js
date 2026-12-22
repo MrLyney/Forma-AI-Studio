@@ -1024,32 +1024,129 @@ export function runPostGenerationVerificationPass(replyText, {
     sources = [],
     userQuery = "",
     isSearch = false,
-    rejectedTitles = []
+    rejectedTitles = [],
+    now = new Date()
 } = {}) {
     let text = String(replyText || "");
     text = deduplicateParagraphsAndEntities(text, { sources, userQuery, rejectedTitles });
     let gateReport = { strippedQuotes: 0, strippedTextBlocks: 0, ungroundedNumbers: [] };
+    let freshnessReport = { strictFreshnessRequired: false, hasFreshDatedSource: true, newestSourceDate: "" };
     if (isSearch) {
         gateReport = enforceGroundedQuotesAndDigitsGate(text, sources, { userQuery });
         text = gateReport.text;
         const patchMeta = enforcePatchMetaEvidenceLabel(text, sources, userQuery);
         text = patchMeta.text;
+        freshnessReport = assessSourceFreshness(sources, userQuery, now);
+        if (freshnessReport.strictFreshnessRequired && !freshnessReport.hasFreshDatedSource) {
+            text = enforceFreshnessVerificationGate(text, sources, freshnessReport);
+        }
     }
     return {
         reply: normalizeAssistantOutputText(text),
-        diagnostics: gateReport
+        diagnostics: { ...gateReport, freshness: freshnessReport }
     };
+}
+
+const STRICT_FRESHNESS_PATTERN = /(?:на\s+сегодня|на\s+данный\s+момент|в\s+данный\s+момент|по\s+состоянию\s+на|на\s+конец\s+202[5-9]|в\s+конце\s+202[5-9]|на\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)\p{L}*\s+202[5-9]|кто\s+сейчас|какая\s+(?:сейчас|текущ\p{L}*|действующ\p{L}*)|последн\p{L}*\s+(?:релиз|заседан|патч|верс|изменен|новост)|сейчас\s+(?:занимает|действует|составляет)|as\s+of\b|right\s+now|today|current\s+(?:rate|manager|coach|lts|version|status))/iu;
+
+export function isStrictFreshnessQuery(queryText = "") {
+    return STRICT_FRESHNESS_PATTERN.test(String(queryText || ""));
+}
+
+const RU_MONTH_TO_NUM = {
+    январ: "01", феврал: "02", март: "03", апрел: "04", мая: "05", май: "05", ма: "05",
+    июн: "06", июл: "07", август: "08", сентябр: "09", октябр: "10", ноябр: "11", декабр: "12"
+};
+const EN_MONTH_TO_NUM = {
+    jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
+    jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12"
+};
+
+export function extractSourceDateIso(source = {}) {
+    const direct = String(source.modifiedAt || source.publishedAt || "").trim();
+    if (direct) {
+        const ts = Date.parse(direct);
+        if (!Number.isNaN(ts)) return new Date(ts).toISOString().slice(0, 10);
+    }
+    const text = `${source.title || ""} ${source.snippet || ""} ${String(source.pageExcerpt || "").slice(0, 800)}`;
+    const isoMatch = /\b(202[3-9]-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\b/.exec(text);
+    if (isoMatch) return isoMatch[1];
+    const dmyMatch = /\b(0[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])\.(202[3-9])\b/.exec(text);
+    if (dmyMatch) return `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+    const ruMatch = /(?:^|[^\p{L}])(\d{1,2})?\s*(январ\p{L}*|феврал\p{L}*|март\p{L}*|апрел\p{L}*|ма[йя]|июн\p{L}*|июл\p{L}*|август\p{L}*|сентябр\p{L}*|октябр\p{L}*|ноябр\p{L}*|декабр\p{L}*)\s+(202[3-9])\b/iu.exec(text);
+    if (ruMatch) {
+        const stem = Object.keys(RU_MONTH_TO_NUM).find((k) => ruMatch[2].toLowerCase().startsWith(k));
+        if (stem) {
+            const day = ruMatch[1] ? String(ruMatch[1]).padStart(2, "0") : "01";
+            return `${ruMatch[3]}-${RU_MONTH_TO_NUM[stem]}-${day}`;
+        }
+    }
+    const enMatch = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(202[3-9])\b/i.exec(text);
+    if (enMatch) {
+        const mm = EN_MONTH_TO_NUM[enMatch[1].toLowerCase().slice(0, 3)];
+        if (mm) return `${enMatch[3]}-${mm}-${String(enMatch[2]).padStart(2, "0")}`;
+    }
+    return "";
+}
+
+export function assessSourceFreshness(sources = [], userQuery = "", now = new Date()) {
+    const strictFreshnessRequired = isStrictFreshnessQuery(userQuery);
+    const dates = [];
+    for (const s of sources || []) {
+        const iso = extractSourceDateIso(s);
+        if (!iso) continue;
+        const ts = Date.parse(iso);
+        if (Number.isNaN(ts)) continue;
+        dates.push({ iso, ts, domain: s.domain || "", url: s.url || "", opened: Boolean(s.opened) });
+    }
+    dates.sort((a, b) => b.ts - a.ts);
+    const newest = dates[0]?.iso || "";
+    const nowTs = now instanceof Date ? now.getTime() : Date.now();
+    const maxAgeDays = /(?:сегодня|сейчас|текущ|today|right\s+now|current)/iu.test(userQuery || "") ? 21 : 45;
+    const hasFreshDatedSource = dates.some((d) => {
+        const ageDays = (nowTs - d.ts) / (24 * 60 * 60 * 1000);
+        return ageDays <= maxAgeDays && ageDays >= -7;
+    });
+    return {
+        strictFreshnessRequired,
+        hasFreshDatedSource: strictFreshnessRequired ? hasFreshDatedSource : true,
+        newestSourceDate: newest,
+        datedSourceCount: dates.length
+    };
+}
+
+export function enforceFreshnessVerificationGate(replyText, sources = [], freshnessReport = {}) {
+    let out = String(replyText || "");
+    const corpus = (sources || [])
+        .map((s) => `${s.title || ""} ${s.snippet || ""} ${s.pageExcerpt || ""}`)
+        .join(" ")
+        .toLowerCase();
+
+    // Strip fabricated hedged approximate figures like "~38.00", "~13 999 грн", "около 12%" if absent verbatim from sources
+    out = out.replace(/(?:~|≈|около\s+)\s*(\d[\d\s.,]{0,14}(?:%|грн|uah|usd|eur)?)/giu, (full, numPart) => {
+        const normNum = String(numPart || "").toLowerCase().replace(/\s+/g, " ").trim();
+        if (normNum.length >= 2 && corpus.includes(normNum)) return full;
+        return "[не подтверждено свежим источником]";
+    });
+
+    if (!/(?:не\s+верифицировано\s+по\s+актуальности|нет\s+подтвержд[её]нных\s+свежих\s+дат)/iu.test(out)) {
+        const newestNote = freshnessReport?.newestSourceDate
+            ? ` (самая свежая обнаруженная дата в источниках: ${freshnessReport.newestSourceDate})`
+            : "";
+        out = `⚠️ **Не верифицировано по актуальности:** в найденных открытых источниках отсутствуют подтверждённые свежие данные за запрошенный период${newestNote} — текущие цифры, ставки, цены или кадровые решения не гарантируются без прямого свежего источника.\n\n${out}`;
+    }
+    return out;
 }
 
 export function assignSourceTrust(source = {}) {
     const host = String(source.domain || "").toLowerCase().replace(/^www\./, "");
     const hasDate = Boolean(source.modifiedAt || source.publishedAt);
-    const isHighAuthority = /^(?:docs\.|developer\.|learn\.|support\.)/.test(host)
-        || /\.(?:gov|edu)$/.test(host)
-        || /^(?:learn\.microsoft\.com|github\.com|create\.roblox\.com|devforum\.roblox\.com|developer\.mozilla\.org|store\.steampowered\.com|nodejs\.org|python\.org|react\.dev|rust-lang\.org|en\.wikipedia\.org|ru\.wikipedia\.org|stackoverflow\.com)$/.test(host);
+    const isHighAuthority = /^(?:docs\.|developer\.|learn\.|support\.|api\.)/.test(host)
+        || /\.(?:gov|edu)(?:\.[a-z]{2})?$/.test(host)
+        || /^(?:learn\.microsoft\.com|github\.com|create\.roblox\.com|devforum\.roblox\.com|developer\.mozilla\.org|store\.steampowered\.com|nodejs\.org|endoflife\.date|python\.org|react\.dev|rust-lang\.org|en\.wikipedia\.org|ru\.wikipedia\.org|stackoverflow\.com|bank\.gov\.ua|mof\.gov\.ua|zakon\.rada\.gov\.ua|kmu\.gov\.ua|ai\.google\.dev|developer\.android\.com|support\.google\.com|tc39\.es|whatwg\.org|html\.spec\.whatwg\.org|chelseafc\.com|bbc\.com|skysports\.com|premierleague\.com|notebookcheck\.net)$/.test(host);
     if (isHighAuthority && (source.opened || source.pageExcerpt || hasDate)) return "high";
     if (source.opened && hasDate) return "high";
-    if (source.opened || /^(?:github|reddit|4pda|habr|diysolarforum|forumhouse|steamcommunity|youtube)/.test(host)) return "medium";
+    if (source.opened || /^(?:github|reddit|4pda|habr|diysolarforum|forumhouse|steamcommunity|youtube|index\.minfin\.com\.ua|minfin\.com\.ua|rozetka\.com\.ua|comfy\.ua|foxtrot\.com\.ua)/.test(host)) return "medium";
     return "low";
 }
 
@@ -1060,16 +1157,27 @@ export function assignSourceTrust(source = {}) {
 export function buildNumberedSourceChunks(sources = [], query = "", {
     maxSources = 10,
     maxChunkChars = 1600,
-    extractExcerptFn = null
+    extractExcerptFn = null,
+    now = new Date()
 } = {}) {
+    const strictFresh = isStrictFreshnessQuery(query);
+    const nowTs = now instanceof Date ? now.getTime() : Date.now();
     const ranked = [...(sources || [])]
         .filter((s) => s?.url && (!isOpaqueRedirectWrapperUrl(s.url) || Boolean(s.opened)))
         .map((s) => {
             const trust = assignSourceTrust(s);
             const trustRank = trust === "high" ? 3 : trust === "medium" ? 2 : 1;
-            const dateScore = (s.modifiedAt || s.publishedAt) ? 1 : 0;
+            const isoDate = extractSourceDateIso(s);
+            const ageDays = isoDate ? (nowTs - Date.parse(isoDate)) / (24 * 60 * 60 * 1000) : null;
+            let freshScore = isoDate ? 1 : 0;
+            let freshTag = isoDate ? "DATED" : "UNDATED";
+            if (strictFresh && ageDays !== null) {
+                if (ageDays <= 21 && ageDays >= -7) { freshScore = 18; freshTag = "FRESH"; }
+                else if (ageDays <= 45) { freshScore = 8; freshTag = "RECENT"; }
+                else { freshScore = -12; freshTag = "STALE"; }
+            }
             const openedScore = s.opened ? 2 : 0;
-            return { s, trust, score: trustRank * 10 + openedScore * 3 + dateScore };
+            return { s, trust, isoDate, freshTag, score: trustRank * 10 + openedScore * 3 + freshScore };
         })
         .sort((a, b) => b.score - a.score)
         .slice(0, maxSources);
@@ -1078,13 +1186,13 @@ export function buildNumberedSourceChunks(sources = [], query = "", {
     const blocks = [];
     const orderedSources = [];
 
-    ranked.forEach(({ s, trust }, idx) => {
+    ranked.forEach(({ s, trust, isoDate, freshTag }, idx) => {
         const sid = `S${idx + 1}`;
         const rawBody = String(s.pageExcerpt || s.snippet || s.title || "").trim();
         const chunkText = (typeof extractExcerptFn === "function" && rawBody.length > maxChunkChars)
             ? extractExcerptFn(rawBody, query, maxChunkChars)
             : rawBody.slice(0, maxChunkChars);
-        const dateStr = String(s.modifiedAt || s.publishedAt || "").slice(0, 10) || "unknown";
+        const dateStr = isoDate || "unknown";
         const entryText = [s.title, chunkText].filter(Boolean).join("\n");
 
         sourcesMap[sid] = {
@@ -1095,11 +1203,12 @@ export function buildNumberedSourceChunks(sources = [], query = "", {
             domain: s.domain || "",
             date: dateStr,
             trust,
+            freshness: freshTag,
             opened: Boolean(s.opened),
             text: entryText
         };
-        orderedSources.push({ ...s, id: idx + 1, sourceId: sid, trust });
-        blocks.push(`[${sid}] | url: ${s.url} | date: ${dateStr} | trust: ${trust} | status: ${s.opened ? "OPENED" : "SNIPPET_ONLY"}\ntext: ${entryText}`);
+        orderedSources.push({ ...s, id: idx + 1, sourceId: sid, trust, freshness: freshTag, resolvedDate: dateStr });
+        blocks.push(`[${sid}] | url: ${s.url} | date: ${dateStr} | trust: ${trust} | freshness: ${freshTag} | status: ${s.opened ? "OPENED" : "SNIPPET_ONLY"}\ntext: ${entryText}`);
     });
 
     return {
