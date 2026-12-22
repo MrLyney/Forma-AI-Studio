@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectGeminiApiKeys, createLlmService, fallbackTitle } from "../src/services/llm-service.js";
+import { FACT_EXTRACTION_SCHEMA, collectGeminiApiKeys, createLlmService, fallbackTitle } from "../src/services/llm-service.js";
 
 test("fallbackTitle extracts up to two clean words", () => {
     assert.equal(fallbackTitle("Привет, как дела?"), "Привет, как");
@@ -161,4 +161,41 @@ test("generateSidePanelArticle synthesizes own-words overview in user language w
         language: "en"
     });
     assert.match(articleEn, /### Overview/);
+});
+
+test("extractGroundedClaims enforces temperature 0.0 and FACT_EXTRACTION_SCHEMA JSON output", async () => {
+    let seenConfig = null;
+    const llm = createLlmService({
+        client: {
+            models: {
+                async generateContent({ config }) {
+                    seenConfig = config;
+                    return {
+                        text: JSON.stringify({
+                            claims: [
+                                {
+                                    fact: "Must PV1800 Wi-Fi plug drops after 24h",
+                                    source_id: "S1",
+                                    exact_quote: "Must PV1800 Wi-Fi dongle drops after 24h",
+                                    is_number_or_version: true
+                                }
+                            ],
+                            missing_info: ["Edon 100Ah BMS UART pinout"]
+                        })
+                    };
+                }
+            }
+        },
+        defaultModel: "gemini-3.5-flash-lite"
+    });
+
+    const extracted = await llm.extractGroundedClaims({
+        message: "Отзывы владельцев Must PV1800 + Edon",
+        formattedSources: "[S1] | url: https://diysolarforum.com/t/1\ntext: Must PV1800 Wi-Fi dongle drops after 24h"
+    });
+    assert.equal(seenConfig?.temperature, 0);
+    assert.equal(seenConfig?.responseMimeType, "application/json");
+    assert.equal(seenConfig?.responseSchema, FACT_EXTRACTION_SCHEMA);
+    assert.equal(extracted?.claims?.length, 1);
+    assert.equal(extracted?.missing_info?.[0], "Edon 100Ah BMS UART pinout");
 });

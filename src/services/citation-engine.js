@@ -3,8 +3,13 @@ import { isGenericOrIrrelevantImage } from "./image-search-engine.js";
 
 const TRACKING_PARAMS = new Set([
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
-    "fbclid", "gclid", "yclid", "ymclid", "mc_cid", "mc_eid", "ref_src", "s"
+    "fbclid", "gclid", "yclid", "ymclid", "mc_cid", "mc_eid", "ref_src", "s",
+    "oc", "ucbcb", "hl", "gl", "ceid"
 ]);
+
+export function isOpaqueRedirectWrapperUrl(rawUrl = "") {
+    return /^https:\/\/(?:news\.google\.com\/(?:rss\/)?articles\/|l\.facebook\.com\/l\.php|away\.vk\.com\/away\.php|t\.co\/)/i.test(String(rawUrl || "").trim());
+}
 
 export function canonicalizeSourceUrl(rawUrl) {
     const safe = safeGroundingUrl(rawUrl);
@@ -516,11 +521,28 @@ export function pruneExportToCitedAndSubject(replyText, exported, userQuery = ""
             });
         }
         if (!keptOldIndices.size) {
-            sources.forEach((_, idx) => keptOldIndices.add(idx + 1));
+            const queryTokens = extractDistinctEntityTokens(userQuery);
+            sources.forEach((s, idx) => {
+                if (isOpaqueRedirectWrapperUrl(s.url) && !s.opened) return;
+                const hay = `${s.title || ""} ${s.snippet || ""} ${s.pageExcerpt || ""} ${s.url || ""}`.toLowerCase();
+                if (!queryTokens.length || queryTokens.some((t) => matchesEntityTokenWithBoundary(hay, t))) {
+                    keptOldIndices.add(idx + 1);
+                }
+            });
+            if (!keptOldIndices.size) {
+                sources.forEach((s, idx) => {
+                    if (!isOpaqueRedirectWrapperUrl(s.url) || s.opened) keptOldIndices.add(idx + 1);
+                });
+            }
         }
     }
 
-    const sortedOld = [...keptOldIndices].sort((a, b) => a - b);
+    // Never leave unresolved Google News redirect wrappers in final pruned sources when cleaner sources exist or wrapper remained unopened
+    const filteredOld = [...keptOldIndices].filter((oldIdx) => {
+        const src = sources[oldIdx - 1];
+        return src && (!isOpaqueRedirectWrapperUrl(src.url) || Boolean(src.opened));
+    });
+    const sortedOld = (filteredOld.length ? filteredOld : [...keptOldIndices]).sort((a, b) => a - b);
     const oldToNew = new Map();
     const prunedSources = sortedOld.map((oldIdx, newPos) => {
         const newIdx = newPos + 1;
@@ -729,4 +751,399 @@ export function verifyClaim(claim, sources = [], { now = new Date() } = {}) {
         checkedAt: now.toISOString(),
         reason
     };
+}
+
+export function isPatchOrMetaQuery(query = "") {
+    return /(?:патч\p{L}*|patch\b|changelog|баланс\p{L}*|нерф\p{L}*|баф\p{L}*|buff\b|nerf\b|обновлен\p{L}*|hotfix|хотфикс|мет[аеуы]\b|meta\b|tier.?list|тир.?лист|билд\p{L}*|перк\p{L}*|способност\p{L}*)/iu.test(String(query || ""));
+}
+
+function buildNormalizedSourceCorpus(sources = []) {
+    return (sources || [])
+        .map((s) => `${s?.title || ""} ${s?.snippet || ""} ${s?.pageExcerpt || ""}`)
+        .join("\n")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function isPhraseGroundedInCorpus(phrase, corpusLower, userQueryLower = "") {
+    const clean = String(phrase || "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (!clean) return true;
+    const hay = `${corpusLower} ${userQueryLower}`;
+    if (corpusLower && corpusLower.includes(clean)) return true;
+    const tokens = clean.split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 3);
+    if (tokens.length < 3) return true;
+    const hits = tokens.filter((t) => hay.includes(t.length >= 6 ? t.slice(0, -1) : t)).length;
+    return hits / tokens.length >= 0.72 && Boolean(corpusLower);
+}
+
+/**
+ * Hard gate on verbatim quotes, "under-documentation" ```text blocks, and ungrounded stats.
+ */
+export function enforceGroundedQuotesAndDigitsGate(replyText, sources = [], { userQuery = "" } = {}) {
+    const text = String(replyText || "");
+    if (!text) return { text: "", strippedQuotes: 0, strippedTextBlocks: 0, ungroundedNumbers: [] };
+
+    const corpusLower = buildNormalizedSourceCorpus(sources);
+    const userQueryLower = String(userQuery || "").toLowerCase().replace(/\s+/g, " ").trim();
+    const userAskedPlainTextBlock = /(?:создай|напиши|сделай|пример|сгенерируй)\s+(?:\.txt|текстов\w*\s+файл|plain\s*text)|```(?:text|txt|plaintext)\b/iu.test(userQuery || "");
+
+    let strippedQuotes = 0;
+    let strippedTextBlocks = 0;
+
+    // 1. Inspect fenced blocks: block ungrounded ```text / ```txt / ```plaintext / ```doc "pseudo-documentation" snippets
+    const parts = text.split(/(```[\s\S]*?```)/g);
+    const processedParts = parts.map((segment, index) => {
+        if (index % 2 === 1) {
+            const fenceMatch = /^```([a-zA-Z0-9_.-]*)[ \t]*\r?\n([\s\S]*?)```$/m.exec(segment);
+            const lang = (fenceMatch?.[1] || "").toLowerCase();
+            const body = (fenceMatch?.[2] || "").trim();
+            if (fenceMatch && ["text", "txt", "plaintext", "doc", "docs"].includes(lang) && !userAskedPlainTextBlock && body.length >= 24) {
+                const lines = body.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length >= 10);
+                const tokens = body.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 3);
+                const verbatimLineHit = lines.some((line) => corpusLower.includes(line.toLowerCase().slice(0, 32)));
+                const tokenOverlap = tokens.length
+                    ? tokens.filter((t) => corpusLower.includes(t.length >= 6 ? t.slice(0, -1) : t)).length / tokens.length
+                    : 0;
+                if (!corpusLower || (!verbatimLineHit && tokenOverlap < 0.48)) {
+                    strippedTextBlocks++;
+                    return "";
+                }
+            }
+            return segment;
+        }
+
+        // 2. Unwrap ungrounded verbatim quotes («...», "...") that are >= 18 chars and >= 3 words
+        let out = segment.replace(/«([^»\n]{18,300})»|"([^"\n]{18,300})"/g, (full, q1, q2) => {
+            const inner = q1 ?? q2 ?? "";
+            if (isPhraseGroundedInCorpus(inner, corpusLower, userQueryLower)) {
+                return full;
+            }
+            strippedQuotes++;
+            return inner;
+        });
+
+        // 3. Unwrap ungrounded Markdown blockquotes (`> ...`) with >= 4 words when not backed by snippets
+        out = out.replace(/(^|\r?\n)>[ \t]*([^\r\n]{20,})/g, (full, prefix, lineBody) => {
+            if (/^\s*\*\*(?:Статус проверки|Примечание)/i.test(lineBody)) return full;
+            if (isPhraseGroundedInCorpus(lineBody, corpusLower, userQueryLower)) return full;
+            strippedQuotes++;
+            return `${prefix}${lineBody}`;
+        });
+
+        return out;
+    });
+
+    let resultText = processedParts.join("").replace(/\n{3,}/g, "\n\n").trim();
+
+    // 4. Detect specific statistical numbers / percentages / version numbers absent from source corpus
+    const ungroundedNumbers = [];
+    const corpusNums = extractNumbersAndCurrencies(`${corpusLower} ${userQueryLower}`).map((x) => x.value);
+    const corpusRawDigits = new Set([...(`${corpusLower} ${userQueryLower}`.matchAll(/\b\d+(?:[.,]\d+)?\b/g))].map((m) => m[0].replace(",", ".")));
+    const proseOnly = resultText.split(/```[\s\S]*?```/g).join(" ");
+    for (const m of proseOnly.matchAll(/(?:\b\d+(?:[.,]\d+)?\s*%|\b\d{1,3}(?:[\s,]\d{3})+\b|\bv?\d+\.\d+\.\d+\b)/g)) {
+        const raw = m[0].trim();
+        const numVal = Number(raw.replace(/[^\d.,]/g, "").replace(",", "."));
+        const normalizedDigits = raw.replace(/[^\d.]/g, "");
+        if (corpusRawDigits.has(normalizedDigits)) continue;
+        if (Number.isFinite(numVal) && corpusNums.some((cv) => Math.abs(cv - numVal) / Math.max(cv, 1) <= 0.08)) continue;
+        if (/^202[4-7]$/.test(normalizedDigits)) continue;
+        if (!ungroundedNumbers.includes(raw)) ungroundedNumbers.push(raw);
+    }
+
+    if ((strippedQuotes > 0 || strippedTextBlocks > 0 || ungroundedNumbers.length > 0) && corpusLower) {
+        const alreadyWarned = /не подтвержден[оаы]?\s+в\s+(?:выдаче|источниках)/i.test(resultText);
+        if (!alreadyWarned && ungroundedNumbers.length > 0) {
+            resultText += `\n\n*(Примечание: точные значения ${ungroundedNumbers.slice(0, 3).join(", ")} не подтверждены в открытых фрагментах источников.)*`;
+        }
+    }
+
+    return {
+        text: resultText,
+        strippedQuotes,
+        strippedTextBlocks,
+        ungroundedNumbers
+    };
+}
+
+/**
+ * Separates verified patch/meta facts from unconfirmed hypotheses when full pages were not opened.
+ */
+export function enforcePatchMetaEvidenceLabel(replyText, sources = [], userQuery = "") {
+    const text = String(replyText || "").trim();
+    if (!text || !isPatchOrMetaQuery(userQuery)) return { text, labeled: false };
+    const hasFullyOpenedSource = (sources || []).some((s) => Boolean(s?.opened) && String(s?.pageExcerpt || "").length >= 220);
+    if (hasFullyOpenedSource) return { text, labeled: false };
+    if (/не подтверждено в выдаче/i.test(text)) return { text, labeled: true };
+    const note = "> **Статус фактов и гипотез:** не подтверждено в выдаче — полный текст патчноута/первоисточника не удалось открыть целиком; детали из коротких сниппетов следует воспринимать как предварительные.";
+    return {
+        text: `${text}\n\n${note}`,
+        labeled: true
+    };
+}
+
+function getSubstantiveWordSet(str) {
+    return new Set(
+        String(str || "")
+            .toLowerCase()
+            .replace(/\[[^\]]*\]\([^)]+\)/g, " ")
+            .replace(/\[\d+(?:,\s*\d+)*\]/g, " ")
+            .split(/[^\p{L}\p{N}_-]+/u)
+            .filter((t) => t.length >= 4)
+    );
+}
+
+function jaccardOverlap(setA, setB) {
+    if (!setA.size || !setB.size) return 0;
+    let inter = 0;
+    for (const item of setA) {
+        if (setB.has(item)) inter++;
+    }
+    return inter / Math.min(setA.size, setB.size);
+}
+
+/**
+ * Deduplicates repeated paragraphs, repeated bullet items (e.g. duplicated perks/sections),
+ * and strips lookalike entity contamination outside fenced code blocks.
+ */
+export function deduplicateParagraphsAndEntities(replyText, { sources = [], userQuery = "", rejectedTitles = [] } = {}) {
+    const text = String(replyText || "");
+    if (!text) return "";
+
+    const isMultiEntity = /(?:топ\b|чарт|лучшие|подборк|список|\d+\s+(?:игр|блюд|вариант|модел)|похож\p{L}*|аналог|альтернатив|сравни\b|vs\b|против)/iu.test(String(userQuery || ""));
+    const primaryTitle = String(sources?.[0]?.title || "").replace(/\s+(?:—|-)\s+(?:Steam|itch\.io|YouTube|Wikipedia).*$/i, "").trim();
+    const primaryTokens = extractDistinctEntityTokens(primaryTitle);
+    const rejectedNorms = (rejectedTitles || [])
+        .map((t) => String(t || "").trim().toLowerCase())
+        .filter((t) => t.length >= 4 && (!primaryTitle || t !== primaryTitle.toLowerCase()));
+
+    const parts = text.split(/(```[\s\S]*?```)/g);
+    const keptBlocks = [];
+    const seenHeadings = new Set();
+    const seenBullets = [];
+
+    for (let i = 0; i < parts.length; i++) {
+        const seg = parts[i];
+        if (i % 2 === 1) {
+            keptBlocks.push(seg);
+            continue;
+        }
+        const blocks = seg.split(/\n{2,}/);
+        const keptProseBlocks = [];
+        for (const rawBlock of blocks) {
+            const block = rawBlock.trim();
+            if (!block) continue;
+
+            // Deduplicate repeated Markdown headings
+            if (/^#{1,4}\s+/.test(block) && !block.includes("\n")) {
+                const hKey = block.toLowerCase().replace(/\s+/g, " ");
+                if (seenHeadings.has(hKey)) continue;
+                seenHeadings.add(hKey);
+                keptProseBlocks.push(block);
+                continue;
+            }
+
+            // Deduplicate repeated bullets / perk entries even when paired under a single-newline heading
+            const lines = block.split(/\r?\n/);
+            const isListLine = (l) => /^\s*(?:[-*•]|\d+[.)])\s+/.test(l);
+            if (lines.some(isListLine)) {
+                const keptLines = [];
+                for (const line of lines) {
+                    const cleanLine = line.trim();
+                    if (!cleanLine) continue;
+                    if (/^#{1,4}\s+/.test(cleanLine)) {
+                        const hKey = cleanLine.toLowerCase().replace(/\s+/g, " ");
+                        if (seenHeadings.has(hKey)) continue;
+                        seenHeadings.add(hKey);
+                        keptLines.push(line);
+                        continue;
+                    }
+                    if (!isListLine(cleanLine)) {
+                        keptLines.push(line);
+                        continue;
+                    }
+                    const keyMatch = /^\s*(?:[-*•]|\d+[.)])\s+\*\*([^*]{2,60})\*\*/.exec(cleanLine)
+                        || /^\s*(?:[-*•]|\d+[.)])\s+([^:\n—-]{3,50})(?::|—|\s-\s)/.exec(cleanLine);
+                    const keyNorm = keyMatch?.[1]?.toLowerCase().replace(/\s+/g, " ").trim() || "";
+                    const lineWords = getSubstantiveWordSet(cleanLine);
+
+                    // Drop contaminated bullet containing rejected lookalike entity without matching the full primary entity
+                    if (!isMultiEntity && rejectedNorms.length) {
+                        const lowerLine = cleanLine.toLowerCase();
+                        const hasRejected = rejectedNorms.some((rt) => lowerLine.includes(rt));
+                        const hasPrimary = primaryTokens.length >= 2
+                            ? primaryTokens.every((pt) => matchesEntityTokenWithBoundary(lowerLine, pt))
+                            : primaryTokens.some((pt) => matchesEntityTokenWithBoundary(lowerLine, pt));
+                        if (hasRejected && !hasPrimary) continue;
+                    }
+
+                    const isDupBullet = seenBullets.some((prev) =>
+                        (keyNorm && prev.keyNorm && keyNorm === prev.keyNorm)
+                        || (lineWords.size >= 4 && jaccardOverlap(lineWords, prev.words) >= 0.72)
+                    );
+                    if (isDupBullet) continue;
+                    seenBullets.push({ keyNorm, words: lineWords });
+                    keptLines.push(line);
+                }
+                if (keptLines.length) keptProseBlocks.push(keptLines.join("\n"));
+                continue;
+            }
+
+            // Strip contaminated prose block if it belongs to a rejected lookalike entity
+            if (!isMultiEntity && rejectedNorms.length) {
+                const lowerBlock = block.toLowerCase();
+                const hasRejected = rejectedNorms.some((rt) => lowerBlock.includes(rt));
+                const hasPrimary = primaryTokens.length >= 2
+                    ? primaryTokens.every((pt) => matchesEntityTokenWithBoundary(lowerBlock, pt))
+                    : primaryTokens.some((pt) => matchesEntityTokenWithBoundary(lowerBlock, pt));
+                if (hasRejected && !hasPrimary) continue;
+            }
+
+            // Paragraph / section semantic deduplication
+            if (block.length >= 45) {
+                const normExact = block.toLowerCase().replace(/\s+/g, " ");
+                const words = getSubstantiveWordSet(block);
+                const isDupPara = keptProseBlocks.some((prev) => {
+                    if (prev.length < 45) return false;
+                    if (prev.toLowerCase().replace(/\s+/g, " ") === normExact) return true;
+                    if (block.length >= 65 && textSimilarity(prev, block) >= 0.58) return true;
+                    if (words.size >= 6 && jaccardOverlap(words, getSubstantiveWordSet(prev)) >= 0.72) return true;
+                    return false;
+                });
+                if (isDupPara) continue;
+            }
+            keptProseBlocks.push(block);
+        }
+        keptBlocks.push(keptProseBlocks.join("\n\n"));
+    }
+
+    return keptBlocks.filter(Boolean).join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+export function runPostGenerationVerificationPass(replyText, {
+    sources = [],
+    userQuery = "",
+    isSearch = false,
+    rejectedTitles = []
+} = {}) {
+    let text = String(replyText || "");
+    text = deduplicateParagraphsAndEntities(text, { sources, userQuery, rejectedTitles });
+    let gateReport = { strippedQuotes: 0, strippedTextBlocks: 0, ungroundedNumbers: [] };
+    if (isSearch) {
+        gateReport = enforceGroundedQuotesAndDigitsGate(text, sources, { userQuery });
+        text = gateReport.text;
+        const patchMeta = enforcePatchMetaEvidenceLabel(text, sources, userQuery);
+        text = patchMeta.text;
+    }
+    return {
+        reply: normalizeAssistantOutputText(text),
+        diagnostics: gateReport
+    };
+}
+
+export function assignSourceTrust(source = {}) {
+    const host = String(source.domain || "").toLowerCase().replace(/^www\./, "");
+    const hasDate = Boolean(source.modifiedAt || source.publishedAt);
+    const isHighAuthority = /^(?:docs\.|developer\.|learn\.|support\.)/.test(host)
+        || /\.(?:gov|edu)$/.test(host)
+        || /^(?:learn\.microsoft\.com|github\.com|create\.roblox\.com|devforum\.roblox\.com|developer\.mozilla\.org|store\.steampowered\.com|nodejs\.org|python\.org|react\.dev|rust-lang\.org|en\.wikipedia\.org|ru\.wikipedia\.org|stackoverflow\.com)$/.test(host);
+    if (isHighAuthority && (source.opened || source.pageExcerpt || hasDate)) return "high";
+    if (source.opened && hasDate) return "high";
+    if (source.opened || /^(?:github|reddit|4pda|habr|diysolarforum|forumhouse|steamcommunity|youtube)/.test(host)) return "medium";
+    return "low";
+}
+
+/**
+ * Formats sources into compact keyword-focused chunks `[S1]..[Sn]` with date & trust metadata
+ * and returns `sourcesMap` for the 0ms JS validator.
+ */
+export function buildNumberedSourceChunks(sources = [], query = "", {
+    maxSources = 10,
+    maxChunkChars = 1600,
+    extractExcerptFn = null
+} = {}) {
+    const ranked = [...(sources || [])]
+        .filter((s) => s?.url && (!isOpaqueRedirectWrapperUrl(s.url) || Boolean(s.opened)))
+        .map((s) => {
+            const trust = assignSourceTrust(s);
+            const trustRank = trust === "high" ? 3 : trust === "medium" ? 2 : 1;
+            const dateScore = (s.modifiedAt || s.publishedAt) ? 1 : 0;
+            const openedScore = s.opened ? 2 : 0;
+            return { s, trust, score: trustRank * 10 + openedScore * 3 + dateScore };
+        })
+        .sort((a, b) => b.score - a.score)
+        .slice(0, maxSources);
+
+    const sourcesMap = {};
+    const blocks = [];
+    const orderedSources = [];
+
+    ranked.forEach(({ s, trust }, idx) => {
+        const sid = `S${idx + 1}`;
+        const rawBody = String(s.pageExcerpt || s.snippet || s.title || "").trim();
+        const chunkText = (typeof extractExcerptFn === "function" && rawBody.length > maxChunkChars)
+            ? extractExcerptFn(rawBody, query, maxChunkChars)
+            : rawBody.slice(0, maxChunkChars);
+        const dateStr = String(s.modifiedAt || s.publishedAt || "").slice(0, 10) || "unknown";
+        const entryText = [s.title, chunkText].filter(Boolean).join("\n");
+
+        sourcesMap[sid] = {
+            id: sid,
+            index: idx + 1,
+            url: s.url,
+            title: s.title || s.domain || sid,
+            domain: s.domain || "",
+            date: dateStr,
+            trust,
+            opened: Boolean(s.opened),
+            text: entryText
+        };
+        orderedSources.push({ ...s, id: idx + 1, sourceId: sid, trust });
+        blocks.push(`[${sid}] | url: ${s.url} | date: ${dateStr} | trust: ${trust} | status: ${s.opened ? "OPENED" : "SNIPPET_ONLY"}\ntext: ${entryText}`);
+    });
+
+    return {
+        formattedContext: blocks.join("\n\n"),
+        sourcesMap,
+        orderedSources
+    };
+}
+
+/**
+ * Deterministic 0ms post-check between Step A (Extractor) and Step B (Writer):
+ * drops any claim with a fabricated source_id or ungrounded exact_quote.
+ */
+export function validateClaims(claims = [], sourcesMap = {}) {
+    if (!Array.isArray(claims)) return [];
+    const validated = [];
+    const seenFacts = new Set();
+
+    for (const c of claims) {
+        if (!c || typeof c.fact !== "string" || typeof c.source_id !== "string" || typeof c.exact_quote !== "string") {
+            continue;
+        }
+        const src = sourcesMap[c.source_id];
+        if (!src || !src.text) continue;
+
+        const normQuote = c.exact_quote.toLowerCase().replace(/\s+/g, " ").trim();
+        const normText = src.text.toLowerCase().replace(/\s+/g, " ").trim();
+        if (normQuote.length < 10 || !normText.includes(normQuote)) continue;
+
+        const factKey = c.fact.toLowerCase().replace(/\s+/g, " ").trim();
+        if (!factKey || seenFacts.has(factKey)) continue;
+        seenFacts.add(factKey);
+
+        validated.push({
+            fact: c.fact.trim(),
+            source_id: c.source_id,
+            sourceIndex: src.index,
+            sourceUrl: src.url,
+            sourceDomain: src.domain,
+            date: src.date,
+            trust: src.trust,
+            exact_quote: c.exact_quote.trim(),
+            is_number_or_version: Boolean(c.is_number_or_version)
+        });
+    }
+    return validated;
 }

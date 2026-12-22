@@ -20,7 +20,8 @@ import {
     wantsSourcesVisible,
     wantsVisualImages
 } from "../utils/web-search.js";
-import { CitationRegistry, normalizeAssistantOutputText, pruneExportToCitedAndSubject } from "../services/citation-engine.js";
+import { CitationRegistry, buildNumberedSourceChunks, normalizeAssistantOutputText, pruneExportToCitedAndSubject, runPostGenerationVerificationPass, validateClaims } from "../services/citation-engine.js";
+import { extractRelevantExcerpts } from "../services/browser-engine.js";
 import { RESEARCH_MODE_CONFIG, runDeepResearch } from "../services/deep-research.js";
 import { createResearchToolExecutor, RESEARCH_FUNCTION_DECLARATIONS } from "../services/research-tools.js";
 import {
@@ -189,7 +190,9 @@ const systemPrompt = `Ты Forma — внимательный, живой и э�
 Анти-галлюцинации, честность и цитирование (ОБЯЗАТЕЛЬНО):
 - НИКОГДА не имитируй поиск и не утверждай, что открыл или проверил сайт, если его нет в исследовательском досье или результатах инструментов.
 - НИКОГДА не выдумывай факты, статистику, цены, даты релизов, версии ПО, названия игр/продуктов или URL-ссылки.
-- Не выдавай нераскрытые сниппеты (UNCONFIRMED) и предположения за доказанные факты (CONFIRMED); при динамических данных (погода, курсы, цены, статистика, чарты) указывай дату/время их получения.
+- Не выдавай нераскрытые сниппеты (UNCONFIRMED) и предположения за доказанные факты (CONFIRMED); при динамических данных (погода, курсы, цены, статистика, чарты) указывай дату/время их получения. Для запросов про «свежие патчи / баланс / мету» строго отделяй факты от гипотез и явно отмечай «не подтверждено в выдаче», если первоисточник не открыт полностью.
+- Жёсткий гейт на цитаты, цифры и блоки: ЗАПРЕЩЕНО ставить прямые кавычки ("...", «...»), Markdown-цитаты > или оформлять \`\`\`text / \`\`\`txt блоки «под документацию», если этого дословного фрагмента или цифры нет в найденном сниппете/странице.
+- Если в запросе просили первоисточник, официальную документацию, DevForum, GitHub или MS Learn — ссылайся на первоисточники и игнорируй агрегаторы и SEO-клоны. Не повторяй одинаковые абзацы и не смешивай названия или перки из разных игр/проектов.
 - Если независимые источники противоречат друг другу — прямо покажи расхождение; если данных недостаточно — честно скажи об этом без домыслов и без утверждений «я проверил весь интернет».
 - Пиши живым экспертным языком своими словами. НЕ засоряй каждое предложение или каждый пункт списка тегами источников [1], [2].
 - Ставь инлайновые ссылки-индексы [1], [2], [3] точечно (не чаще 1 раза на ключевую мысль и максимум 2–3 ссылки на весь ответ), никогда не ставь [1][2][3] подряд в одной точке — все найденные источники всё равно будут доступны в блоке источников. Перед публикацией перепроверь пунктуацию: не переноси точку или запятую после [1] на новую строку и не ставь пробел перед знаками препинания.
@@ -2618,6 +2621,65 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const forceDeterministicNoSourceReply = unverifiedGameResearch && !llmService.isGoogleSearchAllowed();
 
             let continuationCount = 0;
+            // Step A (temp 0.0, responseSchema) -> 0ms JS validateClaims() -> Step B Writer (temp 0.45)
+            let twoStageWriterUsed = false;
+            if (
+                searchRequest
+                && !isContinuation
+                && !req.user.isGuest
+                && !shoppingSearch
+                && citationRegistry.entries.length > 0
+                && typeof llmService.extractGroundedClaims === "function"
+            ) {
+                const chunkPack = buildNumberedSourceChunks(citationRegistry.entries, originalUserMessage, {
+                    maxSources: researchResult.mode === "deep" ? 12 : 8,
+                    maxChunkChars: 1600,
+                    extractExcerptFn: extractRelevantExcerpts
+                });
+                if (chunkPack.formattedContext) {
+                    sendEvent("status", { task: "search", stage: "verifying", label: "Проверяю факты по первоисточникам…" });
+                    const extracted = await llmService.extractGroundedClaims({
+                        message: originalUserMessage,
+                        formattedSources: chunkPack.formattedContext,
+                        model: fallbackModel
+                    });
+                    if (extracted) {
+                        const validatedClaims = validateClaims(extracted.claims, chunkPack.sourcesMap);
+                        const sourceLegend = chunkPack.orderedSources
+                            .map((s) => `[${s.id}] ${s.title} (${s.domain} | date: ${s.modifiedAt?.slice(0, 10) || s.publishedAt?.slice(0, 10) || "unknown"} | trust: ${s.trust})\nURL: ${s.url}`)
+                            .join("\n");
+                        const imageLines = (groundedResults.images || []).slice(0, 6)
+                            .map((img, idx) => `[IMG ${idx + 1}] [${img.category || "photo"}] ${img.title}: ${img.url}`)
+                            .join("\n");
+                        const writerPayload = [
+                            "ПРОВЕРЕННЫЕ ФАКТЫ ДЛЯ ШАГА Б (сырые сниппеты отрезаны; СТРОГО ЗАПРЕЩЕНО добавлять новые числа, модели, версии, перки или URL, которых нет в этом списке):",
+                            "",
+                            "ИСТОЧНИКИ (индексы для ссылок [1], [2]):",
+                            sourceLegend,
+                            "",
+                            validatedClaims.length
+                                ? `ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ (JSON):\n${JSON.stringify(validatedClaims.map((c) => ({ index: c.sourceIndex, fact: c.fact, quote: c.exact_quote })), null, 2)}`
+                                : "ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ: 0 подтверждённых фактов прошло программную проверку цитат. Честно сообщи пользователю, каких именно подтверждённых данных не хватает в открытых источниках, и не выдумывай ответы из старой памяти.",
+                            extracted.missing_info?.length
+                                ? `\nНЕПОДТВЕРЖДЁННЫЕ / ОТСУТСТВУЮЩИЕ АСПЕКТЫ:\n- ${extracted.missing_info.join("\n- ")}`
+                                : "",
+                            imageLines ? `\nПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ:\n${imageLines}` : ""
+                        ].filter(Boolean).join("\n");
+
+                        // Replace raw researchResult context part in generationContents[last].parts
+                        const lastTurnParts = generationContents[generationContents.length - 1]?.parts;
+                        if (Array.isArray(lastTurnParts)) {
+                            const ctxIdx = researchResult.contextText
+                                ? lastTurnParts.findIndex((p) => p?.text === researchResult.contextText)
+                                : -1;
+                            if (ctxIdx >= 0) lastTurnParts[ctxIdx] = { text: writerPayload };
+                            else lastTurnParts.push({ text: writerPayload });
+                        }
+                        twoStageWriterUsed = true;
+                    }
+                }
+            }
+
             let segmentReply = "";
             let thoughts = "";
             let thoughtStartedAt = 0;
@@ -2648,8 +2710,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     contents: generationContents,
                     systemInstruction: requestSystemPrompt + (autoTitle ? titleInstruction : ""),
                     thinkingConfig: resolveThinkingConfig(targetModel, thinkingMode),
-                    useGoogleSearch: Boolean(useGoogleSearch && tryGoogleSearch),
-                    useUrlContext: Boolean(useUrlContext && tryUrlContext)
+                    useGoogleSearch: Boolean(!twoStageWriterUsed && useGoogleSearch && tryGoogleSearch),
+                    useUrlContext: Boolean(!twoStageWriterUsed && useUrlContext && tryUrlContext),
+                    temperature: searchRequest ? 0.45 : 0.72
                 });
                 const candidateQueue = llmService.getCandidateQueue({
                     autoModel: routing.autoModel,
@@ -2951,7 +3014,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const prunedExport = (searchRequest && !req.user.isGuest && !isContinuation)
                 ? pruneExportToCitedAndSubject(reply, rawCitationExport, originalUserMessage)
                 : { reply, searchResults: rawCitationExport };
-            reply = normalizeAssistantOutputText(prunedExport.reply);
+            const postVerified = !req.user.isGuest && !isContinuation
+                ? runPostGenerationVerificationPass(prunedExport.reply, {
+                    sources: prunedExport.searchResults.sources,
+                    userQuery: originalUserMessage,
+                    isSearch: searchRequest
+                })
+                : { reply: normalizeAssistantOutputText(prunedExport.reply) };
+            reply = postVerified.reply;
             const finalCitationExport = prunedExport.searchResults;
             if (
                 searchRequest
@@ -2971,7 +3041,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     new Promise((resolve) => setTimeout(() => resolve(""), 12_000))
                 ]).catch(() => "");
                 if (drawerText) {
-                    finalCitationExport.drawerArticle = normalizeAssistantOutputText(drawerText);
+                    const verifiedDrawer = runPostGenerationVerificationPass(drawerText, {
+                        sources: finalCitationExport.sources,
+                        userQuery: originalUserMessage,
+                        isSearch: false
+                    });
+                    finalCitationExport.drawerArticle = verifiedDrawer.reply;
                 }
             }
             const searchResults = shouldAttachSources && (finalCitationExport.sources.length || finalCitationExport.images.length)

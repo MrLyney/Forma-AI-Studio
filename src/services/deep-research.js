@@ -1,5 +1,5 @@
 import { extractRelevantExcerpts } from "./browser-engine.js";
-import { CitationRegistry, verifyClaim } from "./citation-engine.js";
+import { CitationRegistry, isPatchOrMetaQuery, verifyClaim } from "./citation-engine.js";
 import {
     computeTitleMatchScore,
     consonantSkeleton,
@@ -13,7 +13,9 @@ import { createResearchRateLimiter, wrapUntrustedEvidence } from "./security-gua
 import {
     buildCleanSearchQueries,
     detectForumCategory,
+    detectPrimarySourceIntent,
     getSharedBrowserEngine,
+    isAggregatorOrSeoCloneDomain,
     runUniversalSearchPass,
     wantsVisualImages
 } from "../utils/web-search.js";
@@ -508,6 +510,14 @@ export async function runDeepResearch(query, {
         }
     }
 
+    const sourceIntent = detectPrimarySourceIntent(cleanQuery);
+    if (sourceIntent.wantsPrimarySource && citations.entries.length > 1) {
+        const cleanEntries = citations.entries.filter((e) => !isAggregatorOrSeoCloneDomain(e.domain));
+        if (cleanEntries.length > 0) {
+            citations.entries = cleanEntries.map((entry, idx) => ({ ...entry, id: idx + 1 }));
+        }
+    }
+
     const exported = citations.exportPublicResults({
         maxSources: cfg.mode === "deep" ? 14 : 10,
         maxImages: 12
@@ -542,10 +552,15 @@ ${safeEvidence}`;
         `[IMG ${idx + 1}] [${img.category || "photo"}] ${img.title}: ${img.url}${img.sourceUrl ? ` (первоисточник: ${img.sourceUrl})` : ""}`
     );
 
+    const hasFullyOpenedSource = exported.sources.some((s) => Boolean(s.opened) && (s.pageExcerpt || "").length >= 220);
+    const patchMetaRule = isPatchOrMetaQuery(cleanQuery) && !hasFullyOpenedSource
+        ? "ПРАВИЛО ДЛЯ ПАТЧЕЙ И МЕТЫ: Разделяй подтверждённые факты (только из полностью открытых страниц) и предположения; поскольку первоисточник не открыт полностью, ОБЯЗАТЕЛЬНО ставь явную пометку «не подтверждено в выдаче» и не выдавай короткий сниппет или старую память за свежий патч."
+        : "";
     const verificationSummary = [
         `Режим исследования: ${cfg.label} (${cfg.mode})`,
         `Просмотрено страниц: ${pagesOpenedCount}, всего уникальных источников: ${citations.entries.length}, независимых кластеров: ${primaryVerification.independentSourceCount}`,
         `Статус проверки основного тезиса: ${primaryVerification.status} (${primaryVerification.reason})`,
+        patchMetaRule,
         primaryVerification.contradictions.length
             ? `Обнаружены расхождения между источниками: ${primaryVerification.contradictions.map((c) => `${c.domain} (${c.foundValues?.join(", ") || c.note})`).join("; ")}`
             : ""

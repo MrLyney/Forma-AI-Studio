@@ -27,9 +27,16 @@ import {
 } from "../src/services/browser-engine.js";
 import {
     CitationRegistry,
+    buildNumberedSourceChunks,
+    deduplicateParagraphsAndEntities,
+    enforceGroundedQuotesAndDigitsGate,
+    enforcePatchMetaEvidenceLabel,
+    isOpaqueRedirectWrapperUrl,
     normalizeAssistantOutputText,
     pruneExportToCitedAndSubject,
+    runPostGenerationVerificationPass,
     textSimilarity,
+    validateClaims,
     verifyClaim
 } from "../src/services/citation-engine.js";
 import {
@@ -48,7 +55,13 @@ import {
     RESEARCH_FUNCTION_DECLARATIONS,
     validateToolCallArgs
 } from "../src/services/research-tools.js";
-import { analyzeSearchNeed, collectGroundingResults } from "../src/utils/web-search.js";
+import {
+    analyzeSearchNeed,
+    collectGroundingResults,
+    isAggregatorOrSeoCloneDomain,
+    isProductCardWithoutDiscussion,
+    scoreSearchResult
+} from "../src/utils/web-search.js";
 
 function buildMinimalPdf(text) {
     const content = Buffer.from(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`, "latin1");
@@ -777,4 +790,207 @@ test("29. Output self-check attaches orphan newline punctuation and preserves co
     const cleaned = normalizeAssistantOutputText(raw);
     assert.match(cleaned, /Supercell \[1, 2\]\. Игра сочетает элементы тактики \[1\]\./);
     assert.match(cleaned, /const x = foo\n    \.bar\(\);/);
+});
+
+test("30. Quote and digit gate removes ungrounded quotes, fake text doc blocks, and flags fabricated numbers", () => {
+    const sources = [
+        {
+            id: 1,
+            title: "Node.js Release Notes",
+            domain: "nodejs.org",
+            url: "https://nodejs.org/en/blog/release/v22.0.0",
+            opened: true,
+            snippet: "Node.js 22 adds experimental require(esm) support.",
+            pageExcerpt: "Exact verified phrase: Node.js 22 enables require() of synchronous ESM graphs behind a flag."
+        }
+    ];
+    const replyWithHallucinations = [
+        "Разработчики официально заявили: «мы полностью удалили поддержку CommonJS и подняли скорость на 480%» [1].",
+        "",
+        "```text",
+        "FAKE DOC SPECIFICATION v9.9.9\nAPI_MODE=ULTRA_FAKE\nMAX_QUOTA=999999",
+        "```",
+        "",
+        "Точная выдержка: «Node.js 22 enables require() of synchronous ESM graphs behind a flag»."
+    ].join("\n");
+
+    const gated = enforceGroundedQuotesAndDigitsGate(replyWithHallucinations, sources, {
+        userQuery: "Что нового в Node.js 22?"
+    });
+    assert.equal(gated.strippedQuotes >= 1, true);
+    assert.equal(gated.strippedTextBlocks, 1);
+    assert.ok(!gated.text.includes("FAKE DOC SPECIFICATION"));
+    assert.ok(gated.text.includes("«Node.js 22 enables require() of synchronous ESM graphs behind a flag»"));
+    assert.ok(gated.ungroundedNumbers.includes("480%"));
+    assert.match(gated.text, /не подтвержден[оаы]?\s+в\s+(?:открытых фрагментах|источниках)/i);
+});
+
+test("31. Patch/meta queries require explicit 'не подтверждено в выдаче' when sources are not fully opened", async () => {
+    const metaReply = "В свежем патче урон способности подняли на 15% и персонаж стал топ-1 меты.";
+    const checkedSnippetOnly = enforcePatchMetaEvidenceLabel(
+        metaReply,
+        [{ id: 1, title: "Patch Notes", domain: "store.steampowered.com", url: "https://store.steampowered.com/news/1", opened: false, snippet: "Balance update" }],
+        "Какие изменения в свежем патче и какая сейчас мета?"
+    );
+    assert.equal(checkedSnippetOnly.labeled, true);
+    assert.match(checkedSnippetOnly.text, /не подтверждено в выдаче/);
+
+    const checkedOpened = enforcePatchMetaEvidenceLabel(
+        metaReply,
+        [{ id: 1, title: "Patch Notes", domain: "store.steampowered.com", url: "https://store.steampowered.com/news/1", opened: true, pageExcerpt: "A".repeat(260) }],
+        "Какие изменения в свежем патче и какая сейчас мета?"
+    );
+    assert.equal(checkedOpened.labeled, false);
+
+    const researchSnippet = await runDeepResearch("Свежий патч баланс перков и мета", {
+        userId: "patch-meta-test",
+        searchRunner: async () => ({
+            sources: [{ url: "https://example.com/patch", title: "Patch teaser", domain: "example.com", snippet: "Short teaser without details." }],
+            images: []
+        }),
+        browserEngine: { openUrl: async () => ({ ok: false }) }
+    });
+    assert.match(researchSnippet.contextText, /не подтверждено в выдаче/);
+});
+
+test("32. Deduplication removes repeated paragraphs, duplicate perk bullets, and lookalike entity contamination", () => {
+    const messyReply = [
+        "**ROB RUN** — кооперативная криминальная песочница от студии Kefir с рейдами и кланами.",
+        "",
+        "### Перки и особенности",
+        "- **Быстрый взлом**: ускоряет вскрытие сейфов на ограблении.",
+        "- **Быстрый взлом**: ускоряет взлом хранилищ и сейфов во время рейда.",
+        "- **Командный тактик**: даёт бонусы союзникам рядом.",
+        "- **Robo Run — Прыжок через шипы**: аркадный перк в 2D-платформере про робота cBlck.",
+        "",
+        "**ROB RUN** — кооперативная криминальная песочница от студии Kefir с рейдами и кланами."
+    ].join("\n");
+
+    const cleaned = deduplicateParagraphsAndEntities(messyReply, {
+        sources: [{ id: 1, title: "ROB RUN — Steam", domain: "store.steampowered.com", url: "https://store.steampowered.com/app/4262460/" }],
+        userQuery: "Расскажи про перки в игре ROB RUN",
+        rejectedTitles: ["Robo Run"]
+    });
+    assert.equal((cleaned.match(/Быстрый взлом/g) || []).length, 1);
+    assert.equal((cleaned.match(/студии Kefir с рейдами и кланами/g) || []).length, 1);
+    assert.equal(/Robo Run|2D-платформере/i.test(cleaned), false);
+
+    const pipeline = runPostGenerationVerificationPass(messyReply, {
+        sources: [{ id: 1, title: "ROB RUN — Steam", domain: "store.steampowered.com", url: "https://store.steampowered.com/app/4262460/", opened: true, pageExcerpt: "ROB RUN co-op heist game by Kefir with safecracking and clan raids." }],
+        userQuery: "Расскажи про перки в игре ROB RUN",
+        isSearch: true,
+        rejectedTitles: ["Robo Run"]
+    });
+    assert.equal((pipeline.reply.match(/Быстрый взлом/g) || []).length, 1);
+});
+
+test("33. Domain noise scoring penalizes aggregators and SEO-clones when primary source, DevForum, GitHub, or MS Learn is requested", () => {
+    assert.equal(isAggregatorOrSeoCloneDomain("copyprogramming.com"), true);
+    assert.equal(isAggregatorOrSeoCloneDomain("learn.microsoft.com"), false);
+
+    const queryContext = "Найди первоисточник на DevForum, GitHub или MS Learn по HttpClient в C#";
+    const tokens = ["httpclient", "devforum", "github", "learn"];
+    const msLearnItem = {
+        url: "https://learn.microsoft.com/en-us/dotnet/api/system.net.http.httpclient",
+        title: "HttpClient Class — MS Learn",
+        snippet: "Official MS Learn API reference for HttpClient on GitHub dotnet docs."
+    };
+    const seoCloneItem = {
+        url: "https://copyprogramming.com/howto/httpclient-csharp-example",
+        title: "HttpClient C# example — GitHub MS Learn copy",
+        snippet: "Scraped mirror snippet mentioning devforum github ms learn httpclient."
+    };
+    const seoScore = scoreSearchResult(seoCloneItem, tokens, { queryContext });
+    const msScore = scoreSearchResult(msLearnItem, tokens, { queryContext });
+    assert.equal(seoScore, 0);
+    assert.ok(msScore >= 18);
+});
+
+test("34. 2-stage extractor chunk formatting, 0ms validateClaims filtering, product card removal, and unresolved Google News redirect rejection", () => {
+    const query = "Какие есть реальные отзывы владельцев инверторов Must + LiFePO4 Edon по телеметрии и перегреву — отфильтруй карточки товаров";
+    const wrapperUrl = "https://news.google.com/rss/articles/CBMivgFBVV95cUxOVktPQ2Nnc0o5Ykd2Z3VROWFo?oc=5&hl=ru&gl=UA&ceid=UA:ru";
+    const forumUrl = "https://diysolarforum.com/threads/must-pv1800-lifepo4-bms-overheat.8812/";
+    const storeUrl = "https://rozetka.com.ua/invertor-must-pv1800-3024/p412345/";
+
+    assert.equal(isOpaqueRedirectWrapperUrl(wrapperUrl), true);
+    assert.equal(isOpaqueRedirectWrapperUrl(forumUrl), false);
+
+    assert.equal(isProductCardWithoutDiscussion({
+        url: storeUrl,
+        domain: "rozetka.com.ua",
+        title: "Инвертор Must PV1800 3024VHM купить в наличии цена",
+        snippet: "Гарантия 12 месяцев. Купить в один клик, доставка по Украине."
+    }), true);
+
+    assert.equal(isProductCardWithoutDiscussion({
+        url: forumUrl,
+        domain: "diysolarforum.com",
+        title: "Must PV1800 + LiFePO4 BMS telemetry & overheating owners thread",
+        snippet: "Real owners discuss Wi-Fi plug drops and fan noise above 75% load."
+    }), false);
+
+    const tokens = ["must", "lifepo4", "edon", "перегрев", "телеметрия"];
+    const queryContext = { isReviewsQuery: true, filterProductCards: true };
+    assert.equal(scoreSearchResult({ url: wrapperUrl, domain: "news.google.com", title: "News redirect", snippet: "Must LiFePO4" }, tokens, { queryContext }), 0);
+    assert.equal(scoreSearchResult({ url: storeUrl, domain: "rozetka.com.ua", title: "Купить инвертор Must PV1800", snippet: "В наличии, цена 14500 грн, доставка" }, tokens, { queryContext }), 0);
+
+    const { formattedContext, sourcesMap, orderedSources } = buildNumberedSourceChunks([
+        {
+            url: wrapperUrl,
+            domain: "news.google.com",
+            title: "Google News wrapper",
+            snippet: "Must inverter news wrapper that should not pass unopened",
+            opened: false
+        },
+        {
+            url: forumUrl,
+            domain: "diysolarforum.com",
+            title: "Must PV1800 owners discussion",
+            snippet: "Owners report Wi-Fi dongle drops and loud fan ramp above 75% load.",
+            pageExcerpt: "Multiple Must PV1800 owners report Wi-Fi module disconnects after 24 hours and loud fans above 75% load.",
+            publishedAt: "2026-10-12",
+            opened: true
+        }
+    ], query);
+
+    assert.equal(orderedSources.length, 1);
+    assert.match(formattedContext, /^\[S1\] \| url: https:\/\/diysolarforum\.com\/threads\/must-pv1800-lifepo4-bms-overheat\.8812\/ \| date: 2026-10-12 \| trust: (?:high|medium) \| status: OPENED/);
+    assert.doesNotMatch(formattedContext, /news\.google\.com\/rss\/articles/);
+
+    const validated = validateClaims([
+        {
+            fact: "Wi-Fi module drops connection after 24 hours on Must PV1800",
+            source_id: "S1",
+            exact_quote: "Must PV1800 owners report Wi-Fi module disconnects after 24 hours",
+            is_number_or_version: true
+        },
+        {
+            fact: "Fabricated claim referencing nonexistent S99",
+            source_id: "S99",
+            exact_quote: "Must PV1800 owners report Wi-Fi module disconnects after 24 hours",
+            is_number_or_version: false
+        },
+        {
+            fact: "Hallucinated fan speed RPM not present in source text",
+            source_id: "S1",
+            exact_quote: "Fans spin at 4800 RPM with copper heatpipes",
+            is_number_or_version: true
+        }
+    ], sourcesMap);
+
+    assert.equal(validated.length, 1);
+    assert.equal(validated[0].source_id, "S1");
+    assert.equal(validated[0].sourceUrl, forumUrl);
+
+    const exported = {
+        sources: [
+            { id: 1, url: wrapperUrl, domain: "news.google.com", title: "Google News", snippet: "news wrapper", opened: false },
+            { id: 2, url: forumUrl, domain: "diysolarforum.com", title: "Must PV1800 owners discussion", snippet: "Must LiFePO4 перегрев телеметрия", opened: true }
+        ],
+        images: [],
+        claims: []
+    };
+    const pruned = pruneExportToCitedAndSubject("Обсуждение владельцев инверторов Must", exported, query);
+    assert.equal(pruned.searchResults.sources.length, 1);
+    assert.equal(pruned.searchResults.sources[0].url, forumUrl);
 });

@@ -1,5 +1,5 @@
 import { createBrowserEngine, decodeHtmlEntities, normalizeIsoDate } from "../services/browser-engine.js";
-import { assessFreshness, canonicalizeSourceUrl, CitationRegistry, classifySourceType } from "../services/citation-engine.js";
+import { assessFreshness, canonicalizeSourceUrl, CitationRegistry, classifySourceType, isOpaqueRedirectWrapperUrl } from "../services/citation-engine.js";
 import { consonantSkeleton, extractSteamTargetTitle, isGenericOrIrrelevantImage, matchesTokenCrossScript, scoreImageRelevance, searchImagesUniversal, searchSteamAssets, searchWikimediaImages } from "../services/image-search-engine.js";
 import { isSafePublicHostname, safeGroundingUrl, safePublicUrl, sanitizeUntrustedWebText } from "../services/security-guard.js";
 
@@ -637,16 +637,71 @@ export function extractQueryTokens(queries) {
     )];
 }
 
-export function scoreSearchResult(item, tokens, { isTimeSensitive = false } = {}) {
+const AGGREGATOR_SEO_CLONE_HOSTS = new Set([
+    "copyprogramming.com", "qastack.ru", "qastack.info", "stackoom.com", "it-swarm.com",
+    "it-swarm.dev", "cloudhadoop.com", "codegrepper.com", "grepper.com", "fixexception.com",
+    "exerror.com", "errorsfind.com", "programtalk.com", "hotexamples.com", "newbedev.com",
+    "question-it.com", "itcodar.com", "html5css.ru", "pythonru.com", "gitmemory.com",
+    "issuehunt.io", "bountysource.com", "csharpcodi.com", "bestofcpp.com", "softonic.com",
+    "uptodown.com", "apkpure.com", "malavida.com", "w3docs.com", "javatpoint.com",
+    "allthings.how", "sportskeeda.com", "dexerto.com", "screenrant.com", "thegamer.com",
+    "beebom.com", "pcgamesn.com", "apkcombo.com"
+]);
+
+export function isAggregatorOrSeoCloneDomain(rawHost = "") {
+    const host = String(rawHost || "").toLowerCase().replace(/^www\./, "");
+    if (!host) return false;
+    if (AGGREGATOR_SEO_CLONE_HOSTS.has(host)) return true;
+    for (const bad of AGGREGATOR_SEO_CLONE_HOSTS) {
+        if (host.endsWith(`.${bad}`)) return true;
+    }
+    return /(?:qastack|copyprogramming|gitmemory|code-examples|errorsfind|fixexception|it-swarm|softonic|uptodown|apkpure)/i.test(host);
+}
+
+export function detectPrimarySourceIntent(queryText = "") {
+    const q = String(queryText || "");
+    const wantsPrimary = /(?:первоисточник\p{L}*|официальн\p{L}*|документац\p{L}*|original\s+source|official\s+docs|primary\s+source|patch\s*notes|патчноут)/iu.test(q);
+    const requestedHosts = [];
+    if (/\bdevforum\b/i.test(q)) requestedHosts.push("devforum.roblox.com", "create.roblox.com");
+    if (/\bgithub\b/i.test(q)) requestedHosts.push("github.com", "docs.github.com", "raw.githubusercontent.com");
+    if (/\b(?:ms\s*learn|microsoft\s*learn|msdn)\b/i.test(q)) requestedHosts.push("learn.microsoft.com");
+    if (/\bmdn\b/i.test(q)) requestedHosts.push("developer.mozilla.org");
+    if (/\b(?:steam|стим)\b/iu.test(q)) requestedHosts.push("store.steampowered.com");
+    return {
+        wantsPrimarySource: wantsPrimary || requestedHosts.length > 0,
+        requestedHosts
+    };
+}
+
+export function isProductCardWithoutDiscussion(item = {}) {
+    const url = String(item.url || "").toLowerCase();
+    const title = String(item.title || "").toLowerCase();
+    const snippet = String(item.snippet || item.pageExcerpt || "").toLowerCase();
+    const combined = `${title} ${snippet}`;
+    const isForumThread = /(?:forum|thread|topic|comment|otzovik|irecommend|reddit|4pda|drive2|diysolarforum|forumhouse|ixbt|overclockers|habr|stackexchange|devforum|отзыв\p{L}*\s+владельц|обсужден)/iu.test(`${url} ${combined}`);
+    if (isForumThread) return false;
+    const isStoreHost = /(?:rozetka\.com|prom\.ua|olx\.(?:ua|kz|pl)|allo\.ua|epicentrk\.ua|comfy\.ua|foxtrot\.com|stylus\.ua|hotline\.ua|ek\.ua|price\.ua|aliexpress\.|ozon\.ru|wildberries\.|shopify|tiu\.ru)/i.test(url);
+    const isProductPath = /\/(?:product|item|goods|catalog|shop|buy|p\d{4,})\//i.test(url);
+    const isPriceListing = /(?:купить.*в\s+наличии|артикул\s*:|код\s+товара|добавить\s+в\s+корзину|быстрая\s+доставка|оплата\s+частями)/iu.test(combined);
+    return isStoreHost || isProductPath || isPriceListing;
+}
+
+export function scoreSearchResult(item, tokens, { isTimeSensitive = false, queryContext = "" } = {}) {
     if (!item?.url) return 0;
+    if (isOpaqueRedirectWrapperUrl(item.url) && !item.opened) return 0;
+    let host = "";
     try {
         const parsed = new URL(item.url);
-        const host = parsed.hostname.toLowerCase();
+        host = parsed.hostname.toLowerCase().replace(/^www\./, "");
         const isRootHomepage = parsed.pathname === "/" || parsed.pathname === "";
-        if (GENERIC_PLATFORM_ROOTS.has(host) && isRootHomepage && tokens.length >= 2) {
+        if (GENERIC_PLATFORM_ROOTS.has(parsed.hostname.toLowerCase()) && isRootHomepage && tokens.length >= 2) {
             return 0;
         }
     } catch {
+        return 0;
+    }
+    const filterProductCards = /(?:отфильтруй\s+карточ|без\s+(?:карточек|магазин)|реальн\p{L}*\s+отзыв|владельц\p{L}*|обсужден\p{L}*\s+на\s+форум)/iu.test(queryContext || "");
+    if (filterProductCards && isProductCardWithoutDiscussion(item)) {
         return 0;
     }
     let score = !tokens.length ? 2 : 0;
@@ -663,11 +718,28 @@ export function scoreSearchResult(item, tokens, { isTimeSensitive = false } = {}
         score += hits * 3;
     }
     const freshness = item.freshnessStatus || assessFreshness(item.publishedAt, item.modifiedAt);
+    const hasDate = Boolean(item.publishedAt || item.modifiedAt);
     if (isTimeSensitive) {
         if (freshness === "RECENT") score += 4;
         else if (freshness === "OUTDATED") score -= 3;
     }
     if (item.sourceType === "official" || item.sourceType === "academic" || item.sourceType === "repository") score += 2;
+
+    const intent = detectPrimarySourceIntent(queryContext);
+    const isRequestedExactHost = intent.requestedHosts.some((reqHost) => host === reqHost || host.endsWith(`.${reqHost}`));
+    const isOfficialDocsHost = /^(?:docs\.|developer\.|learn\.|support\.)/.test(host) || /\.(?:gov|edu)$/.test(host) || /^(?:learn\.microsoft\.com|github\.com|create\.roblox\.com|devforum\.roblox\.com|nodejs\.org|python\.org|react\.dev|rust-lang\.org|store\.steampowered\.com)$/.test(host);
+    const isSeoNoise = isAggregatorOrSeoCloneDomain(host);
+
+    if (intent.wantsPrimarySource) {
+        if (isRequestedExactHost) score += 14;
+        else if (isOfficialDocsHost) score += 6;
+        if (isSeoNoise) {
+            if (intent.requestedHosts.length > 0 || !hasDate) return 0;
+            score -= 12;
+        }
+    } else if (isSeoNoise) {
+        score -= (hasDate ? 3 : 5);
+    }
     return Math.max(1, score);
 }
 
@@ -1459,7 +1531,8 @@ export async function runUniversalSearchPass(query, {
     const isFxQuery = /(?:курс\s+(?:валют|доллар|евро|гривн|рубл)|сколько\s+(?:стоит|сейчас)\s+(?:доллар|евро))/iu.test(combinedContext);
     const isNewsQuery = newsOnly || /(?:новост|сегодня|случил|произош|событ|выбор|закон|конфликт|сводка|breaking|news)/iu.test(combinedContext);
     const isScienceQuery = /(?:исследован|научн|стать[яюи]|arxiv|pubmed|journal|study|paper|публикац|учёные|мета-анализ)/iu.test(combinedContext);
-    const wantsForumOpinions = /(?:форум|отзыв|опыт|мнен|совет|обсужден|как\s+лучше|стоит\s+ли|проблем|ошибк|рецепт)/iu.test(combinedContext);
+    const wantsForumOpinions = /(?:форум|отзыв|опыт|мнен|совет|обсужден|как\s+лучше|стоит\s+ли|проблем|ошибк|рецепт|владельц)/iu.test(combinedContext);
+    const filterProductCards = /(?:отфильтруй\s+карточ|без\s+(?:карточек|магазин)|реальн\p{L}*\s+отзыв|владельц\p{L}*|телеметри)/iu.test(combinedContext);
 
     const forumProfile = detectForumCategory(combinedContext);
     const optionalProviders = getConfiguredOptionalProviders();
@@ -1519,16 +1592,23 @@ export async function runUniversalSearchPass(query, {
     const [bingNews, googleNews, academicHits, ytResults, ghResults, steamResults, itchResults, speedrunHits, appStoreHits, cheapSharkHits, steamChartsLive, cryptoLive, fxLive, ...forumArrays] = afterOpt;
     const forumHits = forumArrays.flat();
 
-    // 2. Fallback / Google News / Alt query if DDG throttled or yielded few hits
+    // 2. Fallback / Scoped Forum Threads (avoid injecting Google News RSS on non-news forum/hardware queries)
     let secondaryHits = [];
     const initialPool = [...ddgPrimary, ...bingPrimary, ...optionalHits, ...bingNews, ...googleNews, ...academicHits, ...itchResults, ...speedrunHits, ...appStoreHits, ...cheapSharkHits, ...forumHits, ...wikiResults.sources, ...wikidataResults, ...ghResults];
-    const strongInitialHits = initialPool.filter((item) => scoreSearchResult(item, tokens, { isTimeSensitive }) > 0);
+    const strongInitialHits = initialPool.filter((item) => scoreSearchResult(item, tokens, { isTimeSensitive, queryContext: combinedContext }) > 0);
     if (strongInitialHits.length < 3) {
-        const extraTasks = [searchGoogleNewsRss(wikiQuery, 5)];
+        const extraTasks = [];
+        if (isNewsQuery && !wantsForumOpinions && !filterProductCards) {
+            extraTasks.push(searchGoogleNewsRss(wikiQuery, 5));
+        } else if (forumProfile.domains?.length && (wantsForumOpinions || filterProductCards || forumProfile.category !== "general")) {
+            for (const forumDomain of forumProfile.domains.slice(0, 2)) {
+                extraTasks.push(searchDuckDuckGoLite(`${primary} site:${forumDomain}`, 4));
+            }
+        }
         if (primary !== ddgPrimaryQuery && !ddgPrimary.length) {
             extraTasks.push(searchDuckDuckGoLite(primary, limitPerProvider));
         }
-        secondaryHits = (await Promise.all(extraTasks)).flat();
+        secondaryHits = extraTasks.length ? (await Promise.all(extraTasks)).flat() : [];
     }
 
     const registry = new CitationRegistry();
@@ -1543,9 +1623,9 @@ export async function runUniversalSearchPass(query, {
         if (added) scored.push({ item: added, score: 100 });
     }
     for (const item of [...optionalHits, ...appStoreHits, ...ytResults, ...ddgPrimary, ...secondaryHits, ...itchResults, ...speedrunHits, ...cheapSharkHits, ...wikidataResults, ...academicHits, ...bingNews, ...googleNews, ...forumHits, ...bingPrimary, ...wikiResults.sources, ...ghResults]) {
-        const primaryScore = scoreSearchResult(item, activeTokens, { isTimeSensitive });
+        const primaryScore = scoreSearchResult(item, activeTokens, { isTimeSensitive, queryContext: combinedContext });
         const plannedScore = (isDescriptiveSearch && tokens.length)
-            ? scoreSearchResult(item, tokens, { isTimeSensitive })
+            ? scoreSearchResult(item, tokens, { isTimeSensitive, queryContext: combinedContext })
             : 0;
         const s = Math.max(primaryScore, plannedScore);
         if (s <= 0) continue;

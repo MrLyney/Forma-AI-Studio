@@ -1,4 +1,28 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
+
+export const FACT_EXTRACTION_SCHEMA = {
+    type: Type.OBJECT,
+    properties: {
+        claims: {
+            type: Type.ARRAY,
+            items: {
+                type: Type.OBJECT,
+                properties: {
+                    fact: { type: Type.STRING },
+                    source_id: { type: Type.STRING },
+                    exact_quote: { type: Type.STRING },
+                    is_number_or_version: { type: Type.BOOLEAN }
+                },
+                required: ["fact", "source_id", "exact_quote", "is_number_or_version"]
+            }
+        },
+        missing_info: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING }
+        }
+    },
+    required: ["claims", "missing_info"]
+};
 
 export const DEFAULT_MODEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
 
@@ -755,7 +779,8 @@ STRICT RULES:
 2. WRITE IN YOUR OWN WORDS: DO NOT copy-paste raw Steam descriptions, "AppID:" metadata lines, or raw scraped UI text verbatim. Paraphrase and synthesize clearly.
 3. Rely ONLY on verified facts from the sources above — never invent or guess gameplay, dates, studios, or details.
 4. Format cleanly (~180–300 words): 2–3 informative ### subheadings, natural prose in your own words, and a compact bullet list of key facts.
-5. Keep inline citations minimal: use at most 2–3 total source references ([1], [2], [3]) across the ENTIRE article (never put [1] at the end of every bullet point or stack [1][2][3] together). Do NOT include markdown images (![...]) inside the article text.`
+5. Keep inline citations minimal: use at most 2–3 total source references ([1], [2], [3]) across the ENTIRE article (never put [1] at the end of every bullet point or stack [1][2][3] together). Do NOT include markdown images (![...]) inside the article text.
+6. Strict quote & number gate: never invent verbatim quotes ("..."), fake doc blocks (\`\`\`text), or unverified numbers not present in the sources above, and never repeat paragraphs or mix entities.`
                 : `Ты пишешь развёрнутый обзорный материал для правой боковой панели Forma AI Studio (рядом с каруселью изображений).
 
 Запрос пользователя: "${String(userMessage || "").slice(0, 300)}"
@@ -769,7 +794,8 @@ ${digest.slice(0, 3600)}
 2. ПЕРЕСКАЗЫВАЙ СВОИМИ СЛОВАМИ: КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО копировать предложения с сайтов/Steam дословно или вставлять технические строки вроде "AppID:", сырые списки тегов и куски английского описания.
 3. Опирайся ТОЛЬКО на факты из приведённых источников — ничего не выдумывай и не додумывай; если какой-то детали нет в источниках, не придумывай её.
 4. Оформи как аккуратную читаемую мини-статью (180–300 слов): 2–3 логичных подзаголовка ###, живые понятные абзацы своими словами и короткий список ключевых фактов.
-5. Не загромождай текст ссылками: ставь суммарно не более 2–3 инлайновых ссылок ([1], [2], [3]) на ВСЮ статью (никогда не ставь [1] в конце каждого пункта списка и не лепи несколько ссылок подряд [1][2]). Не вставляй Markdown-картинки (![...]) внутрь текста — галерея уже показана сверху над статьёй.`;
+5. Не загромождай текст ссылками: ставь суммарно не более 2–3 инлайновых ссылок ([1], [2], [3]) на ВСЮ статью (никогда не ставь [1] в конце каждого пункта списка и не лепи несколько ссылок подряд [1][2]). Не вставляй Markdown-картинки (![...]) внутрь текста — галерея уже показана сверху над статьёй.
+6. Жёсткий гейт на цитаты и дубли: запрещено выдумывать прямые цитаты в кавычках, \`\`\`text-блоки «под документацию» или цифры, которых нет в источниках; не дублируй абзацы и не смешивай разные проекты.`;
 
             const response = await runWithKeyPool((c) => c.models.generateContent({
                 model: defaultModel,
@@ -784,6 +810,45 @@ ${digest.slice(0, 3600)}
         } catch (err) {
             console.error("Side panel article generation failed:", err?.message || err);
             return "";
+        }
+    }
+
+    async function extractGroundedClaims({ message = "", formattedSources = "", model = defaultModel } = {}) {
+        if (!ai || !formattedSources) return null;
+        try {
+            const promptText = `You are a strict fact extractor (Step A).
+Extract ONLY facts, dates, metrics, technical specs, versions, and entity attributes explicitly supported by the source chunks [S1]..[Sn] below.
+
+User question: "${String(message || "").slice(0, 600)}"
+
+Sources:
+${String(formattedSources).slice(0, 18000)}
+
+RULES:
+1. EVERY claim MUST reference an exact source_id (like "S1", "S2") and copy a VERBATIM substring from that source chunk into exact_quote (>= 12 characters, exact match).
+2. Set is_number_or_version: true if the fact states any digit, percentage, version, price, temperature, protocol, or stat.
+3. NEVER use memory/prior weights and NEVER fabricate or modify exact_quote strings.
+4. Put anything asked by the user that is NOT explicitly stated in [S1]..[Sn] into missing_info.`;
+
+            const response = await runWithKeyPool((c) => c.models.generateContent({
+                model,
+                contents: promptText,
+                config: {
+                    temperature: 0.0,
+                    responseMimeType: "application/json",
+                    responseSchema: FACT_EXTRACTION_SCHEMA,
+                    maxOutputTokens: 2048
+                }
+            }));
+            const rawText = String(response?.text || "").trim();
+            const parsed = JSON.parse(rawText);
+            return {
+                claims: Array.isArray(parsed?.claims) ? parsed.claims : [],
+                missing_info: Array.isArray(parsed?.missing_info) ? parsed.missing_info.map((x) => String(x || "").trim()).filter(Boolean) : []
+            };
+        } catch (err) {
+            console.warn("Step A claim extraction fallback:", err?.message || err);
+            return null;
         }
     }
 
@@ -812,6 +877,7 @@ ${digest.slice(0, 3600)}
         identifyResearchGaps,
         runAgentToolLoop,
         generateSearchQueries,
+        extractGroundedClaims,
         generateSidePanelArticle,
         generateTitle,
         synthesizeUserMemory,
