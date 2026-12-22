@@ -3545,8 +3545,7 @@ const imageDrawerCaption = document.getElementById("agImageDrawerCaption");
 const imageDrawerMeta = document.getElementById("agImageDrawerMeta");
 const imageDrawerArticle = document.getElementById("agImageDrawerArticle");
 const imageDrawerRelated = document.getElementById("agImageDrawerRelated");
-const imageDrawerOpenSource = document.getElementById("agImageDrawerOpenSource");
-const imageDrawerOpenFull = document.getElementById("agImageDrawerOpenFull");
+const imageDrawerCopyText = document.getElementById("agImageDrawerCopyText");
 const imageDrawerClose = document.getElementById("agImageDrawerClose");
 const drawerPrevBtn = document.getElementById("agDrawerPrev");
 const drawerNextBtn = document.getElementById("agDrawerNext");
@@ -3610,21 +3609,6 @@ function selectDrawerSlide(index, { instant = false } = {}) {
                 btn.scrollIntoView({ behavior: instant ? "auto" : "smooth", block: "nearest", inline: "nearest" });
             }
         });
-    }
-
-    const matchedSrc = (slide.sourceUrl && currentDrawerSources.find((s) => s.url === slide.sourceUrl))
-        || currentDrawerSources.find((s) => s.imageUrl === slide.url)
-        || currentDrawerSources[0]
-        || null;
-    if (imageDrawerOpenSource) {
-        const href = safeExternalUrl(matchedSrc?.url || slide.sourceUrl || "");
-        if (href) {
-            imageDrawerOpenSource.href = href;
-            imageDrawerOpenSource.hidden = false;
-        } else {
-            imageDrawerOpenSource.removeAttribute("href");
-            imageDrawerOpenSource.hidden = true;
-        }
     }
 }
 
@@ -4204,21 +4188,83 @@ if (voiceInputBtn) {
     });
 }
 attachmentViewer?.addEventListener("close", stopAttachmentViewerMedia);
-imageDrawerOpenFull?.addEventListener("click", () => {
-    if (!currentDrawerImage) return;
-    const isVideo = currentDrawerImage.mediaType === "video" || Boolean(currentDrawerImage.videoUrl || currentDrawerImage.embedUrl);
-    openAttachmentViewer({
-        name: currentDrawerImage.name || (isVideo ? "Видео" : "Изображение"),
-        kind: isVideo ? "video" : "image",
-        url: currentDrawerImage.url,
-        videoUrl: currentDrawerImage.videoUrl || "",
-        embedUrl: currentDrawerImage.embedUrl || ""
-    });
+imageDrawerCopyText?.addEventListener("click", async () => {
+    const parts = [
+        (imageDrawerCaption?.textContent || "").trim(),
+        (imageDrawerArticle?.innerText || imageDrawerArticle?.textContent || "").trim()
+    ].filter(Boolean);
+    const fullText = parts.join("\n\n");
+    if (!fullText) return;
+    try {
+        await navigator.clipboard.writeText(fullText);
+        imageDrawerCopyText.innerHTML = '<i class="fa-solid fa-check"></i><span>Скопировано</span>';
+        setTimeout(() => {
+            imageDrawerCopyText.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать описание</span>';
+        }, 1400);
+    } catch {
+        showToast("Браузер не разрешил копирование.");
+    }
 });
 
 const sidebarCollapseBtn = document.getElementById("sidebarCollapseBtn");
 const sidebarExpandBtn = document.getElementById("sidebarExpandBtn");
+const sidebarResizer = document.getElementById("sidebarResizer");
 const SIDEBAR_COLLAPSE_KEY = "forma_sidebar_collapsed";
+const SIDEBAR_WIDTH_KEY = "forma_sidebar_width";
+const MIN_SIDEBAR_WIDTH = 272;
+
+function clampSidebarWidth(raw) {
+    const maxW = Math.max(MIN_SIDEBAR_WIDTH + 60, Math.min(540, Math.floor(window.innerWidth * 0.44)));
+    return Math.max(MIN_SIDEBAR_WIDTH, Math.min(maxW, Math.round(Number(raw) || MIN_SIDEBAR_WIDTH)));
+}
+
+function applySidebarWidth(widthPx, { save = true } = {}) {
+    const clamped = clampSidebarWidth(widthPx);
+    document.documentElement.style.setProperty("--ag-sidebar-w", `${clamped}px`);
+    if (save) {
+        try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(clamped)); } catch {}
+    }
+    return clamped;
+}
+
+try {
+    const savedWidth = localStorage.getItem(SIDEBAR_WIDTH_KEY);
+    if (savedWidth) applySidebarWidth(savedWidth, { save: false });
+} catch {}
+
+if (sidebarResizer) {
+    let startX = 0;
+    let startW = MIN_SIDEBAR_WIDTH;
+    const onPointerMove = (e) => {
+        const nextW = startW + (e.clientX - startX);
+        applySidebarWidth(nextW, { save: false });
+    };
+    const onPointerUp = (e) => {
+        document.body.classList.remove("is-resizing-sidebar");
+        window.removeEventListener("pointermove", onPointerMove);
+        window.removeEventListener("pointerup", onPointerUp);
+        window.removeEventListener("pointercancel", onPointerUp);
+        applySidebarWidth(startW + (e.clientX - startX), { save: true });
+    };
+    sidebarResizer.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || document.body.classList.contains("sidebar-collapsed")) return;
+        e.preventDefault();
+        startX = e.clientX;
+        const sidebarEl = sidebarResizer.closest(".sidebar");
+        startW = sidebarEl ? Math.max(MIN_SIDEBAR_WIDTH, sidebarEl.getBoundingClientRect().width) : MIN_SIDEBAR_WIDTH;
+        document.body.classList.add("is-resizing-sidebar");
+        window.addEventListener("pointermove", onPointerMove);
+        window.addEventListener("pointerup", onPointerUp);
+        window.addEventListener("pointercancel", onPointerUp);
+    });
+    sidebarResizer.addEventListener("dblclick", () => {
+        applySidebarWidth(MIN_SIDEBAR_WIDTH, { save: true });
+    });
+    window.addEventListener("resize", () => {
+        const cur = parseInt(getComputedStyle(document.documentElement).getPropertyValue("--ag-sidebar-w"), 10);
+        if (cur) applySidebarWidth(cur, { save: false });
+    });
+}
 
 function applySidebarCollapsed(collapsed) {
     const isCollapsed = Boolean(collapsed);

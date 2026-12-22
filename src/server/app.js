@@ -3811,6 +3811,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 </button>
             </div>
         </div>
+        <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="Изменить ширину боковой панели" title="Потяните, чтобы изменить ширину (двойной клик — сброс)"></div>
     </aside>
     <main class="main">
         <header class="topbar">
@@ -3922,8 +3923,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
             <section class="ag-drawer-related" id="agImageDrawerRelated" hidden></section>
         </div>
         <footer class="ag-image-drawer-foot">
-            <a class="settings-action-btn ag-drawer-source-link" id="agImageDrawerOpenSource" target="_blank" rel="noopener noreferrer" hidden><i class="fa-solid fa-arrow-up-right-from-square"></i><span>Открыть источник</span></a>
-            <button type="button" class="settings-action-btn" id="agImageDrawerOpenFull"><i class="fa-solid fa-expand"></i><span>Открыть фото</span></button>
+            <button type="button" class="settings-action-btn" id="agImageDrawerCopyText"><i class="fa-regular fa-copy"></i><span>Копировать описание</span></button>
         </footer>
     </aside>
     <aside class="ag-image-drawer ag-canvas-drawer" id="agCanvasDrawer" aria-hidden="true" aria-labelledby="agCanvasDrawerTitle" hidden>
