@@ -52,6 +52,70 @@ export function detectSupportedVoiceLang(text, preferredLang = "") {
     return safePreferred || "ru";
 }
 
+export function normalizeMultilineCode(code = "", language = "html") {
+    const clean = String(code || "")
+        .replace(/^```[\w-]*\r?\n/, "")
+        .replace(/\r?\n```$/, "")
+        .replace(/\r\n/g, "\n")
+        .trim();
+    if (!clean) return "";
+    const lines = clean.split("\n");
+    const lang = String(language || "").toLowerCase();
+    // Guard against Gemini emitting collapsed single-line HTML/CSS/JS inside JSON strings
+    if (lines.length <= 3 && clean.length > 180 && /^(?:html|htm|svg|xml|css|js|javascript|ts|typescript)$/.test(lang)) {
+        if (/^(?:html|htm|svg|xml)$/.test(lang) || /<(?:!DOCTYPE|html|head|body|div|style|script)\b/i.test(clean)) {
+            return clean
+                .replace(/>\s*</g, ">\n<")
+                .replace(/;\s*(?=[a-zA-Z-]+\s*:)/g, ";\n  ")
+                .replace(/\{\s*/g, " {\n  ")
+                .replace(/\s*\}\s*/g, "\n}\n");
+        }
+        return clean
+            .replace(/;\s*/g, ";\n")
+            .replace(/\{\s*/g, " {\n  ")
+            .replace(/\s*\}\s*/g, "\n}\n");
+    }
+    return clean;
+}
+
+export function applyCanvasSearchReplaceEdits(originalCode = "", edits = []) {
+    let result = String(originalCode || "").replace(/\r\n/g, "\n");
+    if (!Array.isArray(edits) || !edits.length) return { code: "", applied: 0 };
+    let applied = 0;
+    for (const edit of edits) {
+        const rawSearch = String(edit?.search || "").replace(/\r\n/g, "\n");
+        const rawReplace = String(edit?.replace ?? "").replace(/\r\n/g, "\n");
+        if (!rawSearch.trim()) continue;
+        if (result.includes(rawSearch)) {
+            result = result.replace(rawSearch, rawReplace);
+            applied++;
+            continue;
+        }
+        // Fallback: line-trimmed block match when indentation differs slightly
+        const needleLines = rawSearch.split("\n").map((l) => l.trim()).filter((l, idx, arr) => l.length > 0 || (idx > 0 && idx < arr.length - 1));
+        if (!needleLines.length) continue;
+        const hayLines = result.split("\n");
+        for (let i = 0; i <= hayLines.length - needleLines.length; i++) {
+            let matched = true;
+            for (let k = 0; k < needleLines.length; k++) {
+                if (hayLines[i + k].trim() !== needleLines[k]) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) {
+                const indent = (hayLines[i].match(/^(\s*)/)?.[1]) || "";
+                const replLines = rawReplace.split("\n").map((l, idx) => (idx === 0 && !l.startsWith(indent) && l.trim() ? `${indent}${l.trimStart()}` : l));
+                hayLines.splice(i, needleLines.length, ...replLines);
+                result = hayLines.join("\n");
+                applied++;
+                break;
+            }
+        }
+    }
+    return { code: applied > 0 ? result : "", applied };
+}
+
 export const DEFAULT_MODEL_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,63}$/i;
 
 export const DEFAULT_THINKING_BUDGETS = {
@@ -891,7 +955,7 @@ RULES:
             ? history.slice(-6).map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").slice(0, 500)}`).join("\n")
             : "";
 
-        const promptText = `You are a concise, fast Canvas code assistant inside Forma AI Studio.
+        const promptText = `You are a surgical, clean Canvas code assistant inside Forma AI Studio.
 Language for explanation: ${langName}.
 Current Canvas language: ${language}.
 
@@ -908,15 +972,28 @@ ${safeInstruction}
 
 Return ONLY a valid JSON object with keys:
 - "explanation": 1-3 short crisp sentences in ${langName} explaining what you changed or answering the user's question.
-- "updatedCode": the FULL updated ${language} code ready to run cleanly (or "" if the user only asked a question without requesting code changes). Do NOT wrap updatedCode in markdown backticks.`;
+- "edits": PREFER returning an array of small, targeted search-and-replace hunks: [{"search": "<exact 1-12 lines from Current code>", "replace": "<clean multi-line replacement>"}]. Keep untouched parts of the file out of "edits" so the diff shows localized additions/removals line-by-line across the file instead of replacing the whole file.
+- "updatedCode": leave empty "" when using "edits". Only fill "updatedCode" if starting from empty code or rewriting >70% of the file.
+CRITICAL FORMATTING RULE: Every line in "replace" and "updatedCode" MUST be properly multi-line formatted with real newlines (\\n) and clean 2/4-space indentation. NEVER compress or minify HTML/CSS/JS onto one single long line. Never wrap code in markdown backticks.`;
 
         const canvasSchema = {
             type: "OBJECT",
             properties: {
                 explanation: { type: "STRING" },
-                updatedCode: { type: "STRING" }
+                edits: {
+                    type: "ARRAY",
+                    items: {
+                        type: Type.OBJECT,
+                        properties: {
+                            search: { type: Type.STRING },
+                            replace: { type: Type.STRING }
+                        },
+                        required: ["search", "replace"]
+                    }
+                },
+                updatedCode: { type: Type.STRING }
             },
-            required: ["explanation", "updatedCode"]
+            required: ["explanation"]
         };
 
         const rawList = Array.isArray(candidateModels) && candidateModels.length
@@ -931,7 +1008,7 @@ Return ONLY a valid JSON object with keys:
             try {
                 return JSON.parse(cleaned);
             } catch {
-                const jsonMatch = cleaned.match(/\{[\s\S]*"(?:explanation|updatedCode)"[\s\S]*\}/);
+                const jsonMatch = cleaned.match(/\{[\s\S]*"(?:explanation|edits|updatedCode)"[\s\S]*\}/);
                 if (jsonMatch) {
                     try { return JSON.parse(jsonMatch[0]); } catch {}
                 }
@@ -952,9 +1029,9 @@ Return ONLY a valid JSON object with keys:
                     model: candidateModel,
                     contents: promptText,
                     config: isGemma
-                        ? { temperature: 0.25, maxOutputTokens: 8192 }
+                        ? { temperature: 0.2, maxOutputTokens: 8192 }
                         : {
-                            temperature: 0.25,
+                            temperature: 0.2,
                             responseMimeType: "application/json",
                             responseSchema: canvasSchema,
                             maxOutputTokens: 8192,
@@ -963,8 +1040,16 @@ Return ONLY a valid JSON object with keys:
                 }));
                 const parsed = parseCanvasPayload(response?.text || "");
                 if (!parsed) continue;
-                let updatedCode = String(parsed.updatedCode || "").trim();
-                updatedCode = updatedCode.replace(/^```[\w-]*\r?\n/, "").replace(/\r?\n```$/, "");
+                let updatedCode = "";
+                if (Array.isArray(parsed.edits) && parsed.edits.length && safeCode.trim()) {
+                    const patched = applyCanvasSearchReplaceEdits(safeCode, parsed.edits);
+                    if (patched.applied > 0) {
+                        updatedCode = normalizeMultilineCode(patched.code, language);
+                    }
+                }
+                if (!updatedCode && typeof parsed.updatedCode === "string" && parsed.updatedCode.trim()) {
+                    updatedCode = normalizeMultilineCode(parsed.updatedCode, language);
+                }
                 return {
                     explanation: String(parsed.explanation || "").trim() || "Готово.",
                     updatedCode,

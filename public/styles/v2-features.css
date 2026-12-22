@@ -451,6 +451,23 @@ html[data-theme="light"] .diff-line.is-del {
     user-select: none;
 }
 
+.diff-hunk-sep {
+    padding: 5px 12px;
+    margin: 4px 0;
+    font-size: 11px;
+    color: var(--muted, #9ca3af);
+    background: rgba(255, 255, 255, 0.03);
+    border-top: 1px dashed rgba(255, 255, 255, 0.08);
+    border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
+    text-align: center;
+    user-select: none;
+}
+
+html[data-theme="light"] .diff-hunk-sep {
+    background: rgba(0, 0, 0, 0.03);
+    border-color: rgba(0, 0, 0, 0.08);
+}
+
 .ag-canvas-ai-pane {
     width: 300px;
     flex: 0 0 300px;

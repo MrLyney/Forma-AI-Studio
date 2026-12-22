@@ -1932,3 +1932,61 @@ test("46. Minimal Canvas layout (no split/refine/footer/tier badge), active chat
     assert.equal(res.explanation, "Updated color");
     assert.equal(res.updatedCode, "<div>ok</div>");
 });
+
+test("47. Surgical Canvas search/replace patches preserve untouched lines and expand single-line minified HTML/CSS", async () => {
+    const { applyCanvasSearchReplaceEdits, normalizeMultilineCode, createLlmService } = await import("../src/services/llm-service.js");
+
+    const sampleHtml = [
+        "<!DOCTYPE html>",
+        "<html>",
+        "<head>",
+        "  <style>",
+        "    .btn { color: red; }",
+        "  </style>",
+        "</head>",
+        "<body>",
+        "  <button class=\"btn\">Old</button>",
+        "  <footer>Keep me verbatim</footer>",
+        "</body>",
+        "</html>"
+    ].join("\n");
+
+    const patched = applyCanvasSearchReplaceEdits(sampleHtml, [
+        { search: ".btn { color: red; }", replace: ".btn {\n      color: #ffffff;\n      background: #111827;\n    }" },
+        { search: "<button class=\"btn\">Old</button>", replace: "<button class=\"btn\">New</button>" }
+    ]);
+    assert.equal(patched.applied, 2);
+    assert.match(patched.code, /<footer>Keep me verbatim<\/footer>/);
+    assert.match(patched.code, /background: #111827;/);
+    assert.match(patched.code, />New<\/button>/);
+
+    const minifiedHtml = "<!DOCTYPE html><html><head><style>.a{color:red;padding:8px;}</style></head><body><div>Hello World</div><p>More text here to exceed length threshold cleanly</p><span>Even more markup tags for multi-line formatting</span></body></html>";
+    const expanded = normalizeMultilineCode(minifiedHtml, "html");
+    assert.ok(expanded.split("\n").length >= 8, `Expected multi-line HTML, got ${expanded.split("\n").length} lines`);
+
+    const svc = createLlmService({
+        client: {
+            models: {
+                generateContent: async () => ({
+                    text: JSON.stringify({
+                        explanation: "Updated button style and label cleanly",
+                        edits: [
+                            { search: ".btn { color: red; }", replace: ".btn { color: blue; }" },
+                            { search: "<button class=\"btn\">Old</button>", replace: "<button class=\"btn\">Click</button>" }
+                        ],
+                        updatedCode: ""
+                    })
+                })
+            }
+        },
+        defaultModel: "gemini-3.5-flash-lite"
+    });
+    const out = await svc.generateCanvasEdit({ code: sampleHtml, language: "html", instruction: "Change button", responseLanguage: "ru" });
+    assert.match(out.updatedCode, /\.btn \{ color: blue; \}/);
+    assert.match(out.updatedCode, /<footer>Keep me verbatim<\/footer>/);
+    assert.match(out.updatedCode, />Click<\/button>/);
+
+    const canvasAiSrc = await readFile(resolvePath("public/scripts/canvas-ai.js"), "utf8");
+    assert.match(canvasAiSrc, /diff-hunk-sep/);
+    assert.match(canvasAiSrc, /formatSingleLineCode/);
+});

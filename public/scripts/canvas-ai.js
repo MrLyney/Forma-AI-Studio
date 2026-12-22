@@ -112,35 +112,76 @@
 
     aiCloseBtn?.addEventListener("click", () => setAiPaneOpen(false));
 
+    function formatSingleLineCode(str) {
+        const clean = String(str || "").replace(/\r\n/g, "\n");
+        const lines = clean.split("\n");
+        if (lines.length <= 3 && clean.length > 180) {
+            return clean
+                .replace(/>\s*</g, ">\n<")
+                .replace(/;\s*(?=[a-zA-Z-]+\s*:)/g, ";\n  ")
+                .replace(/\{\s*/g, " {\n  ")
+                .replace(/\s*\}\s*/g, "\n}\n");
+        }
+        return clean;
+    }
+
     function computeLineDiff(beforeStr, afterStr) {
-        const a = String(beforeStr || "").split(/\r?\n/);
-        const b = String(afterStr || "").split(/\r?\n/);
-        const maxLines = 450;
-        const n = Math.min(a.length, maxLines);
-        const m = Math.min(b.length, maxLines);
-        const dp = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+        const a = formatSingleLineCode(beforeStr).split("\n");
+        const b = formatSingleLineCode(afterStr).split("\n");
+        let start = 0;
+        while (start < a.length && start < b.length && a[start].trimEnd() === b[start].trimEnd()) {
+            start++;
+        }
+        let aEnd = a.length - 1;
+        let bEnd = b.length - 1;
+        while (aEnd >= start && bEnd >= start && a[aEnd].trimEnd() === b[bEnd].trimEnd()) {
+            aEnd--;
+            bEnd--;
+        }
+        const midA = a.slice(start, aEnd + 1);
+        const midB = b.slice(start, bEnd + 1);
+        const maxMid = 650;
+        const n = Math.min(midA.length, maxMid);
+        const m = Math.min(midB.length, maxMid);
+        const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
         for (let i = n - 1; i >= 0; i--) {
             for (let j = m - 1; j >= 0; j--) {
-                dp[i][j] = a[i] === b[j] ? 1 + dp[i + 1][j + 1] : Math.max(dp[i + 1][j], dp[i][j + 1]);
+                dp[i][j] = midA[i].trimEnd() === midB[j].trimEnd()
+                    ? 1 + dp[i + 1][j + 1]
+                    : Math.max(dp[i + 1][j], dp[i][j + 1]);
             }
         }
         const ops = [];
+        for (let k = 0; k < start; k++) ops.push({ type: "same", text: a[k] });
         let i = 0;
         let j = 0;
         while (i < n && j < m) {
-            if (a[i] === b[j]) {
-                ops.push({ type: "same", text: a[i] });
+            if (midA[i].trimEnd() === midB[j].trimEnd()) {
+                ops.push({ type: "same", text: midB[j] });
                 i++;
                 j++;
             } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-                ops.push({ type: "del", text: a[i++] });
+                ops.push({ type: "del", text: midA[i++] });
             } else {
-                ops.push({ type: "add", text: b[j++] });
+                ops.push({ type: "add", text: midB[j++] });
             }
         }
-        while (i < n) ops.push({ type: "del", text: a[i++] });
-        while (j < m) ops.push({ type: "add", text: b[j++] });
+        while (i < n) ops.push({ type: "del", text: midA[i++] });
+        while (j < m) ops.push({ type: "add", text: midB[j++] });
+        for (let k = aEnd + 1; k < a.length; k++) ops.push({ type: "same", text: a[k] });
         return ops;
+    }
+
+    function appendDiffRow(container, op) {
+        const row = document.createElement("div");
+        row.className = "diff-line" + (op.type === "add" ? " is-add" : op.type === "del" ? " is-del" : "");
+        const sign = document.createElement("span");
+        sign.className = "diff-sign";
+        sign.textContent = op.type === "add" ? "+" : op.type === "del" ? "-" : " ";
+        const txt = document.createElement("span");
+        txt.textContent = op.text || " ";
+        row.append(sign, txt);
+        container.appendChild(row);
     }
 
     function showDiffView(beforeCode, afterCode) {
@@ -152,17 +193,41 @@
         if (diffSummary) diffSummary.textContent = `+${added} / -${removed}`;
         if (diffView) {
             diffView.replaceChildren();
-            ops.forEach((op) => {
-                const row = document.createElement("div");
-                row.className = "diff-line" + (op.type === "add" ? " is-add" : op.type === "del" ? " is-del" : "");
-                const sign = document.createElement("span");
-                sign.className = "diff-sign";
-                sign.textContent = op.type === "add" ? "+" : op.type === "del" ? "-" : " ";
-                const txt = document.createElement("span");
-                txt.textContent = op.text || " ";
-                row.append(sign, txt);
-                diffView.appendChild(row);
-            });
+            // Render interleaved hunks cleanly: keep <= 3 context lines around changes and collapse long unchanged blocks
+            const CONTEXT = 3;
+            const changedIndices = [];
+            ops.forEach((op, idx) => { if (op.type !== "same") changedIndices.push(idx); });
+            if (!changedIndices.length) {
+                ops.slice(0, 20).forEach((op) => appendDiffRow(diffView, op));
+            } else {
+                const visible = new Uint8Array(ops.length);
+                for (const ci of changedIndices) {
+                    const from = Math.max(0, ci - CONTEXT);
+                    const to = Math.min(ops.length - 1, ci + CONTEXT);
+                    for (let idx = from; idx <= to; idx++) visible[idx] = 1;
+                }
+                let idx = 0;
+                while (idx < ops.length) {
+                    if (visible[idx]) {
+                        appendDiffRow(diffView, ops[idx]);
+                        idx++;
+                    } else {
+                        let skipCount = 0;
+                        while (idx < ops.length && !visible[idx]) {
+                            skipCount++;
+                            idx++;
+                        }
+                        if (skipCount === 1) {
+                            appendDiffRow(diffView, ops[idx - 1]);
+                        } else {
+                            const sep = document.createElement("div");
+                            sep.className = "diff-hunk-sep";
+                            sep.textContent = `··· ${skipCount} ${tr("строк без изменений")} ···`;
+                            diffView.appendChild(sep);
+                        }
+                    }
+                }
+            }
         }
         if (tabDiff) tabDiff.hidden = false;
         if (previewPane) previewPane.hidden = true;
