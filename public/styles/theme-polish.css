@@ -7704,38 +7704,56 @@ body:not(.canvas-drawer-open) #agCanvasDrawer {
         grid-row: 1;
     }
 
-    body.image-drawer-open:not(.sidebar-collapsed) .app,
-    body.canvas-drawer-open:not(.sidebar-collapsed) .app {
+    body.image-drawer-open:not(.sidebar-collapsed) .app {
         grid-template-columns: var(--ag-sidebar-w, 272px) minmax(0, 1fr) 560px !important;
     }
 
-    body.image-drawer-open.sidebar-collapsed .app,
-    body.canvas-drawer-open.sidebar-collapsed .app {
+    body.image-drawer-open.sidebar-collapsed .app {
         grid-template-columns: 0px minmax(0, 1fr) 640px !important;
+    }
+
+    body.canvas-drawer-open:not(.sidebar-collapsed) .app {
+        grid-template-columns: var(--ag-sidebar-w, 272px) minmax(0, 1fr) var(--ag-canvas-w, 560px) !important;
+    }
+
+    body.canvas-drawer-open.sidebar-collapsed .app {
+        grid-template-columns: 0px minmax(0, 1fr) var(--ag-canvas-w, 640px) !important;
     }
 }
 
 @media (min-width: 1200px) {
-    body.image-drawer-open:not(.sidebar-collapsed) .app,
-    body.canvas-drawer-open:not(.sidebar-collapsed) .app {
+    body.image-drawer-open:not(.sidebar-collapsed) .app {
         grid-template-columns: var(--ag-sidebar-w, 272px) minmax(0, 1fr) 740px !important;
     }
 
-    body.image-drawer-open.sidebar-collapsed .app,
-    body.canvas-drawer-open.sidebar-collapsed .app {
+    body.image-drawer-open.sidebar-collapsed .app {
         grid-template-columns: 0px minmax(0, 1fr) 840px !important;
+    }
+
+    body.canvas-drawer-open:not(.sidebar-collapsed) .app {
+        grid-template-columns: var(--ag-sidebar-w, 272px) minmax(0, 1fr) var(--ag-canvas-w, 640px) !important;
+    }
+
+    body.canvas-drawer-open.sidebar-collapsed .app {
+        grid-template-columns: 0px minmax(0, 1fr) var(--ag-canvas-w, 720px) !important;
     }
 }
 
 @media (min-width: 1440px) {
-    body.image-drawer-open:not(.sidebar-collapsed) .app,
-    body.canvas-drawer-open:not(.sidebar-collapsed) .app {
+    body.image-drawer-open:not(.sidebar-collapsed) .app {
         grid-template-columns: var(--ag-sidebar-w, 272px) minmax(0, 1fr) 780px !important;
     }
 
-    body.image-drawer-open.sidebar-collapsed .app,
-    body.canvas-drawer-open.sidebar-collapsed .app {
+    body.image-drawer-open.sidebar-collapsed .app {
         grid-template-columns: 0px minmax(0, 1fr) 920px !important;
+    }
+
+    body.canvas-drawer-open:not(.sidebar-collapsed) .app {
+        grid-template-columns: var(--ag-sidebar-w, 272px) minmax(0, 1fr) var(--ag-canvas-w, 700px) !important;
+    }
+
+    body.canvas-drawer-open.sidebar-collapsed .app {
+        grid-template-columns: 0px minmax(0, 1fr) var(--ag-canvas-w, 780px) !important;
     }
 }
 

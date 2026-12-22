@@ -3412,6 +3412,9 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                             }
                         }
                     }
+                    if (eventName === "reply_ready" && typeof payload.reply === "string") {
+                        window.dispatchEvent(new CustomEvent("forma:reply-ready", { detail: { text: payload.reply, chatId, incognito } }));
+                    }
                     if (eventName === "final") finalData = payload;
                     if (eventName === "error") throw new Error(payload.error || "Ошибка");
                     separator = streamBuffer.indexOf("\n\n");
@@ -4079,10 +4082,6 @@ const canvasFrame = document.getElementById("agCanvasFrame");
 const canvasConsole = document.getElementById("agCanvasConsole");
 const canvasEditor = document.getElementById("agCanvasEditor");
 const canvasDrawerClose = document.getElementById("agCanvasDrawerClose");
-const canvasRunBtn = document.getElementById("agCanvasRunBtn");
-const canvasCopyBtn = document.getElementById("agCanvasCopyBtn");
-const canvasDownloadBtn = document.getElementById("agCanvasDownloadBtn");
-const canvasRefineBar = document.getElementById("agCanvasRefineBar");
 let canvasState = { language: "html", source: "", title: "Canvas" };
 let canvasEventSource = null;
 let canvasSessionId = null;
@@ -4203,44 +4202,6 @@ canvasTabPreview?.addEventListener("click", () => {
     runCanvasCode();
 });
 canvasTabCode?.addEventListener("click", () => setCanvasTab("code"));
-canvasRunBtn?.addEventListener("click", () => {
-    setCanvasTab("preview");
-    runCanvasCode();
-});
-canvasCopyBtn?.addEventListener("click", async () => {
-    try {
-        await navigator.clipboard.writeText(canvasEditor?.value || canvasState.source || "");
-        canvasCopyBtn.innerHTML = '<i class="fa-solid fa-check"></i><span>Скопировано</span>';
-        setTimeout(() => {
-            canvasCopyBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать</span>';
-        }, 1400);
-    } catch {
-        showToast("Браузер не разрешил копирование.");
-    }
-});
-canvasDownloadBtn?.addEventListener("click", () => {
-    const extMap = { javascript: "js", typescript: "ts", python: "py", htm: "html", bash: "sh", powershell: "ps1" };
-    const ext = extMap[canvasState.language] || canvasState.language || "txt";
-    const blob = new Blob([canvasEditor?.value || canvasState.source || ""], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `forma-canvas.${ext}`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
-canvasRefineBar?.addEventListener("click", (e) => {
-    const pill = e.target.closest(".ag-canvas-refine-pill");
-    if (!pill) return;
-    const prompt = pill.dataset.refinePrompt || "";
-    const codeText = (canvasEditor?.value || canvasState.source || "").trim();
-    if (!prompt || !codeText) return;
-    if (isChatGenerating(activeId)) {
-        showToast("Дождитесь окончания текущей генерации.");
-        return;
-    }
-    sendMessage(`${prompt}:\n\`\`\`${canvasState.language}\n${codeText.slice(0, 10000)}\n\`\`\``);
-});
 document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && document.body.classList.contains("canvas-drawer-open")) {
         closeCanvasDrawer();

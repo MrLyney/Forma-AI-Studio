@@ -880,7 +880,7 @@ RULES:
         }
     }
 
-    async function generateCanvasEdit({ code = "", language = "html", instruction = "", history = [], responseLanguage = "ru" } = {}) {
+    async function generateCanvasEdit({ code = "", language = "html", instruction = "", history = [], responseLanguage = "ru", model = "", candidateModels = null } = {}) {
         if (!ai) {
             return { explanation: "Demo mode: Gemini API key is not configured.", updatedCode: "" };
         }
@@ -906,7 +906,7 @@ ${safeCode}
 User instruction:
 ${safeInstruction}
 
-Return a JSON object with:
+Return ONLY a valid JSON object with keys:
 - "explanation": 1-3 short crisp sentences in ${langName} explaining what you changed or answering the user's question.
 - "updatedCode": the FULL updated ${language} code ready to run cleanly (or "" if the user only asked a question without requesting code changes). Do NOT wrap updatedCode in markdown backticks.`;
 
@@ -919,32 +919,66 @@ Return a JSON object with:
             required: ["explanation", "updatedCode"]
         };
 
-        try {
-            const response = await runWithKeyPool((c) => c.models.generateContent({
-                model: defaultModel,
-                contents: promptText,
-                config: {
-                    temperature: 0.25,
-                    responseMimeType: "application/json",
-                    responseSchema: canvasSchema,
-                    maxOutputTokens: 8192,
-                    thinkingConfig: { thinkingBudget: 0 }
+        const rawList = Array.isArray(candidateModels) && candidateModels.length
+            ? candidateModels
+            : [model || defaultModel, ...getFallbackModels(model || defaultModel)];
+        const candidates = rawList.filter((m, idx, arr) => m && arr.indexOf(m) === idx && !unavailableModels.has(m) && !isModelCoolingDown(m));
+        if (!candidates.length) candidates.push(model || defaultModel);
+
+        const parseCanvasPayload = (rawText = "") => {
+            const cleaned = String(rawText || "").trim();
+            if (!cleaned) return null;
+            try {
+                return JSON.parse(cleaned);
+            } catch {
+                const jsonMatch = cleaned.match(/\{[\s\S]*"(?:explanation|updatedCode)"[\s\S]*\}/);
+                if (jsonMatch) {
+                    try { return JSON.parse(jsonMatch[0]); } catch {}
                 }
-            }));
-            const raw = String(response?.text || "").trim();
-            const parsed = JSON.parse(raw);
-            let updatedCode = String(parsed?.updatedCode || "").trim();
-            updatedCode = updatedCode.replace(/^```[\w-]*\r?\n/, "").replace(/\r?\n```$/, "");
-            return {
-                explanation: String(parsed?.explanation || "").trim() || "Готово.",
-                updatedCode
-            };
-        } catch (err) {
-            return {
-                explanation: userFacingGeminiError ? userFacingGeminiError(err) : (err?.message || "Ошибка обновления кода"),
-                updatedCode: ""
-            };
+                const fenceMatch = cleaned.match(/```(?:[\w+-]+)?\r?\n([\s\S]*?)```/);
+                if (fenceMatch) {
+                    const before = cleaned.slice(0, fenceMatch.index).trim();
+                    return { explanation: before || "Готово.", updatedCode: fenceMatch[1].trim() };
+                }
+                return { explanation: cleaned.slice(0, 600), updatedCode: "" };
+            }
+        };
+
+        let lastErr = null;
+        for (const candidateModel of candidates) {
+            const isGemma = /^gemma-/i.test(candidateModel);
+            try {
+                const response = await runWithKeyPool((c) => c.models.generateContent({
+                    model: candidateModel,
+                    contents: promptText,
+                    config: isGemma
+                        ? { temperature: 0.25, maxOutputTokens: 8192 }
+                        : {
+                            temperature: 0.25,
+                            responseMimeType: "application/json",
+                            responseSchema: canvasSchema,
+                            maxOutputTokens: 8192,
+                            thinkingConfig: { thinkingBudget: 0 }
+                        }
+                }));
+                const parsed = parseCanvasPayload(response?.text || "");
+                if (!parsed) continue;
+                let updatedCode = String(parsed.updatedCode || "").trim();
+                updatedCode = updatedCode.replace(/^```[\w-]*\r?\n/, "").replace(/\r?\n```$/, "");
+                return {
+                    explanation: String(parsed.explanation || "").trim() || "Готово.",
+                    updatedCode,
+                    model: candidateModel
+                };
+            } catch (err) {
+                lastErr = err;
+                markModelFailure(candidateModel, String(err?.message || ""));
+            }
         }
+        return {
+            explanation: lastErr ? `Не удалось применить правку: ${String(lastErr.message || "ошибка модели").slice(0, 140)}` : "Не удалось получить ответ от модели.",
+            updatedCode: ""
+        };
     }
 
     async function generateSidePanelExtras({ userMessage = "", assistantReply = "", sources = [], language = "ru", intent = {} } = {}) {

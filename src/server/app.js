@@ -2325,11 +2325,25 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
     const responseLanguage = ["ru", "uk", "en"].includes(String(req.body?.languageUi || "").toLowerCase())
         ? String(req.body.languageUi).toLowerCase()
         : "ru";
+    const rawModelReq = typeof req.body?.model === "string" ? req.body.model.trim() : "";
+    const prefModel = req.user.preferences.model || MODEL;
+    const requestedModel = rawModelReq === "auto"
+        ? "auto"
+        : (MODEL_NAME_PATTERN.test(rawModelReq) ? rawModelReq : (prefModel || "auto"));
     if (!instruction) return res.status(400).json({ error: "Опишите, что нужно изменить в Canvas." });
     if (!llmService.isConfigured()) {
         return res.json({ explanation: "Демо-режим: подключите GEMINI_API_KEY, чтобы редактировать код с ИИ.", updatedCode: "" });
     }
-    const result = await llmService.generateCanvasEdit({ code, language, instruction, history, responseLanguage });
+    const availableModels = requestedModel === "auto" ? await llmService.getCachedAvailableModels() : [];
+    const routing = llmService.selectOptimalResources(instruction, [], availableModels, MODEL, requestedModel, "eco", false, {});
+    const candidateModels = llmService.getCandidateQueue({
+        autoModel: requestedModel === "auto",
+        requestModel: routing.model,
+        showThinking: false,
+        fallbackModel: MODEL
+    });
+    recordGeminiUsageCall(1);
+    const result = await llmService.generateCanvasEdit({ code, language, instruction, history, responseLanguage, model: routing.model, candidateModels });
     res.json(result);
 });
 
@@ -3618,6 +3632,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             if (clientAborted || res.destroyed || res.writableEnded) {
                 return res.end();
             }
+            sendEvent("reply_ready", { reply });
             if (
                 searchRequest
                 && !isContinuation
@@ -4081,7 +4096,6 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <button type="button" class="ag-canvas-tab" id="agCanvasTabDiff" role="tab" aria-selected="false" hidden><i class="fa-solid fa-code-compare"></i><span>Изменения</span></button>
             </div>
             <div class="ag-canvas-head-actions">
-                <button type="button" class="ag-canvas-icon-btn" id="agCanvasSplitBtn" aria-pressed="false" title="Превью и код рядом" aria-label="Превью и код рядом"><i class="fa-solid fa-table-columns"></i></button>
                 <button type="button" class="ag-canvas-icon-btn" id="agCanvasAiBtn" aria-pressed="false" title="Ассистент Canvas" aria-label="Ассистент Canvas"><i class="fa-solid fa-wand-magic-sparkles"></i><span>ИИ</span></button>
                 <button type="button" class="ag-image-drawer-close" id="agCanvasDrawerClose" aria-label="Закрыть Canvas" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
             </div>
@@ -4110,28 +4124,17 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
             <aside class="ag-canvas-ai-pane" id="agCanvasAiPane" hidden>
                 <div class="ag-canvas-ai-head">
                     <strong>Ассистент Canvas</strong>
-                    <span class="ag-canvas-ai-badge">Эконом</span>
+                    <button type="button" class="ag-canvas-ai-close" id="agCanvasAiClose" aria-label="Скрыть ассистента" title="Скрыть"><i class="fa-solid fa-xmark"></i></button>
                 </div>
                 <div class="ag-canvas-ai-messages" id="agCanvasAiMessages">
-                    <p class="ag-canvas-ai-empty">Опишите правку кода (цвета, логика, анимация, адаптив) — я изменю только этот фрагмент и покажу отличия.</p>
+                    <p class="ag-canvas-ai-empty">Опишите правку кода (цвета, логика, анимация, адаптив) — изменю фрагмент и покажу отличия.</p>
                 </div>
                 <form class="ag-canvas-ai-form" id="agCanvasAiForm">
-                    <textarea id="agCanvasAiInput" rows="2" maxlength="1500" placeholder="Что изменить в коде?"></textarea>
+                    <textarea id="agCanvasAiInput" rows="1" maxlength="1500" placeholder="Опишите правку кода…"></textarea>
                     <button type="submit" class="ag-canvas-ai-send" id="agCanvasAiSend" title="Применить правку" aria-label="Применить правку"><i class="fa-solid fa-arrow-up"></i></button>
                 </form>
             </aside>
         </div>
-        <div class="ag-canvas-refine-bar" id="agCanvasRefineBar">
-            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Исправь возможные ошибки и баги в этом коде, сохранив функциональность"><i class="fa-solid fa-wrench"></i><span>Исправить</span></button>
-            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Улучши визуальный дизайн, отступы, типографику и интерактивность этого интерфейса"><i class="fa-solid fa-wand-magic-sparkles"></i><span>Улучшить UI</span></button>
-            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Сделай интерфейс полностью адаптивным для мобильных экранов и планшетов"><i class="fa-solid fa-mobile-screen"></i><span>Адаптив</span></button>
-            <button type="button" class="ag-canvas-refine-pill" data-refine-prompt="Сделай код компактнее и чище без потери возможностей"><i class="fa-solid fa-compress"></i><span>Сократить</span></button>
-        </div>
-        <footer class="ag-image-drawer-foot ag-canvas-foot">
-            <button type="button" class="settings-action-btn" id="agCanvasRunBtn"><i class="fa-solid fa-play"></i><span>Обновить</span></button>
-            <button type="button" class="settings-action-btn" id="agCanvasCopyBtn"><i class="fa-regular fa-copy"></i><span>Копировать</span></button>
-            <button type="button" class="settings-action-btn" id="agCanvasDownloadBtn"><i class="fa-solid fa-download"></i><span>Скачать</span></button>
-        </footer>
     </aside>
 </div>
 <div class="ag-drop-overlay" id="agDropOverlay" hidden aria-hidden="true">

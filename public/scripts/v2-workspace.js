@@ -392,7 +392,11 @@
         ttsSpeaking = false;
         ttsText = "";
         ttsStartedAt = 0;
-        try { window.speechSynthesis?.cancel(); } catch {}
+        try {
+            if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) {
+                window.speechSynthesis.cancel();
+            }
+        } catch {}
     }
 
     function disableHandsFree() {
@@ -642,8 +646,10 @@
         }
     }
 
-    window.addEventListener("forma:reply-complete", (ev) => {
-        const clean = String(ev.detail?.text || "")
+    let lastSpokenReplyKey = "";
+
+    function cleanTextForSpeech(rawText) {
+        return String(rawText || "")
             .replace(/```[\s\S]*?```/g, " ")
             .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
             .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
@@ -651,19 +657,30 @@
             .replace(/\s+/g, " ")
             .trim()
             .slice(0, 1400);
+    }
 
-        // Learn true conversation language from Gemini reply for next SpeechRecognition turn
-        if (clean && !pinnedVoiceLang) {
+    function speakAssistantReply(ev, { isEarlyReady = false } = {}) {
+        const clean = cleanTextForSpeech(ev.detail?.text || "");
+        if (!clean) {
+            if (!isEarlyReady && handsFreeEnabled) scheduleListenRestart(180);
+            return;
+        }
+        if (!isEarlyReady && !pinnedVoiceLang) {
             const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
             const detectedReplyLang = detectVoiceSpeechLang(clean, detectedVoiceLang || uiLang);
             detectedVoiceLang = detectedReplyLang;
             updateVoiceLangBadge(detectedReplyLang);
         }
-
         if (!handsFreeEnabled || !("speechSynthesis" in window)) return;
-        if (!clean) {
-            scheduleListenRestart(220);
+        const replyKey = `${ev.detail?.chatId || ""}:${clean.slice(0, 96)}`;
+        if (lastSpokenReplyKey === replyKey) {
+            if (!isEarlyReady) lastSpokenReplyKey = "";
             return;
+        }
+        lastSpokenReplyKey = replyKey;
+        if (!isEarlyReady) {
+            // Reset key cleanly if reply_ready hadn't started it
+            setTimeout(() => { if (lastSpokenReplyKey === replyKey) lastSpokenReplyKey = ""; }, 2000);
         }
         stopActiveRecognition();
         cancelTts();
@@ -682,7 +699,7 @@
                 ttsStartedAt = 0;
                 stopActiveRecognition();
                 if (handsFreeEnabled && !isCurrentlyGenerating()) {
-                    scheduleListenRestart(220);
+                    scheduleListenRestart(180);
                 }
             };
             utter.onend = finishPlayback;
@@ -692,21 +709,25 @@
                 if (handsFreeEnabled && ttsSpeaking) {
                     startHandsFreeListen({ bargeIn: true });
                 }
-            }, 240);
+            }, 220);
         } catch {
             ttsSpeaking = false;
             ttsText = "";
-            if (handsFreeEnabled) scheduleListenRestart(260);
+            if (handsFreeEnabled) scheduleListenRestart(220);
         }
-    });
+    }
+
+    window.addEventListener("forma:reply-ready", (ev) => speakAssistantReply(ev, { isEarlyReady: true }));
+    window.addEventListener("forma:reply-complete", (ev) => speakAssistantReply(ev, { isEarlyReady: false }));
 
     const recoverVoiceAfterStop = () => {
         if (!handsFreeEnabled) return;
+        lastSpokenReplyKey = "";
         cancelTts();
         stopActiveRecognition();
         lastVoiceSubmitText = "";
         lastVoiceSubmitAt = 0;
-        scheduleListenRestart(240);
+        scheduleListenRestart(200);
     };
     window.addEventListener("forma:reply-aborted", recoverVoiceAfterStop);
     window.addEventListener("forma:reply-error", recoverVoiceAfterStop);

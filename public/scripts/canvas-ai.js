@@ -1,10 +1,9 @@
 /**
- * Forma AI Studio v2.0.0 — Canvas AI Sidebar, Diff View, Split-Screen, & Edge Resizer
+ * Forma AI Studio v2.2.0 — Canvas AI Assistant, Diff View, & Left-Edge Resizer
  */
 (() => {
     const drawer = document.getElementById("agCanvasDrawer");
     const resizer = document.getElementById("agCanvasResizer");
-    const editor = document.getElementById("agCanvasEditor");
     const tabPreview = document.getElementById("agCanvasTabPreview");
     const tabCode = document.getElementById("agCanvasTabCode");
     const tabDiff = document.getElementById("agCanvasTabDiff");
@@ -15,28 +14,30 @@
     const diffRevertBtn = document.getElementById("agCanvasDiffRevertBtn");
     const previewPane = document.getElementById("agCanvasPreviewPane");
     const codePane = document.getElementById("agCanvasCodePane");
-    const splitBtn = document.getElementById("agCanvasSplitBtn");
     const aiBtn = document.getElementById("agCanvasAiBtn");
+    const aiCloseBtn = document.getElementById("agCanvasAiClose");
     const aiPane = document.getElementById("agCanvasAiPane");
     const aiMessages = document.getElementById("agCanvasAiMessages");
     const aiForm = document.getElementById("agCanvasAiForm");
     const aiInput = document.getElementById("agCanvasAiInput");
     const aiSend = document.getElementById("agCanvasAiSend");
-    const refineBar = document.getElementById("agCanvasRefineBar");
     if (!drawer) return;
 
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     const CANVAS_WIDTH_KEY = "forma_canvas_width";
-    const MIN_CANVAS_W = 440;
-    const DEFAULT_CANVAS_W = 580;
+    const MIN_CANVAS_W = 420;
+    const DEFAULT_CANVAS_W = 640;
 
-    let canvasHistory = [];
     let pendingBeforeCode = "";
     let pendingAfterCode = "";
+    let canvasHistory = [];
     let aiBusy = false;
 
     function clampWidth(raw) {
-        const maxW = Math.max(MIN_CANVAS_W + 80, Math.floor(window.innerWidth * 0.82));
+        const sidebarCollapsed = document.body.classList.contains("sidebar-collapsed");
+        const sidebarW = sidebarCollapsed ? 0 : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ag-sidebar-w")) || 272);
+        const maxAvail = Math.max(MIN_CANVAS_W + 60, window.innerWidth - sidebarW - 280);
+        const maxW = Math.min(Math.floor(window.innerWidth * 0.85), maxAvail);
         return Math.max(MIN_CANVAS_W, Math.min(maxW, Math.round(Number(raw) || DEFAULT_CANVAS_W)));
     }
 
@@ -53,7 +54,14 @@
         if (saved) applyCanvasWidth(saved, false);
     } catch {}
 
-    // Left-edge drag resize for Canvas drawer
+    window.addEventListener("resize", () => {
+        if (document.body.classList.contains("canvas-drawer-open")) {
+            const cur = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ag-canvas-w")) || DEFAULT_CANVAS_W;
+            applyCanvasWidth(cur, false);
+        }
+    });
+
+    // Left-edge drag resize for Canvas drawer (mirrors main sidebar resizer)
     if (resizer) {
         let startX = 0;
         let startW = DEFAULT_CANVAS_W;
@@ -81,40 +89,28 @@
         resizer.addEventListener("dblclick", () => applyCanvasWidth(DEFAULT_CANVAS_W, true));
     }
 
-    // Split View (Preview + Code side by side)
-    splitBtn?.addEventListener("click", () => {
-        const next = !drawer.classList.contains("is-split");
-        drawer.classList.toggle("is-split", next);
-        splitBtn.classList.toggle("is-active", next);
-        splitBtn.setAttribute("aria-pressed", String(next));
-        if (next) {
-            if (diffPane) diffPane.hidden = true;
-            if (previewPane) previewPane.hidden = false;
-            if (codePane) codePane.hidden = false;
-            applyCanvasWidth(Math.max(760, drawer.getBoundingClientRect().width), false);
-            window.formaCanvasBridge?.getTabSwitchers?.().runCanvasCode?.();
-        } else {
-            tabPreview?.click();
+    function setAiPaneOpen(open) {
+        if (!aiPane) return;
+        aiPane.hidden = !open;
+        aiBtn?.classList.toggle("is-active", open);
+        aiBtn?.setAttribute("aria-pressed", String(open));
+        if (open) {
+            const curW = drawer.getBoundingClientRect().width || DEFAULT_CANVAS_W;
+            if (curW < 760) applyCanvasWidth(Math.min(820, window.innerWidth - 340), false);
+            aiInput?.focus();
         }
-    });
+    }
 
-    // AI Sidebar Toggle inside Canvas
     aiBtn?.addEventListener("click", () => {
         if (window.formaUser?.isGuest) {
             window.formaShowToast?.("Ассистент Canvas доступен после входа в аккаунт.");
             window.dispatchEvent(new CustomEvent("forma:require-account"));
             return;
         }
-        const nextOpen = Boolean(aiPane?.hidden);
-        if (aiPane) aiPane.hidden = !nextOpen;
-        aiBtn.classList.toggle("is-active", nextOpen);
-        aiBtn.setAttribute("aria-pressed", String(nextOpen));
-        if (nextOpen) {
-            const curW = drawer.getBoundingClientRect().width || DEFAULT_CANVAS_W;
-            if (curW < 760) applyCanvasWidth(780, false);
-            aiInput?.focus();
-        }
+        setAiPaneOpen(Boolean(aiPane?.hidden));
     });
+
+    aiCloseBtn?.addEventListener("click", () => setAiPaneOpen(false));
 
     function computeLineDiff(beforeStr, afterStr) {
         const a = String(beforeStr || "").split(/\r?\n/);
@@ -153,9 +149,7 @@
         const ops = computeLineDiff(pendingBeforeCode, pendingAfterCode);
         const added = ops.filter((o) => o.type === "add").length;
         const removed = ops.filter((o) => o.type === "del").length;
-        if (diffSummary) {
-            diffSummary.textContent = `+${added} / -${removed}`;
-        }
+        if (diffSummary) diffSummary.textContent = `+${added} / -${removed}`;
         if (diffView) {
             diffView.replaceChildren();
             ops.forEach((op) => {
@@ -171,8 +165,6 @@
             });
         }
         if (tabDiff) tabDiff.hidden = false;
-        drawer.classList.remove("is-split");
-        splitBtn?.classList.remove("is-active");
         if (previewPane) previewPane.hidden = true;
         if (codePane) codePane.hidden = true;
         if (diffPane) diffPane.hidden = false;
@@ -190,7 +182,6 @@
 
     tabDiff?.addEventListener("click", () => {
         if (!diffPane) return;
-        drawer.classList.remove("is-split");
         if (previewPane) previewPane.hidden = true;
         if (codePane) codePane.hidden = true;
         diffPane.hidden = false;
@@ -215,14 +206,15 @@
         hideDiffTabAndShow("preview");
     });
 
-    function appendCanvasMsg(role, text) {
-        if (!aiMessages) return;
+    function appendCanvasMsg(role, text, extraClass = "") {
+        if (!aiMessages) return null;
         aiMessages.querySelector(".ag-canvas-ai-empty")?.remove();
         const div = document.createElement("div");
-        div.className = `ag-canvas-ai-msg ${role}`;
+        div.className = `ag-canvas-ai-msg ${role}${extraClass ? ` ${extraClass}` : ""}`;
         div.textContent = text;
         aiMessages.appendChild(div);
         aiMessages.scrollTop = aiMessages.scrollHeight;
+        return div;
     }
 
     async function runCanvasInstruction(instruction) {
@@ -239,14 +231,12 @@
         }
         aiBusy = true;
         if (aiSend) aiSend.disabled = true;
-        if (aiPane?.hidden) {
-            aiPane.hidden = false;
-            aiBtn?.classList.add("is-active");
-            aiBtn?.setAttribute("aria-pressed", "true");
-        }
+        if (aiPane?.hidden) setAiPaneOpen(true);
         appendCanvasMsg("user", cleanInstr);
         canvasHistory.push({ role: "user", text: cleanInstr });
+        const pendingEl = appendCanvasMsg("assistant", tr("Обновляю код…"), "is-loading");
         try {
+            const activeModel = window.formaComposerState?.model || window.formaUser?.preferences?.model || "auto";
             const resp = await fetch("/api/canvas/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -255,19 +245,22 @@
                     code: currentCode,
                     language: state?.language || "html",
                     history: canvasHistory.slice(-8),
+                    model: activeModel,
                     languageUi: typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru"
                 })
             });
             const data = await resp.json().catch(() => ({}));
             if (!resp.ok) throw new Error(data.error || tr("Ошибка выполнения запроса."));
             const replyText = data.explanation || tr("Готово.");
+            pendingEl?.remove();
             appendCanvasMsg("assistant", replyText);
             canvasHistory.push({ role: "assistant", text: replyText });
             if (data.updatedCode && data.updatedCode.trim() && data.updatedCode.trim() !== currentCode.trim()) {
                 showDiffView(currentCode, data.updatedCode);
-                bridge?.setCode(data.updatedCode, { runPreview: false });
+                bridge?.setCode(data.updatedCode, { runPreview: true });
             }
         } catch (err) {
+            pendingEl?.remove();
             appendCanvasMsg("assistant", err?.message || tr("Ошибка"));
         } finally {
             aiBusy = false;
@@ -280,7 +273,13 @@
         const text = aiInput?.value || "";
         if (!text.trim()) return;
         aiInput.value = "";
+        aiInput.style.height = "auto";
         runCanvasInstruction(text);
+    });
+
+    aiInput?.addEventListener("input", () => {
+        aiInput.style.height = "auto";
+        aiInput.style.height = Math.min(aiInput.scrollHeight, 110) + "px";
     });
 
     aiInput?.addEventListener("keydown", (e) => {
@@ -289,15 +288,4 @@
             aiForm?.requestSubmit();
         }
     });
-
-    // Route Canvas quick refine pills through Canvas AI + Diff directly without polluting main chat!
-    refineBar?.addEventListener("click", (e) => {
-        const pill = e.target.closest(".ag-canvas-refine-pill");
-        if (!pill) return;
-        const prompt = pill.dataset.refinePrompt || pill.textContent?.trim() || "";
-        if (!prompt) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        runCanvasInstruction(prompt);
-    }, true);
 })();

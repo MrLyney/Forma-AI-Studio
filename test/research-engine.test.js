@@ -1881,3 +1881,54 @@ test("45. 6 natural human AI voice profiles (3F/3M) and Incognito 3D emblem + cl
         await rm(tempDir, { recursive: true, force: true });
     }
 });
+
+test("46. Minimal Canvas layout (no split/refine/footer/tier badge), active chat model in Canvas AI, and instant reply_ready TTS", async () => {
+    const [appSrc, llmSrc, canvasAiSrc, clientSrc, voiceSrc, themeCss, v2Css] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("src/services/llm-service.js"), "utf8"),
+        readFile(resolvePath("public/scripts/canvas-ai.js"), "utf8"),
+        readFile(resolvePath("public/scripts/gemini-client.js"), "utf8"),
+        readFile(resolvePath("public/scripts/v2-workspace.js"), "utf8"),
+        readFile(resolvePath("public/styles/theme-polish.css"), "utf8"),
+        readFile(resolvePath("public/styles/v2-features.css"), "utf8")
+    ]);
+    assert.doesNotMatch(appSrc, /id="agCanvasSplitBtn"/);
+    assert.doesNotMatch(appSrc, /id="agCanvasRefineBar"/);
+    assert.doesNotMatch(appSrc, /ag-canvas-foot/);
+    assert.doesNotMatch(appSrc, /ag-canvas-ai-badge/);
+    assert.match(appSrc, /id="agCanvasAiClose"/);
+    assert.match(appSrc, /sendEvent\("reply_ready",\s*\{\s*reply\s*\}\)/);
+    assert.match(clientSrc, /eventName === "reply_ready"/);
+    assert.match(clientSrc, /forma:reply-ready/);
+    assert.match(voiceSrc, /forma:reply-ready/);
+    assert.match(voiceSrc, /speakAssistantReply/);
+    assert.match(themeCss, /body\.canvas-drawer-open:not\(\.sidebar-collapsed\)\s+\.app\s*\{[^}]*var\(--ag-canvas-w/);
+    assert.match(v2Css, /\.ag-canvas-drawer\s*\{[^}]*width:\s*100%/);
+    assert.doesNotMatch(llmSrc, /userFacingGeminiError/);
+    assert.match(canvasAiSrc, /model:\s*activeModel/);
+
+    const { createLlmService } = await import("../src/services/llm-service.js");
+    let usedModel = "";
+    const svc = createLlmService({
+        client: {
+            models: {
+                generateContent: async ({ model }) => {
+                    usedModel = model;
+                    return { text: JSON.stringify({ explanation: "Updated color", updatedCode: "<div>ok</div>" }) };
+                }
+            }
+        },
+        defaultModel: "gemini-3.5-flash-lite"
+    });
+    const res = await svc.generateCanvasEdit({
+        code: "<div>old</div>",
+        language: "html",
+        instruction: "Update div",
+        responseLanguage: "en",
+        model: "gemini-3.8-flash",
+        candidateModels: ["gemini-3.8-flash"]
+    });
+    assert.equal(usedModel, "gemini-3.8-flash");
+    assert.equal(res.explanation, "Updated color");
+    assert.equal(res.updatedCode, "<div>ok</div>");
+});
