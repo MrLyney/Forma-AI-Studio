@@ -757,8 +757,8 @@ ${chatBlocks.join("\n\n")}
     async function generateSidePanelArticle({ userMessage = "", assistantReply = "", sources = [], language = "auto" } = {}) {
         if (!ai || !Array.isArray(sources) || !sources.length) return "";
         try {
-            const digest = sources.slice(0, 4).map((s, idx) => {
-                const body = String(s.pageExcerpt || s.snippet || "").replace(/\s+/g, " ").trim().slice(0, 850);
+            const digest = sources.slice(0, 6).map((s, idx) => {
+                const body = String(s.pageExcerpt || s.snippet || "").replace(/\s+/g, " ").trim().slice(0, 1400);
                 return `[${idx + 1}] ${s.title || s.domain || "Source"} (${s.domain || ""}${s.publishedAt ? `, ${String(s.publishedAt).slice(0, 10)}` : ""})\n${body}`;
             }).join("\n\n");
             const inferredLang = ["en", "uk", "ru"].includes(language)
@@ -766,34 +766,34 @@ ${chatBlocks.join("\n\n")}
                 : (/[іїєґ]/i.test(userMessage) ? "uk" : /[а-яё]/i.test(userMessage) ? "ru" : "en");
 
             const promptText = inferredLang === "en"
-                ? `Write a concise, well-structured overview article for the right-hand reader panel in Forma AI Studio (displayed right below the image carousel).
+                ? `Write a rich, thorough, magazine-grade overview article for the right-hand reader panel in Forma AI Studio (displayed right below the image carousel).
 
 User question: "${String(userMessage || "").slice(0, 300)}"
-Main chat answer (keep consistent): "${String(assistantReply || "").slice(0, 900)}"
+Main chat answer (keep consistent): "${String(assistantReply || "").slice(0, 1200)}"
 
 Verified sources:
-${digest.slice(0, 3600)}
+${digest.slice(0, 7200)}
 
 STRICT RULES:
 1. Write 100% in ENGLISH (headings, paragraphs, bullet points). NEVER switch to Russian.
-2. WRITE IN YOUR OWN WORDS: DO NOT copy-paste raw Steam descriptions, "AppID:" metadata lines, or raw scraped UI text verbatim. Paraphrase and synthesize clearly.
-3. Rely ONLY on verified facts from the sources above — never invent or guess gameplay, dates, studios, or details.
-4. Format cleanly (~180–300 words): 2–3 informative ### subheadings, natural prose in your own words, and a compact bullet list of key facts.
+2. WRITE IN YOUR OWN WORDS: DO NOT copy-paste raw Steam descriptions, "AppID:" metadata lines, or raw scraped UI text verbatim. Paraphrase cleanly like a knowledgeable human editor.
+3. Rely ONLY on verified facts from the sources above — never invent or guess gameplay, dates, studios, prices, or metrics.
+4. Make the article genuinely rich and informative (~400–650 words): split into **4–6 meaningful thematic ### sections** tailored to the subject (e.g., Concept & Story/Overview, Core Mechanics or Architecture, Key Features & Details, Interesting Facts & Nuances, Specs/Requirements or Takeaways), with readable paragraphs and concise bullet points.
 5. Keep inline citations minimal: use at most 2–3 total source references ([1], [2], [3]) across the ENTIRE article (never put [1] at the end of every bullet point or stack [1][2][3] together). Do NOT include markdown images (![...]) inside the article text.
 6. Strict quote & number gate: never invent verbatim quotes ("..."), fake doc blocks (\`\`\`text), or unverified numbers not present in the sources above, and never repeat paragraphs or mix entities.`
-                : `Ты пишешь развёрнутый обзорный материал для правой боковой панели Forma AI Studio (рядом с каруселью изображений).
+                : `Ты пишешь насыщенный, глубокий обзорный материал для правой боковой панели Forma AI Studio (под каруселью изображений).
 
 Запрос пользователя: "${String(userMessage || "").slice(0, 300)}"
-Краткий ответ в чате (для согласованности): "${String(assistantReply || "").slice(0, 900)}"
+Основной ответ в чате (для согласованности): "${String(assistantReply || "").slice(0, 1200)}"
 
 Подтверждённые источники:
-${digest.slice(0, 3600)}
+${digest.slice(0, 7200)}
 
 СТРОГИЕ ПРАВИЛА:
-1. Пиши ЦЕЛИКОМ на ${inferredLang === "uk" ? "украинском" : "русском"} языке (весь текст, подзаголовки и факты; переводи и адаптируй англоязычные факты естественно).
-2. ПЕРЕСКАЗЫВАЙ СВОИМИ СЛОВАМИ: КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО копировать предложения с сайтов/Steam дословно или вставлять технические строки вроде "AppID:", сырые списки тегов и куски английского описания.
+1. Пиши ЦЕЛИКОМ на ${inferredLang === "uk" ? "украинском" : "русском"} языке (весь текст, подзаголовки и факты; переводи и адаптируй англоязычные сведения естественно).
+2. ПЕРЕСКАЗЫВАЙ СВОИМИ СЛОВАМИ: КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО дословно копировать описания со страниц/Steam или вставлять технические строки вроде "AppID:", сырые списки тегов и куски английского текста.
 3. Опирайся ТОЛЬКО на факты из приведённых источников — ничего не выдумывай и не додумывай; если какой-то детали нет в источниках, не придумывай её.
-4. Оформи как аккуратную читаемую мини-статью (180–300 слов): 2–3 логичных подзаголовка ###, живые понятные абзацы своими словами и короткий список ключевых фактов.
+4. Сделай материал по-настоящему информативным и содержательным (примерно 400–650 слов): разбей на **4–6 осмысленных тематических разделов ###** по сути темы (например: «Общая концепция и идея», «Ключевые механики и особенности», «Технические детали и платформы», «Интересные факты и контекст», «Итоги и кому подойдёт»), сочетай живые абзацы и аккуратные маркированные пункты.
 5. Не загромождай текст ссылками: ставь суммарно не более 2–3 инлайновых ссылок ([1], [2], [3]) на ВСЮ статью (никогда не ставь [1] в конце каждого пункта списка и не лепи несколько ссылок подряд [1][2]). Не вставляй Markdown-картинки (![...]) внутрь текста — галерея уже показана сверху над статьёй.
 6. Жёсткий гейт на цитаты и дубли: запрещено выдумывать прямые цитаты в кавычках, \`\`\`text-блоки «под документацию» или цифры, которых нет в источниках; не дублируй абзацы и не смешивай разные проекты.`;
 
@@ -801,12 +801,12 @@ ${digest.slice(0, 3600)}
                 model: defaultModel,
                 contents: promptText,
                 config: {
-                    temperature: 0.35,
-                    maxOutputTokens: 900
+                    temperature: 0.38,
+                    maxOutputTokens: 1800
                 }
             }));
             const out = String(response?.text || "").replace(/!\[[^\]]*\]\([^)]+\)/g, "").trim();
-            return out.slice(0, 5000);
+            return out.slice(0, 9000);
         } catch (err) {
             console.error("Side panel article generation failed:", err?.message || err);
             return "";

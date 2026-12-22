@@ -2432,113 +2432,11 @@ app.patch("/api/chats/:id/variant", async (req, res) => {
     res.json({ chat: updatedChat });
 });
 
-async function saveSharedChatSnapshot(shareId, payload) {
-    if (supabaseStore?.client) {
-        const { error } = await supabaseStore.client.from("forma_histories").upsert({
-            owner: `share-${shareId}`,
-            user_id: null,
-            version: randomUUID(),
-            chats: [payload],
-            expires_ms: null,
-            updated_at: new Date().toISOString()
-        }, { onConflict: "owner" });
-        if (error) throw error;
-        return;
-    }
-    const shareDir = join(DATA_DIRECTORY, "shares");
-    await mkdir(shareDir, { recursive: true });
-    const file = join(shareDir, `${shareId}.json`);
-    const tmp = `${file}.tmp`;
-    await writeFile(tmp, JSON.stringify(payload, null, 2), "utf8");
-    await rename(tmp, file);
+function wantsDialogCopyFile(text) {
+    const s = String(text || "").trim();
+    if (!s || s.length > 600) return false;
+    return /(?:(?:сделай|создай|дай|скинь|выгрузи|сохрани|экспортируй|подготовь|скачать)\w*\s+(?:\S+\s+){0,3}(?:копи[юя]|экспорт|стенограмм\w*|переписк\w*|лог|резервную\s+копию)\s+(?:\S+\s+){0,2}(?:диалог\w*|чат\w*|переписк\w*|разговор\w*|истори\w*)|(?:копи[юя]|экспорт)\s+(?:этот\s+|текущий\s+|этого\s+|текущего\s+)?(?:диалог\w*|чат\w*|переписк\w*)|export\s+(?:this\s+)?(?:chat|dialog|conversation)|save\s+(?:chat|conversation)\s+as\s+file)/iu.test(s);
 }
-
-async function loadSharedChatSnapshot(shareId) {
-    if (!/^[a-zA-Z0-9_-]{6,48}$/.test(String(shareId || ""))) return null;
-    if (supabaseStore?.client) {
-        const { data } = await supabaseStore.client.from("forma_histories")
-            .select("chats")
-            .eq("owner", `share-${shareId}`)
-            .maybeSingle();
-        return Array.isArray(data?.chats) ? data.chats[0] || null : null;
-    }
-    try {
-        const raw = await readFile(join(DATA_DIRECTORY, "shares", `${shareId}.json`), "utf8");
-        return JSON.parse(raw);
-    } catch {
-        return null;
-    }
-}
-
-app.post("/api/chats/:id/share", async (req, res) => {
-    const chatId = req.params.id;
-    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
-    const allChats = await loadChats(req.user.id);
-    const chat = allChats.find((c) => c.id === chatId);
-    if (!chat || !chat.messages.length) {
-        return res.status(404).json({ error: "Диалог пуст или не найден." });
-    }
-    const shareId = randomBytes(9).toString("base64url");
-    const snapshot = {
-        shareId,
-        title: String(chat.title || "Диалог Forma").slice(0, 80),
-        sharedAt: Date.now(),
-        author: req.user.isGuest ? "Гость" : (req.user.username || "Forma User"),
-        messages: chat.messages.slice(-100).map((m) => ({
-            role: m.role === "assistant" ? "assistant" : "user",
-            text: String(m.text || "").slice(0, 32000),
-            ...(m.routedModel ? { routedModel: m.routedModel } : {})
-        }))
-    };
-    try {
-        await saveSharedChatSnapshot(shareId, snapshot);
-        res.status(201).json({ shareId, url: `/share/${shareId}` });
-    } catch (error) {
-        console.error("Share failed:", error.message);
-        res.status(500).json({ error: "Не удалось создать публичную ссылку." });
-    }
-});
-
-app.get("/share/:shareId", async (req, res) => {
-    const snapshot = await loadSharedChatSnapshot(req.params.shareId);
-    if (!snapshot) {
-        return res.status(404).type("html").send(`<!doctype html><html lang="ru" data-theme="dark"><head><meta charset="utf-8"><title>Ссылка не найдена · Forma AI</title><link rel="stylesheet" href="/static/styles/theme-polish.css?v=65"></head><body class="share-page"><main class="share-empty"><h1>Диалог не найден</h1><p>Публичная ссылка устарела или была удалена.</p><a class="settings-action-btn" href="/">Открыть Forma AI Studio</a></main></body></html>`);
-    }
-    const safeTitle = String(snapshot.title || "Forma AI Studio").replace(/[<>&"]/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" }[ch]));
-    const safeJson = JSON.stringify(snapshot).replace(/</g, "\\u003c");
-    return res.type("html").send(`<!doctype html>
-<html lang="ru" data-theme="dark">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>${safeTitle} · Forma AI Studio</title>
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
-<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
-<link rel="stylesheet" href="/vendor/highlight/styles/github-dark.min.css">
-<link rel="stylesheet" href="/vendor/katex/katex.min.css">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=65">
-</head>
-<body class="share-page">
-<header class="share-topbar">
-    <a class="brand" href="/"><span class="brand-icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span class="brand-name">forma<b>.</b></span></a>
-    <h1 class="share-title">${safeTitle}</h1>
-    <div class="share-actions">
-        <button type="button" class="settings-action-btn" id="shareCopyLinkBtn"><i class="fa-solid fa-link"></i><span>Копировать ссылку</span></button>
-        <button type="button" class="settings-action-btn" id="shareThemeBtn" title="Переключить тему"><i class="fa-solid fa-circle-half-stroke"></i></button>
-        <a class="settings-action-btn" href="/"><i class="fa-solid fa-arrow-right"></i><span>Открыть студию</span></a>
-    </div>
-</header>
-<main class="share-container"><div class="messages" id="shareMessages"></div></main>
-<script id="sharePayload" type="application/json">${safeJson}</script>
-<script src="/vendor/marked/marked.umd.js" defer></script>
-<script src="/vendor/dompurify/purify.min.js" defer></script>
-<script src="/vendor/highlight/highlight.min.js" defer></script>
-<script src="/vendor/katex/katex.min.js" defer></script>
-<script src="/static/scripts/diagrams.js?v=1" defer></script>
-<script src="/static/scripts/share-viewer.js?v=1" defer></script>
-</body>
-</html>`);
-});
 
 app.post("/api/chat/compare", aiRateLimit, async (req, res) => {
     if (req.user.isGuest) return res.status(403).json({ error: "Сравнение двух моделей доступно после входа в аккаунт." });
@@ -2778,7 +2676,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const fileGenInstruction = !req.user.isGuest
             ? `\n\nСОЗДАНИЕ И ЗАПОЛНЕНИЕ ФАЙЛОВ:
 - При работе с прикреплёнными документами (.txt, .docx, .pdf) изучи структуру и задания, а при заполнении практических/учебных работ строго подчиняйся всем ограничениям пользователя (например: без символов степеней/подстрочных индексов, без визуальных таблиц, естественным языком ученика без шаблонных ИИ-фраз).
-- Только если пользователь явно просит в ТЕКУЩЕМ сообщении создать, заполнить или вернуть готовый файл для скачивания (.txt, .md, .csv, .json, .html, .doc, код и т.д.), выведи его содержимое в одном fenced-блоке \`\`\`file:<имя>\n...\n\`\`\` — он автоматически станет карточкой с предпросмотром и кнопкой скачивания. НЕ создавай \`\`\`file:... блоки по собственной инициативе и не повторяй формат прошлых сообщений, если в текущем сообщении файл не запрашивали.
+- Только если пользователь явно просит в ТЕКУЩЕМ сообщении создать, заполнить или вернуть готовый файл для скачивания (.txt, .md, .csv, .json, .html, .doc, код и т.д.), ИЛИ просит **сделать копию / экспорт / сохранить этот диалог**, выведи его содержимое в одном fenced-блоке \`\`\`file:<имя>\n...\n\`\`\` — он автоматически станет карточкой с предпросмотром и кнопкой скачивания. Для копии диалога используй имя \`forma-chat-copy.md\` (или \`.txt\`/\`.json\`, если пользователь попросил другой формат) и аккуратно включи всю переписку без потери сообщений. НЕ создавай \`\`\`file:... блоки по собственной инициативе, если файл или копию чата не запрашивали.
 - СРЕДА ТЕСТИРОВАНИЯ КОДА: старайся писать код максимально самодостаточным, чтобы его можно было сразу нажать «Запустить» и проверить прямо в Forma. Для веб-приложений (будильник, калькулятор, игра, форма, интерфейс) отдавай всё в ОДНОМ блоке \`\`\`html со встроенными <style> и <script> (без внешних CDN-ссылок и без fetch к внешним API; для звука можно использовать Web Audio API). Для Python, TypeScript, Node.js, C, C++, C#, Java, Rust, Go, PHP, Ruby, Kotlin, Swift, Dart, Scala, Lua, Perl, R, Julia, Elixir, Haskell, Zig, Bash, PowerShell, SQL пиши рабочий завершённый код со стандартным вводом/выводом без несуществующих локальных файлов.`
             : "";
 
@@ -2926,6 +2824,16 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 }
             }
 
+            let dialogCopyContext = "";
+            if (!isContinuation && !req.user.isGuest && wantsDialogCopyFile(originalUserMessage)) {
+                const fullLines = [`# ${currentChat.title || "Диалог Forma AI Studio"}`];
+                for (const m of currentChat.messages) {
+                    const who = m.role === "assistant" ? (m.routedModel ? `Forma (${m.routedModel})` : "Forma") : "Пользователь";
+                    fullLines.push(`## ${who}\n\n${String(m.text || "").trim()}`);
+                }
+                dialogCopyContext = `\n\n[ПОЛНАЯ СТЕНОГРАММА ТЕКУЩЕГО ДИАЛОГА ДЛЯ ЭКСПОРТА В ФАЙЛ]\nПользователь попросил сделать копию этого диалога. ОБЯЗАТЕЛЬНО отдай полный текст переписки внутри одного блока \`\`\`file:forma-chat-copy.md (или запрошенного формата) для скачивания в чате:\n\n${fullLines.join("\n\n---\n\n").slice(0, 60000)}`;
+            }
+
             let researchResult = { sources: [], images: [], claims: [], contextText: "", mode: "quick", verification: null };
             if (searchRequest && !isContinuation) {
                 const visionSeedQueries = hasImages && llmService.extractSearchQueriesFromImage
@@ -2978,6 +2886,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     role: "user",
                     parts: [
                         { text: generationInstruction },
+                        ...(dialogCopyContext ? [{ text: dialogCopyContext }] : []),
                         ...(directLinkContext ? [{ text: directLinkContext }] : []),
                         ...(researchResult.contextText ? [{ text: researchResult.contextText }] : []),
                         ...effectiveUserAttachments
@@ -3766,11 +3675,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
             <button class="sidebar-collapse-btn" id="sidebarCollapseBtn" type="button" title="Свернуть панель чатов" aria-label="Свернуть панель чатов" aria-expanded="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>
         </div>
         <button class="new-chat" id="newChat" type="button"><span class="new-chat-left"><i class="fa-solid fa-plus"></i><span>Новый диалог</span></span></button>
-        <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="text" autocomplete="off" placeholder="Поиск" aria-label="Поиск по диалогам и файлам"><button type="button" class="sidebar-global-kbd" id="agOpenGlobalSearch" title="Поиск по всем сообщениям (Ctrl+K)" aria-label="Глобальный поиск (Ctrl+K)">Ctrl+K</button><button type="button" class="sidebar-search-clear" id="sidebarSearchClear" aria-label="Очистить поиск" title="Очистить поиск" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
-        <div class="ag-project-strip account-feature" id="agProjectStrip" aria-label="Проекты">
-            <div class="ag-project-pills" id="agProjectPills"></div>
-            <button type="button" class="ag-project-manage-btn" id="agManageProjectsBtn" title="Проекты и инструкции" aria-label="Управление проектами"><i class="fa-solid fa-folder-plus"></i></button>
-        </div>
+        <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="text" autocomplete="off" placeholder="Поиск" aria-label="Поиск по диалогам, сообщениям и файлам"><span class="sidebar-search-kbd" id="sidebarSearchKbd" aria-hidden="true">Ctrl+K</span><button type="button" class="sidebar-search-clear" id="sidebarSearchClear" aria-label="Очистить поиск" title="Очистить поиск" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
         <div class="sidebar-tabs" role="tablist" aria-label="Разделы студии">
             <button class="sidebar-tab active" type="button" data-sidebar-tab="chats"><i class="fa-regular fa-comments"></i><span>Чаты</span></button>
             <button class="sidebar-tab" type="button" data-sidebar-tab="files"><i class="fa-regular fa-folder"></i><span>Файлы</span></button>
@@ -3821,7 +3726,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="ag-heading-pill" id="chatHeading">Новый диалог</div>
                 <div class="crumb">Studio / <strong>Новый диалог</strong></div>
             </div>
-            <div class="top-right"><div class="ag-chat-export-wrap" id="agChatExportWrap"><button type="button" class="ag-top-action-btn" id="agShareChatBtn" title="Поделиться диалогом по ссылке"><i class="fa-solid fa-share-nodes"></i><span>Поделиться</span></button><div class="ag-export-dropdown"><button type="button" class="ag-top-action-btn" id="agExportChatBtn" aria-expanded="false" aria-haspopup="menu" title="Экспорт диалога (.md / PDF)"><i class="fa-solid fa-file-export"></i><span>Экспорт</span></button><div class="ag-export-menu" id="agExportMenu" role="menu" hidden><button type="button" role="menuitem" id="agExportMdOption"><i class="fa-brands fa-markdown"></i><span>Скачать Markdown (.md)</span></button><button type="button" role="menuitem" id="agExportPdfOption"><i class="fa-regular fa-file-pdf"></i><span>Печать / Сохранить PDF</span></button></div></div></div><div class="ag-usage-wrap" id="agUsageWrap"><button class="ag-usage-btn" id="agUsageBtn" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="agUsagePopover" title="Проверить минутный и дневной лимит API"><svg class="ag-usage-mini-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle class="ag-ring-track" cx="10" cy="10" r="7" fill="none" stroke-width="2.4"/><circle class="ag-ring-fill" id="agUsageBtnRing" cx="10" cy="10" r="7" fill="none" stroke-width="2.4" stroke-dasharray="43.98" stroke-dashoffset="0" transform="rotate(-90 10 10)"/></svg><span id="agUsageBtnText">Лимиты</span></button><div class="ag-usage-popover" id="agUsagePopover" role="dialog" aria-label="Лимиты API" hidden><div class="ag-usage-cap" id="agUsageCap">Usage</div><div class="ag-usage-head"><strong id="agUsageProviderTitle">Gemini Models</strong><span class="ag-usage-keys-pill" id="agUsageKeysPill">3 ключа</span></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageDailyLabel">Дневной лимит</span><span class="ag-usage-row-sub" id="agUsageDailyReset">Сброс через 24ч 0м</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageDailyPct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageDailyRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageMinuteLabel">Минутный лимит</span><span class="ag-usage-row-sub" id="agUsageMinuteReset">Сброс через 60с</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageMinutePct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageMinuteRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div></div></div></div>
+            <div class="top-right"><div class="ag-usage-wrap" id="agUsageWrap"><button class="ag-usage-btn" id="agUsageBtn" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="agUsagePopover" title="Проверить минутный и дневной лимит API"><svg class="ag-usage-mini-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle class="ag-ring-track" cx="10" cy="10" r="7" fill="none" stroke-width="2.4"/><circle class="ag-ring-fill" id="agUsageBtnRing" cx="10" cy="10" r="7" fill="none" stroke-width="2.4" stroke-dasharray="43.98" stroke-dashoffset="0" transform="rotate(-90 10 10)"/></svg><span id="agUsageBtnText">Лимиты</span></button><div class="ag-usage-popover" id="agUsagePopover" role="dialog" aria-label="Лимиты API" hidden><div class="ag-usage-cap" id="agUsageCap">Usage</div><div class="ag-usage-head"><strong id="agUsageProviderTitle">Gemini Models</strong><span class="ag-usage-keys-pill" id="agUsageKeysPill">3 ключа</span></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageDailyLabel">Дневной лимит</span><span class="ag-usage-row-sub" id="agUsageDailyReset">Сброс через 24ч 0м</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageDailyPct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageDailyRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageMinuteLabel">Минутный лимит</span><span class="ag-usage-row-sub" id="agUsageMinuteReset">Сброс через 60с</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageMinutePct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageMinuteRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div></div></div></div>
         </header>
         <section class="chat-area">
             <div class="conversation" id="conversation" aria-live="polite">
@@ -3894,9 +3799,9 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     </div>
                 </div>
                 <button class="ag-tool-pill active" id="agThinkingToggle" type="button" aria-pressed="true" title="Показывать ход рассуждений модели"><i class="fa-solid fa-brain"></i><span>Мышление</span></button>
-                <button class="ag-tool-pill account-feature" id="agCompareToggle" type="button" aria-pressed="false" title="Сравнить ответы 2 моделей рядом"><i class="fa-solid fa-columns"></i><span>Сравнить</span></button>
+                <button class="ag-tool-pill account-feature" id="agCompareToggle" type="button" aria-pressed="false" title="Сравнить ответы 2 моделей рядом"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span>Сравнить</span></button>
                 <div class="slash-menu" id="slashCommandMenu" role="listbox" aria-label="Слэш-команды и шаблоны" hidden></div>
-                </div><div class="composer-right-tools"><button class="send" id="sendButton" type="submit" title="Отправить" aria-label="Отправить"><i class="fa-solid fa-arrow-up"></i></button></div></div></form><p class="footnote">Forma · Gemini · <span id="modeLabel">Подключение…</span></p></div>
+                </div><div class="composer-right-tools"><button class="send" id="sendButton" type="submit" title="Отправить" aria-label="Отправить"><i class="fa-solid fa-arrow-up"></i></button></div></div></form><p class="footnote"><span id="agFootnoteDisclaimer">Forma может ошибаться. Проверяйте важную информацию.</span><span id="modeLabel" hidden></span></p></div>
         </section>
     </main>
     <aside class="ag-image-drawer" id="agImageDrawer" aria-hidden="true" aria-labelledby="agImageDrawerTitle">
@@ -4339,56 +4244,14 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
-<dialog class="account-action-dialog ag-cmdk-dialog" id="searchChatsDialog" aria-labelledby="searchChatsTitle">
-    <div class="account-action-card ag-cmdk-card">
-        <div class="ag-cmdk-head">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" id="searchChatsInput" autocomplete="off" placeholder="Поиск по названиям и сообщениям…" aria-label="Глобальный поиск">
-            <kbd>ESC</kbd>
-        </div>
-        <div class="ag-cmdk-results" id="searchChatsResults"></div>
-    </div>
-</dialog>
-<dialog class="account-action-dialog ag-projects-dialog" id="projectsDialog" aria-labelledby="projectsDialogTitle">
-    <div class="account-action-card">
-        <div class="account-action-head">
-            <h3 id="projectsDialogTitle">Проекты и сохранённые промпты</h3>
-            <button type="button" class="settings-close" id="projectsDialogClose" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-        <div class="ag-projects-modal-body" id="projectsDialogBody">
-            <section class="ag-pm-section">
-                <h4>Создать проект</h4>
-                <div class="ag-pm-form">
-                    <input type="text" id="agNewProjectName" maxlength="48" placeholder="Название (например: Учёба, React)">
-                    <textarea id="agNewProjectPrompt" rows="2" maxlength="2000" placeholder="Постоянная инструкция для всех чатов этого проекта (необязательно)"></textarea>
-                    <button type="button" class="settings-action-btn" id="agSaveProjectBtn"><i class="fa-solid fa-plus"></i><span>Добавить проект</span></button>
-                </div>
-                <div class="ag-pm-list" id="agProjectsList"></div>
-            </section>
-            <hr class="account-section-divider">
-            <section class="ag-pm-section">
-                <h4>Свои слэш-промпты (вызов по <code>/</code>)</h4>
-                <div class="ag-pm-form">
-                    <div class="ag-pm-row">
-                        <input type="text" id="agNewSlashCmd" maxlength="24" placeholder="/команда (напр. audit)">
-                        <input type="text" id="agNewSlashTitle" maxlength="60" placeholder="Короткое описание">
-                    </div>
-                    <textarea id="agNewSlashPrompt" rows="2" maxlength="2000" placeholder="Текст шаблона (подставится при выборе команды)"></textarea>
-                    <button type="button" class="settings-action-btn" id="agSaveSlashBtn"><i class="fa-solid fa-bookmark"></i><span>Сохранить шаблон</span></button>
-                </div>
-                <div class="ag-pm-list" id="agSavedPromptsList"></div>
-            </section>
-        </div>
-    </div>
-</dialog>
 <script src="/static/scripts/settings.js?v=26" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=8" defer></script>
 <script src="/static/scripts/accounts.js?v=7" defer></script>
 <script src="/static/scripts/diagrams.js?v=1" defer></script>
-<script src="/static/scripts/gemini-client.js?v=56" defer></script>
-<script src="/static/scripts/workspace-tools.js?v=1" defer></script>
-<script src="/static/scripts/ui-controls.js?v=11" defer></script>
-<script src="/static/scripts/i18n.js?v=18" defer></script>
+<script src="/static/scripts/gemini-client.js?v=57" defer></script>
+<script src="/static/scripts/workspace-tools.js?v=2" defer></script>
+<script src="/static/scripts/ui-controls.js?v=12" defer></script>
+<script src="/static/scripts/i18n.js?v=19" defer></script>
 <script type="module" src="/static/scripts/forma-3d.js?v=6" defer></script>
 </body>
 </html>`;

@@ -446,11 +446,57 @@
     function applySidebarFilter() {
         const raw = sidebarSearch?.value || "";
         const q = raw.trim();
+        const kbdHint = document.getElementById("sidebarSearchKbd");
         if (sidebarSearchClear) sidebarSearchClear.hidden = raw.length === 0;
+        if (kbdHint) kbdHint.hidden = raw.length > 0;
         if (activeSidebarTab === "chats" && historyEl) {
+            const allChats = window.formaGetChats ? window.formaGetChats() : [];
+            const chatMap = new Map(allChats.map((c) => [c.id, c]));
+            const normQ = q.toLowerCase();
             historyEl.querySelectorAll(".chat-row").forEach((row) => {
-                const title = row.querySelector(".chat-title")?.textContent || row.textContent || "";
-                row.style.display = !q || fuzzyMatches(title, q) ? "" : "none";
+                const chatId = row.querySelector("[data-action='open']")?.dataset.id || "";
+                const chat = chatMap.get(chatId);
+                const titleEl = row.querySelector(".chat-title");
+                const title = titleEl?.textContent || row.textContent || "";
+                row.querySelector(".chat-match-snippet")?.remove();
+                delete row.dataset.matchMsgIdx;
+
+                if (!q) {
+                    row.style.display = "";
+                    return;
+                }
+
+                const titleMatched = fuzzyMatches(title, q);
+                let matchedMsgIdx = -1;
+                let snippetText = "";
+                if (chat && Array.isArray(chat.messages)) {
+                    for (let i = 0; i < chat.messages.length; i++) {
+                        const msgTxt = String(chat.messages[i]?.text || "");
+                        const lower = msgTxt.toLowerCase();
+                        const pos = lower.indexOf(normQ);
+                        if (pos >= 0 || fuzzyMatches(msgTxt.slice(0, 600), q)) {
+                            matchedMsgIdx = i;
+                            const start = pos >= 0 ? Math.max(0, pos - 24) : 0;
+                            snippetText = (start > 0 ? "…" : "") + msgTxt.slice(start, start + 64).replace(/\s+/g, " ").trim();
+                            break;
+                        }
+                    }
+                }
+
+                if (titleMatched || matchedMsgIdx >= 0) {
+                    row.style.display = "";
+                    if (matchedMsgIdx >= 0) {
+                        row.dataset.matchMsgIdx = String(matchedMsgIdx);
+                        if (!titleMatched && snippetText) {
+                            const snip = document.createElement("span");
+                            snip.className = "chat-match-snippet";
+                            snip.textContent = snippetText;
+                            row.querySelector(".chat-item")?.appendChild(snip);
+                        }
+                    }
+                } else {
+                    row.style.display = "none";
+                }
             });
         } else if (activeSidebarTab === "files") {
             renderSidebarFiles();

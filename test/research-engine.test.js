@@ -1414,30 +1414,18 @@ test("39. v1.8.0 workspace tools: share links, projects/prompts prefs, folderId,
                 return c;
             });
 
-            const shareRes = await fetch(`${baseUrl}/api/chats/${chat.id}/share`, {
-                method: "POST",
-                headers: { cookie }
-            });
-            assert.equal(shareRes.status, 201);
-            const shareData = await shareRes.json();
-            assert.match(shareData.url, /^\/share\/[A-Za-z0-9_-]+$/);
-
-            const sharePage = await fetch(`${baseUrl}${shareData.url}`);
-            assert.equal(sharePage.status, 200);
-            const shareHtml = await sharePage.text();
-            assert.match(shareHtml, /Проект тест/);
-            assert.match(shareHtml, /share-viewer\.js/);
-            assert.match(shareHtml, /diagrams\.js/);
-
             const homeRes = await fetch(`${baseUrl}/`);
             assert.match(homeRes.headers.get("permissions-policy") || "", /microphone=\(self\)/);
             const html = await homeRes.text();
             assert.match(html, /id="agCompareToggle"/);
-            assert.match(html, /id="searchChatsDialog"/);
-            assert.match(html, /id="projectsDialog"/);
+            assert.match(html, /id="sidebarSearchKbd"/);
             assert.match(html, /id="slashCommandMenu"/);
-            assert.match(html, /id="agShareChatBtn"/);
-            assert.match(html, /id="agExportChatBtn"/);
+            assert.match(html, /id="agFootnoteDisclaimer"/);
+            assert.match(html, /Forma может ошибаться/);
+            assert.doesNotMatch(html, /id="searchChatsDialog"/);
+            assert.doesNotMatch(html, /id="agProjectStrip"/);
+            assert.doesNotMatch(html, /id="agShareChatBtn"/);
+            assert.doesNotMatch(html, /id="agExportChatBtn"/);
             assert.match(html, /workspace-tools\.js/);
         } finally {
             server?.closeAllConnections?.();

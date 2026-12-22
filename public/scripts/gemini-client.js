@@ -287,11 +287,7 @@ function formatStrengthBadge(strength) {
 
 function renderHistory() {
     historyList.replaceChildren();
-    let activeProjectFilter = "";
-    const rawFilter = typeof window.formaGetProjectFilter === "function" ? window.formaGetProjectFilter() : "";
-    activeProjectFilter = rawFilter || "";
-    const uniqueChats = [...new Map(chats.filter((chat) => chat?.id).map((chat) => [chat.id, chat])).values()]
-        .filter((chat) => !activeProjectFilter || chat.folderId === activeProjectFilter);
+    const uniqueChats = [...new Map(chats.filter((chat) => chat?.id).map((chat) => [chat.id, chat])).values()];
     const sortedChats = uniqueChats.sort((first, second) =>
         Number(second.pinned) - Number(first.pinned) ||
         Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
@@ -367,20 +363,6 @@ function renderHistory() {
         pinButton.title = chat.pinned ? "Открепить диалог" : "Закрепить диалог";
         pinButton.setAttribute("aria-label", chat.pinned ? "Открепить диалог" : "Закрепить диалог");
         pinButton.innerHTML = chat.pinned ? '<i class="fa-solid fa-thumbtack-slash"></i>' : '<i class="fa-solid fa-thumbtack"></i>';
-
-        const userProjects = window.formaUser?.preferences?.projects || [];
-        if (userProjects.length && !window.formaUser?.isGuest) {
-            const folderButton = document.createElement("button");
-            folderButton.type = "button";
-            folderButton.className = "chat-action";
-            folderButton.dataset.action = "folder";
-            folderButton.dataset.id = chat.id;
-            const curProj = userProjects.find((p) => p.id === chat.folderId);
-            folderButton.title = curProj ? `Проект: ${curProj.name} (нажмите для смены)` : "Переместить в проект";
-            folderButton.setAttribute("aria-label", "Переместить в проект");
-            folderButton.innerHTML = curProj ? '<i class="fa-solid fa-folder-open"></i>' : '<i class="fa-regular fa-folder"></i>';
-            actions.appendChild(folderButton);
-        }
 
         const renameButton = document.createElement("button");
         renameButton.type = "button";
@@ -2795,33 +2777,6 @@ async function togglePinned(id) {
     }
 }
 
-async function cycleChatProject(id) {
-    if (window.formaUser?.isGuest) return;
-    const chat = chats.find((c) => c.id === id);
-    const projects = window.formaUser?.preferences?.projects || [];
-    if (!chat || !projects.length) {
-        showToast("Сначала создайте проект в боковой панели.");
-        return;
-    }
-    const order = ["", ...projects.map((p) => p.id)];
-    const curIdx = order.indexOf(chat.folderId || "");
-    const nextFolderId = order[(curIdx + 1) % order.length] || null;
-    try {
-        const updated = await api("/api/chats/" + encodeURIComponent(id), {
-            method: "PATCH",
-            body: JSON.stringify({ folderId: nextFolderId })
-        });
-        const idx = chats.findIndex((c) => c.id === id);
-        if (idx >= 0) chats[idx] = updated;
-        cacheChats();
-        renderHistory();
-        const pName = projects.find((p) => p.id === nextFolderId)?.name;
-        showToast(pName ? `Перемещён в проект «${pName}»` : "Убран из проекта");
-    } catch (err) {
-        showToast(err?.message || "Не удалось обновить проект.");
-    }
-}
-
 async function renameChat(id) {
     if (window.formaUser?.isGuest) {
         showToast("Переименование диалогов доступно после входа в аккаунт.");
@@ -4507,11 +4462,24 @@ document.getElementById("newChat").addEventListener("click", createChat);
 historyList.addEventListener("click", (event) => {
     const action = event.target.closest("[data-action]");
     if (!action) return;
-    if (action.dataset.action === "open") openChat(action.dataset.id);
+    if (action.dataset.action === "open") {
+        const row = action.closest(".chat-row");
+        const matchedIdx = Number(row?.dataset.matchMsgIdx);
+        openChat(action.dataset.id);
+        if (Number.isInteger(matchedIdx) && matchedIdx >= 0) {
+            requestAnimationFrame(() => {
+                const msgEl = document.querySelector(`#messages .message[data-chat-id="${action.dataset.id}"][data-message-index="${matchedIdx}"]`);
+                if (msgEl) {
+                    msgEl.scrollIntoView({ behavior: "smooth", block: "center" });
+                    msgEl.classList.add("is-search-hit");
+                    setTimeout(() => msgEl.classList.remove("is-search-hit"), 1800);
+                }
+            });
+        }
+    }
     if (action.dataset.action === "rename") renameChat(action.dataset.id);
     if (action.dataset.action === "delete") deleteChat(action.dataset.id);
     if (action.dataset.action === "pin") togglePinned(action.dataset.id);
-    if (action.dataset.action === "folder") cycleChatProject(action.dataset.id);
 });
 document.querySelectorAll("[data-prompt]").forEach((button) => {
     button.addEventListener("click", () => {

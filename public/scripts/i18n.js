@@ -89,6 +89,8 @@
         "Прокрутить к последнему сообщению": { uk: "Прокрутити до останнього повідомлення", en: "Scroll to latest message" },
         "В конец диалога": { uk: "У кінець діалогу", en: "Jump to bottom" },
         "Подключение…": { uk: "Підключення…", en: "Connecting…" },
+        "Forma может ошибаться. Проверяйте важную информацию.": { uk: "Forma може помилятися. Перевіряйте важливу інформацію.", en: "Forma can make mistakes. Verify important information." },
+        "Сравнить": { uk: "Порівняти", en: "Compare" },
         "Анализирую запрос…": { uk: "Аналізую запит…", en: "Analyzing request…" },
         "Анализирую запрос (Расширенный поиск)…": { uk: "Аналізую запит (Розширений пошук)…", en: "Analyzing request (Extended Search)…" },
         "Анализирую запрос (Deep Research)…": { uk: "Аналізую запит (Deep Research)…", en: "Analyzing request (Deep Research)…" },
