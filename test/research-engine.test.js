@@ -1991,6 +1991,77 @@ test("47. Surgical Canvas search/replace patches preserve untouched lines and ex
     assert.match(canvasAiSrc, /diff-hunk-sep/);
     assert.match(canvasAiSrc, /formatSingleLineCode/);
     assert.match(canvasAiSrc, /chatContext/);
-    assert.match(llmSrc, /IMPROVISE THOUGHTFULLY/);
+    assert.match(llmSrc, /SMART IMPROVISATION/);
     assert.match(llmSrc, /thinkingBudget:\s*resolvedBudget/);
+});
+
+test("48. Canvas AI free-form tagged patches, recovery retry on missed SEARCH, and full-model routing", async () => {
+    const {
+        applyCanvasSearchReplaceEdits,
+        createLlmService,
+        parseCanvasResponse
+    } = await import("../src/services/llm-service.js");
+
+    const tagged = [
+        "<explanation>",
+        "Добавлена плавная анимация кнопки и исправлены отступы.",
+        "</explanation>",
+        "<patch>",
+        "<<<<<<< SEARCH",
+        ".btn { color: red; }",
+        "=======",
+        ".btn {",
+        "  color: #fff;",
+        "  transition: transform 0.2s ease;",
+        "}",
+        ">>>>>>> REPLACE",
+        "</patch>"
+    ].join("\n");
+    const parsedTagged = parseCanvasResponse(tagged);
+    assert.equal(parsedTagged.explanation, "Добавлена плавная анимация кнопки и исправлены отступы.");
+    assert.equal(parsedTagged.edits.length, 1);
+    assert.equal(parsedTagged.updatedCode, "");
+
+    const patchedFuzzy = applyCanvasSearchReplaceEdits(
+        "<div>\n    <button   class=\"go\"   id=\"run\">Run</button>\n</div>",
+        [{ search: "<button class=\"go\" id=\"run\">Run</button>", replace: "<button class=\"go\" id=\"run\">Launch</button>" }]
+    );
+    assert.equal(patchedFuzzy.applied, 1);
+    assert.match(patchedFuzzy.code, />Launch</);
+
+    let callCount = 0;
+    const svc = createLlmService({
+        client: {
+            models: {
+                generateContent: async () => {
+                    callCount += 1;
+                    if (callCount === 1) {
+                        return {
+                            text: "<explanation>Обновляю стили.</explanation>\n<patch>\n<<<<<<< SEARCH\n.nonexistent-selector { color: pink; }\n=======\n.btn { color: green; }\n>>>>>>> REPLACE\n</patch>"
+                        };
+                    }
+                    return {
+                        text: "<explanation>Полностью обновил стиль кнопки.</explanation>\n<full_code>\n<button class=\"btn\">Ready</button>\n</full_code>"
+                    };
+                }
+            }
+        },
+        defaultModel: "gemini-3.8-flash"
+    });
+    const recovered = await svc.generateCanvasEdit({
+        code: "<button class=\"btn\">Old</button>",
+        language: "html",
+        instruction: "Change button to Ready",
+        responseLanguage: "ru"
+    });
+    assert.equal(callCount, 2);
+    assert.match(recovered.updatedCode, />Ready<\/button>/);
+
+    const available = [
+        { id: "gemini-3.1-flash-lite", name: "3.1 Flash Lite" },
+        { id: "gemini-3.5-flash-lite", name: "3.5 Flash Lite" },
+        { id: "gemini-3.8-flash", name: "3.8 Flash" }
+    ];
+    const codeRoute = svc.selectOptimalResources("Сделай интерактивный компонент таймера на HTML", [], available, "gemini-3.5-flash-lite", "auto", "auto", true);
+    assert.equal(codeRoute.model, "gemini-3.8-flash");
 });

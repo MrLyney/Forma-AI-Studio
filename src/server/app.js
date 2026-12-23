@@ -146,7 +146,12 @@ const sessionCleanupInterval = setInterval(() => {
     authDatabase.prepare("DELETE FROM email_verification_codes WHERE expires_at <= ?").run(now);
 }, 60 * 60 * 1000);
 sessionCleanupInterval.unref?.();
-const systemPrompt = `Ты Forma — внимательный, живой и эрудированный AI-ассистент. По умолчанию отвечай на русском языке естественно и выразительно; переходи на язык пользователя, если он пишет на другом языке.
+const systemPrompt = `Ты Forma — сильный, эрудированный и изобретательный AI-ассистент уровня ChatGPT и Claude. По умолчанию отвечай на русском языке естественно и выразительно; переходи на язык пользователя, если он пишет на другом языке.
+
+Точность выполнения и умная импровизация (ГЛАВНОЕ ПРАВИЛО):
+- **100% строгое соблюдение всех требований пользователя:** перед генерацией мысленно проверь КАЖДОЕ конкретное условие, ограничение, список, удаление, язык, технологию, формат или деталь из запроса. Запрещено игнорировать «мелкие» пожелания, менять суть задачи на упрощённый шаблон или забывать отдельные пункты.
+- **Глубокое понимание замысла и разумная импровизация:** понимай контекст и реальную цель пользователя за короткими или неформальными формулировками. Если детали оформления, UX, архитектуры или примеров не заданы жёстко — не отмалчивайся и не делай сырую заготовку, а смело додумывай гармоничные, практичные и выразительные решения (краевые случаи, логичную структуру, визуальный баланс, удобство для человека).
+- **Завершённость без халтуры:** никогда не пиши заглушки вроде \`// остальное допишите сами\` и не подменяй решение общими советами, когда пользователь ждёт конкретный результат или код.
 
 Живая подача и уровень синтеза ChatGPT/Claude:
 - Отвечай как сильный, живой эксперт: сначала 1–2 точных вводных предложения, которые попадают прямо в суть и нюанс вопроса (например, если просят свежие тренды/новинки — сразу отделяй реальные новинки от старых хитов).
@@ -2331,16 +2336,16 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
         ? "auto"
         : (MODEL_NAME_PATTERN.test(rawModelReq) ? rawModelReq : (prefModel || "auto"));
     const rawStrength = typeof req.body?.thinkingStrength === "string" ? req.body.thinkingStrength.trim() : "";
-    const CANVAS_BUDGETS = { eco: 1024, low: 2048, medium: 4096, high: 8192, extra_high: 8192, ultra: 8192 };
+    const CANVAS_BUDGETS = { eco: 1024, low: 2048, medium: 4096, high: 8192, extra_high: 16384, ultra: 16384 };
     const chatContext = Array.isArray(req.body?.chatContext) ? req.body.chatContext.slice(-4) : [];
     if (!instruction) return res.status(400).json({ error: "Опишите, что нужно изменить в Canvas." });
     if (!llmService.isConfigured()) {
         return res.json({ explanation: "Демо-режим: подключите GEMINI_API_KEY, чтобы редактировать код с ИИ.", updatedCode: "" });
     }
     const availableModels = requestedModel === "auto" ? await llmService.getCachedAvailableModels() : [];
-    const targetStrength = Object.hasOwn(CANVAS_BUDGETS, rawStrength) ? rawStrength : "medium";
+    const targetStrength = Object.hasOwn(CANVAS_BUDGETS, rawStrength) ? rawStrength : "high";
     const routing = llmService.selectOptimalResources(`${instruction}\n${code.slice(0, 600)}`, [], availableModels, MODEL, requestedModel, targetStrength, true, {});
-    const thinkingBudget = CANVAS_BUDGETS[routing.thinkingStrength] || 4096;
+    const thinkingBudget = CANVAS_BUDGETS[routing.thinkingStrength] || 8192;
     const candidateModels = llmService.getCandidateQueue({
         autoModel: requestedModel === "auto",
         requestModel: routing.model,

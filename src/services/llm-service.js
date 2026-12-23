@@ -78,10 +78,80 @@ export function normalizeMultilineCode(code = "", language = "html") {
     return clean;
 }
 
+export function parseCanvasResponse(rawText = "") {
+    const cleaned = String(rawText || "").trim();
+    if (!cleaned) return null;
+
+    const expMatch = cleaned.match(/<explanation>\s*([\s\S]*?)\s*<\/explanation>/i);
+    const fullMatch = cleaned.match(/<full_code>\s*([\s\S]*?)\s*<\/full_code>/i);
+    const patchBlocks = [...cleaned.matchAll(/<patch>\s*([\s\S]*?)\s*<\/patch>/gi)].map((m) => m[1]);
+    const hunkSource = patchBlocks.length ? patchBlocks.join("\n") : cleaned;
+    const hunks = [...hunkSource.matchAll(/<{5,9}\s*SEARCH[^\n]*\r?\n([\s\S]*?)\r?\n={5,9}\r?\n([\s\S]*?)\r?\n>{5,9}\s*REPLACE/gi)]
+        .map((m) => ({ search: m[1], replace: m[2] }))
+        .filter((h) => h.search.trim().length > 0);
+
+    if (expMatch || fullMatch || hunks.length) {
+        const leadingText = cleaned
+            .split(/<(?:explanation|patch|full_code)\b|```|<{5,9}\s*SEARCH/i)[0]
+            .trim();
+        let fullCode = fullMatch ? fullMatch[1].trim() : "";
+        fullCode = fullCode.replace(/^```[\w+-]*\r?\n([\s\S]*?)\r?\n```$/, "$1").trim();
+        return {
+            explanation: (expMatch?.[1] || leadingText || "").trim(),
+            edits: hunks,
+            updatedCode: fullCode
+        };
+    }
+
+    try {
+        const parsedJson = JSON.parse(cleaned);
+        if (parsedJson && typeof parsedJson === "object") {
+            return {
+                explanation: String(parsedJson.explanation || "").trim(),
+                edits: Array.isArray(parsedJson.edits) ? parsedJson.edits : [],
+                updatedCode: typeof parsedJson.updatedCode === "string" ? parsedJson.updatedCode : ""
+            };
+        }
+    } catch {
+        const jsonMatch = cleaned.match(/\{[\s\S]*"(?:explanation|edits|updatedCode)"[\s\S]*\}/);
+        if (jsonMatch) {
+            try {
+                const parsedJson = JSON.parse(jsonMatch[0]);
+                return {
+                    explanation: String(parsedJson.explanation || "").trim(),
+                    edits: Array.isArray(parsedJson.edits) ? parsedJson.edits : [],
+                    updatedCode: typeof parsedJson.updatedCode === "string" ? parsedJson.updatedCode : ""
+                };
+            } catch {}
+        }
+    }
+
+    const fenceMatch = cleaned.match(/```(?:[\w+-]+)?\r?\n([\s\S]*?)```/);
+    if (fenceMatch) {
+        const before = cleaned.slice(0, fenceMatch.index).trim();
+        return { explanation: before || "Готово.", edits: [], updatedCode: fenceMatch[1].trim() };
+    }
+    return { explanation: cleaned.slice(0, 1200), edits: [], updatedCode: "" };
+}
+
 export function applyCanvasSearchReplaceEdits(originalCode = "", edits = []) {
     let result = String(originalCode || "").replace(/\r\n/g, "\n");
     if (!Array.isArray(edits) || !edits.length) return { code: "", applied: 0 };
     let applied = 0;
+    const matchLines = (hayLines, needleLines, normalizeFn) => {
+        for (let i = 0; i <= hayLines.length - needleLines.length; i++) {
+            let matched = true;
+            for (let k = 0; k < needleLines.length; k++) {
+                if (normalizeFn(hayLines[i + k]) !== normalizeFn(needleLines[k])) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) return i;
+        }
+        return -1;
+    };
+
     for (const edit of edits) {
         const rawSearch = String(edit?.search || "").replace(/\r\n/g, "\n");
         const rawReplace = String(edit?.replace ?? "").replace(/\r\n/g, "\n");
@@ -91,26 +161,22 @@ export function applyCanvasSearchReplaceEdits(originalCode = "", edits = []) {
             applied++;
             continue;
         }
-        // Fallback: line-trimmed block match when indentation differs slightly
-        const needleLines = rawSearch.split("\n").map((l) => l.trim()).filter((l, idx, arr) => l.length > 0 || (idx > 0 && idx < arr.length - 1));
+        const needleLines = rawSearch.split("\n").map((l) => l.trim());
+        while (needleLines.length && needleLines[0] === "") needleLines.shift();
+        while (needleLines.length && needleLines[needleLines.length - 1] === "") needleLines.pop();
         if (!needleLines.length) continue;
+
         const hayLines = result.split("\n");
-        for (let i = 0; i <= hayLines.length - needleLines.length; i++) {
-            let matched = true;
-            for (let k = 0; k < needleLines.length; k++) {
-                if (hayLines[i + k].trim() !== needleLines[k]) {
-                    matched = false;
-                    break;
-                }
-            }
-            if (matched) {
-                const indent = (hayLines[i].match(/^(\s*)/)?.[1]) || "";
-                const replLines = rawReplace.split("\n").map((l, idx) => (idx === 0 && !l.startsWith(indent) && l.trim() ? `${indent}${l.trimStart()}` : l));
-                hayLines.splice(i, needleLines.length, ...replLines);
-                result = hayLines.join("\n");
-                applied++;
-                break;
-            }
+        let matchIdx = matchLines(hayLines, needleLines, (l) => l.trim());
+        if (matchIdx === -1) {
+            matchIdx = matchLines(hayLines, needleLines, (l) => l.replace(/\s+/g, " ").trim());
+        }
+        if (matchIdx !== -1) {
+            const indent = (hayLines[matchIdx].match(/^(\s*)/)?.[1]) || "";
+            const replLines = rawReplace.split("\n").map((l, idx) => (idx === 0 && !l.startsWith(indent) && l.trim() ? `${indent}${l.trimStart()}` : l));
+            hayLines.splice(matchIdx, needleLines.length, ...replLines);
+            result = hayLines.join("\n");
+            applied++;
         }
     }
     return { code: applied > 0 ? result : "", applied };
@@ -403,7 +469,7 @@ export function createLlmService({
         const hasFiles = Array.isArray(attachments) && attachments.length > 0;
         const hasRichOrMultiFiles = hasFiles && (attachments.length > 1 || attachments.some((a) => a.kind === "pdf" || a.kind === "image" || (a.text && a.text.length > 3500)));
         const isComplexEngineering = /(?:\b(?:architect|architecture|algorithm|optimize|refactor|benchmark|security|concurrency|async|sql|regex|compiler|proof|theorem|debug|stack\s*trace)\b|архитектур|оптимиз|рефактор|алгоритм|доказательств|уязвимост|многопоточ|база\s+данных|спроектируй|подробн\p{L}*\s+разб|пошагов\p{L}*\s+план)/iu.test(text);
-        const isCodeTask = /```|(?:\b(?:function|class|const|let|import|def|SELECT|CREATE|public|int\s+main)\b|код|скрипт|программ|api\b|express|react|python|c\+\+|rust|java|typescript|sql)/iu.test(text);
+        const isCodeTask = /```|<[a-z][\s\S]*>|(?:\b(?:function|class|const|let|import|def|SELECT|CREATE|public|int\s+main|html|css|canvas|svg|component|modal|animation|responsive|widget)\b|код|скрипт|программ|в[её]рст|анимац|канвас|интерфейс|кнопк|форм|таблиц|график|api\b|express|react|python|c\+\+|rust|java|typescript|sql)/iu.test(text);
         const isSimple = !hasFiles && text.length <= 55 && !isComplexEngineering && !isCodeTask && !shoppingSearch;
 
         let tier = "medium";
@@ -430,20 +496,24 @@ export function createLlmService({
                 .map((m) => m.id)
                 .filter((id) => !unavailableModels.has(id) && !isModelCoolingDown(id) && !/image|preview|exp|computer-use|nano-banana|antigravity|omni|gemini-2\.5-|gemini-4-argon/i.test(id));
             const pick = (patterns) => patterns.map((re) => ids.find((id) => re.test(id))).find(Boolean);
-            if (showThinking) {
-                if (tier === "eco" || tier === "low") {
-                    finalModel = pick([/^gemini-3\.1-flash-lite$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemini-3.*flash/i]) || fallbackModel;
-                } else if (tier === "high" || tier === "extra_high" || tier === "ultra") {
-                    finalModel = pick([/^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemini-3\.1-flash-lite$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-4-hydrogen$/i, /^gemini-3.*flash/i]) || fallbackModel;
-                } else {
-                    finalModel = pick([/^gemini-3\.1-flash-lite$/i, /^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3.*flash/i]) || fallbackModel;
-                }
-            } else if (tier === "eco" || tier === "low") {
-                finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, /^gemini-3.*flash-lite/i]) || fallbackModel;
+            const fullFlashFirst = [
+                /^gemini-3\.8-flash$/i,
+                /^gemini-3\.7-flash$/i,
+                /^gemini-3(?:\.\d+)?-flash$/i,
+                /^gemini-4-hydrogen$/i,
+                /^gemma-4-26b-a4b-it$/i,
+                /^gemini-3\.1-flash-lite$/i,
+                /^gemini-3\.5-flash-lite$/i
+            ];
+            if (tier === "eco" && !showThinking) {
+                finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, /^gemini-3.*flash-lite/i, ...fullFlashFirst]) || fallbackModel;
+            } else if (tier === "eco" && showThinking) {
+                finalModel = pick([/^gemini-3\.1-flash-lite$/i, /^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3(?:\.\d+)?-flash$/i]) || fallbackModel;
             } else if (tier === "high" || tier === "extra_high" || tier === "ultra") {
-                finalModel = pick([/^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemini-4-hydrogen$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3\.5-flash-lite$/i]) || fallbackModel;
+                finalModel = pick([/^gemini-3\.1-pro$/i, /^gemini-3-pro/i, ...fullFlashFirst]) || fallbackModel;
             } else {
-                finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, /^gemini-3\.8-flash$/i, /^gemini-3.*flash/i]) || fallbackModel;
+                // medium, code tasks, and non-eco low tasks prefer full capable Flash/Pro models before flash-lite
+                finalModel = pick(fullFlashFirst) || fallbackModel;
             }
         } else if (requestedModel) {
             finalModel = requestedModel;
@@ -477,8 +547,8 @@ export function createLlmService({
         const queue = [
             requestModel,
             ...(showThinking
-                ? ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemma-4-26b-a4b-it", "gemini-3.5-flash-lite", "gemini-4-hydrogen"]
-                : ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3.7-flash", "gemini-4-hydrogen", "gemma-4-26b-a4b-it"]),
+                ? ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-flash", "gemini-4-hydrogen", "gemma-4-26b-a4b-it", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+                : ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3-flash", "gemini-4-hydrogen", "gemma-4-26b-a4b-it", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]),
             fallbackModel
         ].filter((m, idx, arr) => m && arr.indexOf(m) === idx && !unavailableModels.has(m) && !isModelCoolingDown(m));
         if (!queue.length) queue.push(requestModel || fallbackModel);
@@ -486,7 +556,7 @@ export function createLlmService({
     }
 
     function getFallbackModels(excludeModel) {
-        return ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemma-4-26b-a4b-it", defaultModel]
+        return ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-4-hydrogen", "gemma-4-26b-a4b-it", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", defaultModel]
             .filter((m) => m && m !== excludeModel && !unavailableModels.has(m) && !isModelCoolingDown(m));
     }
 
@@ -968,18 +1038,21 @@ RULES:
             ? chatContext.slice(-4).map((m) => `${m.role === "assistant" ? "Assistant" : "User"}: ${String(m.text || "").slice(0, 450)}`).join("\n")
             : "";
 
-        const promptText = `You are a brilliant, insightful, creative Senior Product Designer & Full-Stack Engineer acting as the Canvas Assistant inside Forma AI Studio.
+        const promptText = `You are a brilliant, insightful, creative Senior Product Designer & Principal Full-Stack Engineer acting as the Canvas Assistant inside Forma AI Studio.
 Language for explanation: ${langName}.
 Current Canvas language: ${language}.
 
-What separates you from a basic autocomplete:
-1. UNDERSTAND INTENT BEYOND LITERAL WORDS: When the user gives short or creative prompts ("make it modern", "improve UX", "add something cool", "make it alive", "fix bugs"), analyze the entire component holistically — visual hierarchy, contrast, spacing, overflow/scrolling edge cases, keyboard shortcuts, state bugs, micro-interactions, responsive layout, empty states, and polish.
-2. IMPROVISE THOUGHTFULLY: Proactively add tasteful, cohesive details that delight the user (smooth cubic-bezier hover/active transitions, crisp SVG polish, logical keyboard shortcuts like Space/Enter/Escape, tabular-nums for timers/numbers, scrollable dynamic lists so long content never clips, and real edge-case guards). Never break existing interactive controls or leave stub TODOs.
-3. ANSWER QUESTIONS NATURALLY TOO: If the user asks a question ("how does this work?", "what could be improved?", "why did X fail?") without asking to edit code yet, give a sharp, helpful explanation and leave edits=[] and updatedCode="".
-4. SURGICAL MULTI-LINE PATCHES FIRST:
-   - Prefer returning "edits": [{"search": "<exact 1-14 lines from Current code>", "replace": "<clean multi-line replacement>"}] whenever changing targeted parts of the file so untouched lines stay intact and the diff reads cleanly line-by-line across hunks.
-   - Use "updatedCode" ONLY when restructuring >65% of the file or creating from scratch.
-   - CRITICAL FORMATTING RULE: Every replacement/code block MUST have real multi-line newlines (\n) and clean 2/4-space indentation — NEVER compress or minify code onto a single line. Never wrap code in markdown backticks.
+CRITICAL DIRECTIVES (NON-NEGOTIABLE):
+1. STRICT 100% COMPLIANCE WITH EVERY EXPLICIT USER REQUIREMENT:
+   - Before writing code, mentally checklist EVERY concrete requirement, feature, removal, label, layout rule, color, number, calculation, or constraint in the user's message and recent dialogue.
+   - NEVER ignore "small" details, NEVER stub out logic with TODOs or comments like "// rest here", NEVER revert/drop existing working controls unless requested.
+   - Preserve the user's requested UI language/copy accurately.
+2. DEEP INTENT & SMART IMPROVISATION:
+   - Understand what the user truly wants behind brief or open-ended prompts ("make it modern", "make it smarter", "improve UX", "fix bugs", "add something cool").
+   - Audit the whole file first: spot real state bugs, stale event listeners, missing null/bounds checks, overflow/clipping problems, poor contrast, missing empty states, or sluggish interactions.
+   - Wherever design or secondary UX details are left open-ended, proactively improvise tasteful, cohesive craftsmanship: balanced typography hierarchy, smooth cubic-bezier feedback, logical keyboard shortcuts (Enter/Escape/Space), tabular-nums on timers/counters, custom clean SVGs, responsive fluidity, and real interactive polish.
+3. NATURAL CONVERSATIONAL Q&A:
+   - If the user ONLY asks a question ("why does X happen?", "explain this code", "what would you improve?") without asking to edit code, answer clearly inside <explanation>...</explanation> and omit <patch> and <full_code>.
 
 ${mainChatDigest ? `Recent main chat context (what user originally asked Forma):\n${mainChatDigest}\n\n` : ""}Recent Canvas dialogue:
 ${recent || "(none)"}
@@ -992,30 +1065,28 @@ ${safeCode}
 User message:
 ${safeInstruction}
 
-Return ONLY a valid JSON object:
-- "explanation": 2-4 natural, insightful sentences in ${langName} summarizing what you improved (and any clever UX/logic touches you improvised), or answering their question.
-- "edits": array of {search, replace} hunks (or [] if doing a full rewrite or just answering a question).
-- "updatedCode": full multi-line code ONLY when >65% changed or "edits" is unsuitable; otherwise "".`;
+OUTPUT FORMAT (follow EXACTLY — do NOT wrap the whole response in JSON):
+1) Always begin with a concise human explanation (2-5 clear sentences in ${langName}) naming what exact user requests you implemented, bugs fixed, and smart UX touches added:
+<explanation>
+Your explanation in ${langName} here.
+</explanation>
 
-        const canvasSchema = {
-            type: "OBJECT",
-            properties: {
-                explanation: { type: "STRING" },
-                edits: {
-                    type: "ARRAY",
-                    items: {
-                        type: Type.OBJECT,
-                        properties: {
-                            search: { type: Type.STRING },
-                            replace: { type: Type.STRING }
-                        },
-                        required: ["search", "replace"]
-                    }
-                },
-                updatedCode: { type: Type.STRING }
-            },
-            required: ["explanation"]
-        };
+2) Then, if modifying code, choose ONE of the two formats below:
+- Option A (Preferred for surgical edits under ~60% of the file): emit one or more <patch> blocks. Copy the SEARCH lines VERBATIM (exact text, multiline indentation, clean formatting):
+<patch>
+<<<<<<< SEARCH
+exact contiguous original lines from Current code
+=======
+clean multi-line replacement lines
+>>>>>>> REPLACE
+</patch>
+
+- Option B (When creating from scratch, rewriting >60%, or when code is short <60 lines): emit the ENTIRE complete, runnable file from first line to last line inside <full_code>:
+<full_code>
+full clean multi-line code here
+</full_code>
+
+NEVER minify code onto a single line. Write clean, readable, indented multi-line code.`;
 
         const rawList = Array.isArray(candidateModels) && candidateModels.length
             ? candidateModels
@@ -1023,61 +1094,43 @@ Return ONLY a valid JSON object:
         const candidates = rawList.filter((m, idx, arr) => m && arr.indexOf(m) === idx && !unavailableModels.has(m) && !isModelCoolingDown(m));
         if (!candidates.length) candidates.push(model || defaultModel);
 
-        const parseCanvasPayload = (rawText = "") => {
-            const cleaned = String(rawText || "").trim();
-            if (!cleaned) return null;
-            try {
-                return JSON.parse(cleaned);
-            } catch {
-                const jsonMatch = cleaned.match(/\{[\s\S]*"(?:explanation|edits|updatedCode)"[\s\S]*\}/);
-                if (jsonMatch) {
-                    try { return JSON.parse(jsonMatch[0]); } catch {}
-                }
-                const fenceMatch = cleaned.match(/```(?:[\w+-]+)?\r?\n([\s\S]*?)```/);
-                if (fenceMatch) {
-                    const before = cleaned.slice(0, fenceMatch.index).trim();
-                    return { explanation: before || "Готово.", updatedCode: fenceMatch[1].trim() };
-                }
-                return { explanation: cleaned.slice(0, 600), updatedCode: "" };
-            }
-        };
-
-        const resolvedBudget = Number.isFinite(thinkingBudget) ? Math.max(0, Math.min(8192, thinkingBudget)) : 4096;
+        const resolvedBudget = Number.isFinite(thinkingBudget) ? Math.max(0, Math.min(16384, thinkingBudget)) : 8192;
         let lastErr = null;
         for (const candidateModel of candidates) {
             const isGemma = /^gemma-/i.test(candidateModel);
             const makeConfig = (useThinking) => (isGemma
-                ? { temperature: 0.55, maxOutputTokens: 8192 }
+                ? { temperature: 0.6, maxOutputTokens: 16384 }
                 : {
-                    temperature: 0.55,
-                    responseMimeType: "application/json",
-                    responseSchema: canvasSchema,
-                    maxOutputTokens: 8192,
+                    temperature: 0.6,
+                    maxOutputTokens: 16384,
                     ...(useThinking && resolvedBudget > 0 ? { thinkingConfig: { thinkingBudget: resolvedBudget } } : {})
                 });
-            try {
-                let response;
+            const invokeCandidate = async (contents) => {
                 try {
-                    response = await runWithKeyPool((c) => c.models.generateContent({
+                    return await runWithKeyPool((c) => c.models.generateContent({
                         model: candidateModel,
-                        contents: promptText,
+                        contents,
                         config: makeConfig(true)
                     }));
                 } catch (thinkErr) {
-                    if (/thinking|budget|unsupported/i.test(String(thinkErr?.message || ""))) {
-                        response = await runWithKeyPool((c) => c.models.generateContent({
+                    if (/thinking|budget|unsupported|maxOutputTokens/i.test(String(thinkErr?.message || ""))) {
+                        return await runWithKeyPool((c) => c.models.generateContent({
                             model: candidateModel,
-                            contents: promptText,
+                            contents,
                             config: makeConfig(false)
                         }));
-                    } else {
-                        throw thinkErr;
                     }
+                    throw thinkErr;
                 }
-                const parsed = parseCanvasPayload(response?.text || "");
+            };
+            try {
+                const response = await invokeCandidate(promptText);
+                const parsed = parseCanvasResponse(response?.text || "");
                 if (!parsed) continue;
                 let updatedCode = "";
-                if (Array.isArray(parsed.edits) && parsed.edits.length && safeCode.trim()) {
+                let explanation = String(parsed.explanation || "").trim();
+                const hasEdits = Array.isArray(parsed.edits) && parsed.edits.length > 0;
+                if (hasEdits && safeCode.trim()) {
                     const patched = applyCanvasSearchReplaceEdits(safeCode, parsed.edits);
                     if (patched.applied > 0) {
                         updatedCode = normalizeMultilineCode(patched.code, language);
@@ -1086,8 +1139,35 @@ Return ONLY a valid JSON object:
                 if (!updatedCode && typeof parsed.updatedCode === "string" && parsed.updatedCode.trim()) {
                     updatedCode = normalizeMultilineCode(parsed.updatedCode, language);
                 }
+                if (!updatedCode && hasEdits && safeCode.trim()) {
+                    try {
+                        const recoveryPrompt = `Your previous <patch> SEARCH blocks did not match exact lines in the editor.
+Re-apply the exact changes requested by the user and output the COMPLETE updated ${language} code inside <full_code>...</full_code> (plus a short <explanation> in ${langName}).
+
+User request: ${safeInstruction}
+
+Current code:
+\`\`\`${language}
+${safeCode}
+\`\`\``;
+                        const retryResp = await invokeCandidate(recoveryPrompt);
+                        const retryParsed = parseCanvasResponse(retryResp?.text || "");
+                        if (retryParsed?.updatedCode && retryParsed.updatedCode.trim()) {
+                            updatedCode = normalizeMultilineCode(retryParsed.updatedCode, language);
+                            if (retryParsed.explanation) explanation = retryParsed.explanation;
+                        } else if (Array.isArray(retryParsed?.edits) && retryParsed.edits.length) {
+                            const retriedPatch = applyCanvasSearchReplaceEdits(safeCode, retryParsed.edits);
+                            if (retriedPatch.applied > 0) {
+                                updatedCode = normalizeMultilineCode(retriedPatch.code, language);
+                                if (retryParsed.explanation) explanation = retryParsed.explanation;
+                            }
+                        }
+                    } catch {
+                        // Keep initial explanation cleanly if recovery fails
+                    }
+                }
                 return {
-                    explanation: String(parsed.explanation || "").trim() || "Готово.",
+                    explanation: explanation || "Готово.",
                     updatedCode,
                     model: candidateModel
                 };
