@@ -620,6 +620,7 @@
         "Изменить ширину Canvas": { uk: "Змінити ширину Canvas", en: "Resize Canvas panel" },
         "Изменения": { uk: "Зміни", en: "Changes" },
         "Превью и код рядом": { uk: "Прев’ю і код поруч", en: "Side-by-side Preview & Code" },
+        "Воплотите свои мысли в коде": { uk: "Втільте свої думки в коді", en: "Turn your ideas into code" },
         "Ассистент Canvas": { uk: "Асистент Canvas", en: "Canvas Assistant" },
         "ИИ": { uk: "ШІ", en: "AI" },
         "Изменения готовы": { uk: "Зміни готові", en: "Changes ready" },

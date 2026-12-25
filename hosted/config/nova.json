@@ -1,0 +1,17 @@
+{
+    "name": "Nova Workspace",
+    "shortName": "Nova",
+    "wordmark": "Nova",
+    "assistantName": "Nova",
+    "logo": "/static/nova.svg",
+    "accent": "#a18cff",
+    "language": "en",
+    "theme": "dark",
+    "welcome": "What would you like to explore?",
+    "systemPrompt": "You are Nova, a concise research assistant. Reply in the language of the user's question.",
+    "features": {
+        "scene": true,
+        "memory": true,
+        "webSearch": false
+    }
+}

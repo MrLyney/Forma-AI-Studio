@@ -3935,7 +3935,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <link rel="stylesheet" href="/static/styles/accounts.css?v=8">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=7">
 <link rel="stylesheet" href="/static/styles/theme-polish.css?v=65">
-<link rel="stylesheet" href="/static/styles/v2-features.css?v=1">
+<link rel="stylesheet" href="/static/styles/v2-features.css?v=62">
 </head>
 <body>
 <div class="app">
@@ -4147,7 +4147,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     <button type="button" class="ag-canvas-ai-close" id="agCanvasAiClose" aria-label="Скрыть ассистента" title="Скрыть"><i class="fa-solid fa-xmark"></i></button>
                 </div>
                 <div class="ag-canvas-ai-messages" id="agCanvasAiMessages">
-                    <p class="ag-canvas-ai-empty">Опишите правку кода (цвета, логика, анимация, адаптив) — изменю фрагмент и покажу отличия.</p>
+                    <p class="ag-canvas-ai-empty"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <strong>Воплотите свои мысли в коде</strong></p>
                 </div>
                 <form class="ag-canvas-ai-form" id="agCanvasAiForm">
                     <textarea id="agCanvasAiInput" rows="1" maxlength="1500" placeholder="Опишите правку кода…"></textarea>
@@ -4571,11 +4571,11 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/accounts.js?v=8" defer></script>
 <script src="/static/scripts/diagrams.js?v=2" defer></script>
 <script src="/static/scripts/gemini-client.js?v=59" defer></script>
-<script src="/static/scripts/canvas-ai.js?v=1" defer></script>
+<script src="/static/scripts/canvas-ai.js?v=62" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=3" defer></script>
 <script src="/static/scripts/ui-controls.js?v=14" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=1" defer></script>
-<script src="/static/scripts/i18n.js?v=21" defer></script>
+<script src="/static/scripts/i18n.js?v=62" defer></script>
 <script type="module" src="/static/scripts/forma-3d.js?v=6" defer></script>
 </body>
 </html>`;

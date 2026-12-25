@@ -947,3 +947,24 @@ html[data-theme="light"] .drawer-extra-section {
 .annotate-attachment:hover {
     opacity: 1;
 }
+
+#agCanvasAiInput {
+    caret-color: currentColor;
+    cursor: text;
+    user-select: text;
+    -webkit-user-select: text;
+}
+.ag-canvas-ai-msg.assistant.canvas-report {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    user-select: text;
+    -webkit-user-select: text;
+    line-height: 1.6;
+}
+.canvas-report > :is(p,ul,ol) { margin: 0; }
+.canvas-report > * + :is(p,ul,ol) { margin-top: .8em; }
+.canvas-report :is(ul,ol) { padding-inline-start: 1.45em; }
+.canvas-report ul { list-style: disc; }
+.canvas-report ol { list-style: decimal; }
+.canvas-report li + li { margin-top: .32em; }
+.canvas-report code { font: .94em ui-monospace, monospace; background: color-mix(in srgb,currentColor 8%,transparent); padding: .08em .25em; border-radius: 4px; }

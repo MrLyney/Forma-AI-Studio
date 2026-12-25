@@ -271,12 +271,43 @@
         hideDiffTabAndShow("preview");
     });
 
+    function renderCanvasReport(div, text) {
+        div.classList.add("canvas-report");
+        let list;
+        for (const line of String(text).split(/\r?\n/)) {
+            if (!line.trim()) { list=null; continue; }
+            const item=line.match(/^\s*([-*•]|\d+[.)])\s+(.+)/);
+            const node=document.createElement(item?"li":"p");
+            if (item) {
+                const tag=/^\d/.test(item[1])?"ol":"ul";
+                if (!list || list.localName!==tag) {
+                    list=document.createElement(tag);
+                    div.append(list);
+                }
+                list.append(node);
+            } else {
+                list=null;
+                div.append(node);
+            }
+            for (const piece of (item?item[2]:line).split(/(\x60[^\x60]+\x60|\*\*[^*]+\*\*)/g)) {
+                if (!piece) continue;
+                const n=piece.startsWith("**")&&piece.endsWith("**")?2:
+                    piece.startsWith("\x60")&&piece.endsWith("\x60")&&piece.length>1?1:0;
+                if (!n) { node.append(piece); continue; }
+                const inline=document.createElement(n===2?"strong":"code");
+                inline.textContent=piece.slice(n,-n);
+                node.append(inline);
+            }
+        }
+    }
+
     function appendCanvasMsg(role, text, extraClass = "") {
         if (!aiMessages) return null;
         aiMessages.querySelector(".ag-canvas-ai-empty")?.remove();
         const div = document.createElement("div");
         div.className = `ag-canvas-ai-msg ${role}${extraClass ? ` ${extraClass}` : ""}`;
-        div.textContent = text;
+        if (role==="assistant" && !extraClass) renderCanvasReport(div,text);
+        else div.textContent=text;
         aiMessages.appendChild(div);
         aiMessages.scrollTop = aiMessages.scrollHeight;
         return div;

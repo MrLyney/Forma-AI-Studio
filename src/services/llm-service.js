@@ -1,3 +1,4 @@
+import { canvasBrief, canvasReportRules, finishCanvasReport } from "./canvas-brief.js";
 import { GoogleGenAI, Type } from "@google/genai";
 
 export const FACT_EXTRACTION_SCHEMA = {
@@ -1047,10 +1048,10 @@ CRITICAL DIRECTIVES (NON-NEGOTIABLE):
    - Before writing code, mentally checklist EVERY concrete requirement, feature, removal, label, layout rule, color, number, calculation, or constraint in the user's message and recent dialogue.
    - NEVER ignore "small" details, NEVER stub out logic with TODOs or comments like "// rest here", NEVER revert/drop existing working controls unless requested.
    - Preserve the user's requested UI language/copy accurately.
-2. DEEP INTENT & SMART IMPROVISATION:
+2. DEEP INTENT & CONSTRAINTS:
    - Understand what the user truly wants behind brief or open-ended prompts ("make it modern", "make it smarter", "improve UX", "fix bugs", "add something cool").
    - Audit the whole file first: spot real state bugs, stale event listeners, missing null/bounds checks, overflow/clipping problems, poor contrast, missing empty states, or sluggish interactions.
-   - Wherever design or secondary UX details are left open-ended, proactively improvise tasteful, cohesive craftsmanship: balanced typography hierarchy, smooth cubic-bezier feedback, logical keyboard shortcuts (Enter/Escape/Space), tabular-nums on timers/counters, custom clean SVGs, responsive fluidity, and real interactive polish.
+   - Resolve vague requests using the actual code and previous corrections. Avoid inventing additional features. Ask a single targeted question when a missing detail changes the outcome.
 3. NATURAL CONVERSATIONAL Q&A:
    - If the user ONLY asks a question ("why does X happen?", "explain this code", "what would you improve?") without asking to edit code, answer clearly inside <explanation>...</explanation> and omit <patch> and <full_code>.
 
@@ -1066,7 +1067,7 @@ User message:
 ${safeInstruction}
 
 OUTPUT FORMAT (follow EXACTLY — do NOT wrap the whole response in JSON):
-1) Always begin with a concise human explanation (2-5 clear sentences in ${langName}) naming what exact user requests you implemented, bugs fixed, and smart UX touches added:
+1) Always begin with a structured report (in ${langName}) naming what exact user requests you implemented, bugs fixed, and smart UX touches added:
 <explanation>
 Your explanation in ${langName} here.
 </explanation>
@@ -1124,15 +1125,21 @@ NEVER minify code onto a single line. Write clean, readable, indented multi-line
                 }
             };
             try {
-                const response = await invokeCandidate(promptText);
+                const brief = isGemma ? null : await canvasBrief(
+                    opts=>runWithKeyPool(c=>c.models.generateContent({...opts,model:candidateModel})),
+                    [{text:promptText}],langName);
+                if(brief?.mode==="clarify" && brief.question)return {explanation:brief.question,updatedCode:""};
+                const task=promptText+"\n"+canvasReportRules+"\nBrief: "+JSON.stringify(brief);
+                const response = await invokeCandidate(task);
                 const parsed = parseCanvasResponse(response?.text || "");
                 if (!parsed) continue;
                 let updatedCode = "";
-                let explanation = String(parsed.explanation || "").trim();
+                let explanation = finishCanvasReport(parsed.explanation,brief);
+                if(brief?.mode==="answer")return {explanation,updatedCode:""};
                 const hasEdits = Array.isArray(parsed.edits) && parsed.edits.length > 0;
                 if (hasEdits && safeCode.trim()) {
                     const patched = applyCanvasSearchReplaceEdits(safeCode, parsed.edits);
-                    if (patched.applied > 0) {
+                    if (patched.applied === parsed.edits.length) {
                         updatedCode = normalizeMultilineCode(patched.code, language);
                     }
                 }
@@ -1157,7 +1164,7 @@ ${safeCode}
                             if (retryParsed.explanation) explanation = retryParsed.explanation;
                         } else if (Array.isArray(retryParsed?.edits) && retryParsed.edits.length) {
                             const retriedPatch = applyCanvasSearchReplaceEdits(safeCode, retryParsed.edits);
-                            if (retriedPatch.applied > 0) {
+                            if (retriedPatch.applied === retryParsed.edits.length) {
                                 updatedCode = normalizeMultilineCode(retriedPatch.code, language);
                                 if (retryParsed.explanation) explanation = retryParsed.explanation;
                             }
@@ -1167,7 +1174,7 @@ ${safeCode}
                     }
                 }
                 return {
-                    explanation: explanation || "Готово.",
+                    explanation: hasEdits&&!updatedCode ? "Не удалось применить все изменения. Код оставлен без изменений." : finishCanvasReport(explanation,brief) || "Готово.",
                     updatedCode,
                     model: candidateModel
                 };

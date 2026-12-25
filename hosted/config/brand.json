@@ -1,0 +1,17 @@
+{
+    "name": "Forma AI Studio",
+    "shortName": "Forma",
+    "wordmark": "forma.",
+    "assistantName": "Forma",
+    "logo": "/static/favicon.svg",
+    "accent": "#b8d7ff",
+    "language": "ru",
+    "theme": "dark",
+    "welcome": "",
+    "systemPrompt": "",
+    "features": {
+        "scene": true,
+        "memory": true,
+        "webSearch": true
+    }
+}

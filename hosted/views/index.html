@@ -1,0 +1,705 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20">
+<title>Forma AI Studio</title>
+<link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="/vendor/highlight/styles/github-dark.min.css">
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/static/styles/app.css">
+<link rel="stylesheet" href="/static/styles/premium.css">
+<link rel="stylesheet" href="/static/styles/premium2.css">
+<link rel="stylesheet" href="/static/styles/rich-response.css?v=2">
+<link rel="stylesheet" href="/static/styles/rename.css?v=2">
+<link rel="stylesheet" href="/static/styles/intelligence.css?v=2">
+<link rel="stylesheet" href="/static/styles/pinned.css?v=3">
+<link rel="stylesheet" href="/static/styles/caret.css?v=3">
+<link rel="stylesheet" href="/static/styles/layout.css?v=8">
+<link rel="stylesheet" href="/static/styles/live-generation.css?v=1">
+<link rel="stylesheet" href="/static/styles/code-tools.css?v=12">
+<link rel="stylesheet" href="/static/styles/attachments.css?v=11">
+<style>
+:root{color-scheme:light;--forest:#18211d;--forest2:#26352d;--paper:#eff1e8;--white:#fafaf5;--ink:#1d2821;--muted:#758078;--line:#d7ddd2;--lime:#d7fa67;--coral:#f27455;--shadow:0 18px 55px #1b262018;font-family:"Trebuchet MS","Segoe UI",sans-serif}*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh;background:var(--paper);color:var(--ink)}button,textarea{font:inherit}button{color:inherit}.app{min-height:100vh;display:grid;grid-template-columns:255px minmax(0,1fr);animation:fade-in .65s ease both}.sidebar{min-height:100vh;display:flex;flex-direction:column;padding:25px 18px 17px;background:var(--forest);color:#e9eee7;animation:slide-in .55s ease both}.brand{display:flex;align-items:center;gap:11px;color:inherit;text-decoration:none}.brand-icon{width:39px;height:39px;display:grid;place-items:center;border-radius:12px 12px 12px 4px;background:var(--lime);color:var(--forest);font-size:17px;transform:rotate(-4deg)}.brand-name{font:24px Georgia,serif}.brand-name b{color:var(--lime);font-weight:400}.workspace{margin:30px 0 8px;color:#95a197;font:10px Consolas,monospace;text-transform:uppercase}.new-chat{display:flex;align-items:center;gap:10px;margin:17px 0 25px;padding:12px;border:0;border-radius:7px;background:var(--lime);color:var(--forest);font-weight:700;text-align:left;cursor:pointer;transition:transform .18s}.new-chat:hover{transform:translateY(-2px)}.history-head{display:flex;justify-content:space-between;color:#91a096;font:10px Consolas,monospace;text-transform:uppercase}.history-count{color:#718075}.history{display:flex;flex-direction:column;gap:4px;max-height:42vh;overflow:auto;margin-top:10px;scrollbar-color:#506052 transparent;scrollbar-width:thin}.history-empty{margin:5px 4px;color:#91a096;font-size:11px;line-height:1.55}.chat-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;overflow:hidden;border:0;border-radius:6px;background:transparent;color:#c6d0c7;text-align:left;font-size:11px;cursor:pointer}.chat-item:hover{background:#29382f;color:white}.chat-item.active{background:#34443a;color:var(--lime)}.chat-item i{color:#8f9c91}.chat-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.side-foot{margin-top:auto;padding-top:20px;color:#879389;font:10px Consolas,monospace}.side-foot span{color:var(--lime)}.main{min-width:0;min-height:100vh;display:flex;flex-direction:column;background-image:linear-gradient(#1b262108 1px,transparent 1px),linear-gradient(90deg,#1b262108 1px,transparent 1px);background-size:34px 34px;animation:rise-in .65s .08s ease both}.topbar{height:68px;flex:0 0 68px;display:flex;align-items:center;justify-content:space-between;padding:0 38px;border-bottom:1px solid #1b262018;background:#eff1e8e8}.crumb{color:var(--muted);font:10px Consolas,monospace;letter-spacing:0;text-transform:uppercase}.crumb strong{color:var(--ink);font-weight:400}.top-right{display:flex;align-items:center;gap:16px}.server-status{display:flex;align-items:center;gap:8px;color:#56645a;font:10px Consolas,monospace}.status-dot{width:7px;height:7px;border-radius:50%;background:#65b783;box-shadow:0 0 0 4px #65b78322;animation:pulse 1.8s infinite}.server-status.demo .status-dot{background:var(--coral);box-shadow:0 0 0 4px #f2745522}.icon-button{width:35px;height:35px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:transparent;cursor:pointer;transition:transform .2s,background .2s}.icon-button:hover{transform:rotate(12deg);background:var(--white)}.chat-area{width:min(100%,1000px);min-height:0;flex:1;align-self:center;display:flex;flex-direction:column;padding:0 50px}.conversation{min-height:0;flex:1;overflow:auto;padding:35px 0 25px;scrollbar-color:#bcc5b9 transparent;scrollbar-width:thin}.welcome{max-width:740px;margin:20px auto 28px;animation:rise-in .8s .18s ease both}.eyebrow{display:flex;align-items:center;gap:9px;color:#68756b;font:10px Consolas,monospace;text-transform:uppercase}.eyebrow:before{content:"";width:28px;height:2px;background:var(--coral)}h1{margin:22px 0 15px;font:400 clamp(45px,6vw,76px)/.98 Georgia,serif;letter-spacing:0}h1 em{color:#719144;font-weight:400}.intro{max-width:450px;color:#647068;font-size:15px;line-height:1.7}.suggestion-label{margin:32px 0 12px;color:#7a857c;font:10px Consolas,monospace;text-transform:uppercase}.suggestions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.suggestion{min-height:98px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:13px;border:1px solid #d5dbd0;border-radius:7px;background:#fafaf5c9;text-align:left;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}.suggestion:hover{transform:translateY(-3px);border-color:#829a67;box-shadow:var(--shadow)}.suggestion i{color:#719144}.suggestion span{color:#354139;font-size:12px;line-height:1.45}.messages{max-width:740px;display:flex;flex-direction:column;gap:21px;margin:0 auto}.message{max-width:92%;display:flex;gap:12px;animation:rise-in .3s ease both}.message.user{align-self:flex-end;flex-direction:row-reverse}.avatar{width:31px;height:31px;flex:0 0 31px;display:grid;place-items:center;border-radius:10px 10px 10px 3px;background:var(--lime);color:var(--forest);font-size:13px}.message.user .avatar{border-radius:10px 10px 3px 10px;background:var(--coral)}.message-content{min-width:0}.message-meta{margin:0 0 5px;color:#778178;font:10px Consolas,monospace;text-transform:uppercase}.message.user .message-meta{text-align:right}.message-text{min-width:0;padding:13px 15px;border:1px solid #d8ddd3;border-radius:3px 11px 11px 11px;background:#fafaf5e8;color:#29352e;font-size:14px;line-height:1.65;overflow-wrap:anywhere}.message.user .message-text{border-color:transparent;border-radius:11px 3px 11px 11px;background:var(--forest);color:#edf2e8;white-space:pre-wrap}.message-text p{margin:0 0 10px}.message-text p:last-child{margin-bottom:0}.message-text ul,.message-text ol{padding-left:22px}.message-text a{color:#527d3d}.message-text blockquote{position:relative;margin:12px 0;padding:11px 14px 11px 21px;overflow:hidden;border:1px solid #77935544;border-radius:5px;background:linear-gradient(105deg,#d7fa6726,#a9d8c526 58%,#f2745510);color:#344238}.message-text blockquote:before{position:absolute;top:0;bottom:0;left:0;width:8px;background:linear-gradient(135deg,transparent 50%,var(--lime) 50%) 0 0/8px 14px,linear-gradient(225deg,transparent 50%,var(--coral) 50%) 0 7px/8px 14px;content:""}.message-text blockquote p{margin:0}.code-card{margin:13px 0;overflow:hidden;border:1px solid #34443b;border-radius:8px;background:#17201d;box-shadow:0 12px 28px #14201924}.code-head{height:39px;display:flex;align-items:center;justify-content:space-between;padding:0 11px 0 14px;border-bottom:1px solid #34443b;background:#202b25;color:#aab8aa;font:10px Consolas,monospace;text-transform:uppercase}.code-head button{display:inline-flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid #435249;border-radius:5px;background:#29362e;color:#e0e9df;font:10px Consolas,monospace;cursor:pointer}.code-head button:hover{border-color:var(--lime);color:var(--lime)}.code-card pre{margin:0;padding:15px;overflow:auto;background:transparent!important}.code-card pre code{font:12px/1.65 Consolas,"Cascadia Code",monospace;text-shadow:none}.code-card .hljs{background:transparent!important}.typing{display:flex;gap:4px;padding:9px}.typing i{width:6px;height:6px;border-radius:50%;background:#7b8a78;animation:bob .9s infinite}.typing i:nth-child(2){animation-delay:.12s}.typing i:nth-child(3){animation-delay:.24s}.composer-wrap{padding-bottom:18px}.composer{max-width:740px;margin:0 auto;padding:13px 14px 10px;border:1px solid #cfd6cb;border-radius:10px;background:var(--white);box-shadow:0 9px 28px #1f2d2412;transition:box-shadow .2s,border-color .2s}.composer:focus-within{border-color:#829a67;box-shadow:0 12px 34px #1f2d241c}.composer textarea{width:100%;min-height:30px;max-height:130px;resize:none;border:0;outline:0;background:transparent;color:var(--ink);font-size:14px;line-height:1.5}.composer textarea::placeholder{color:#9aa39a}.composer-tools{display:flex;align-items:center;justify-content:space-between;padding-top:8px}.hint{color:#89938a;font:9px Consolas,monospace}.send{width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:7px;background:var(--forest);color:var(--lime);cursor:pointer;transition:transform .18s}.send:hover{transform:translateY(-2px)}.send:disabled{opacity:.55;cursor:wait}.footnote{margin:8px 0 0;color:#8b948b;font:9px Consolas,monospace;text-align:center}.toast{position:fixed;right:22px;bottom:22px;max-width:min(360px,calc(100vw - 44px));padding:12px 15px;border-radius:7px;background:var(--forest);color:#f5f7ef;font-size:12px;box-shadow:var(--shadow);animation:rise-in .2s ease both}@keyframes fade-in{from{opacity:0}to{opacity:1}}@keyframes slide-in{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:translateX(0)}}@keyframes rise-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}@keyframes pulse{50%{opacity:.4}}@keyframes bob{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-4px);opacity:1}}@media(max-width:850px){.app{grid-template-columns:210px minmax(0,1fr)}.sidebar{padding-right:14px;padding-left:14px}.topbar{padding:0 23px}.chat-area{padding:0 26px}}@media(max-width:640px){.app{display:block}.sidebar{min-height:0;height:59px;flex-direction:row;align-items:center;justify-content:space-between;padding:0 16px}.brand-icon{width:34px;height:34px}.brand-name{font-size:21px}.workspace,.new-chat,.history-head,.history,.side-foot{display:none}.sidebar:after{content:"LOCAL · 4000";color:#a7b3a8;font:9px Consolas,monospace}.main{min-height:calc(100vh - 59px)}.topbar{height:54px;flex-basis:54px;padding:0 15px}.chat-area{min-height:calc(100vh - 113px);padding:0 16px}.conversation{padding-top:27px}h1{font-size:51px}.suggestions{grid-template-columns:1fr;gap:7px}.suggestion{min-height:59px;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}.message{max-width:100%}.hint{font-size:8px}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+</style>
+<style>
+.task-status{display:flex;align-items:center;gap:10px;width:max-content;max-width:100%;margin-top:5px;padding:8px 11px 8px 8px;border:1px solid #d8ddd3;border-radius:20px;background:#fafaf5d9;color:#657068;font-size:11px;animation:task-in .25s ease both}.task-symbol{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:#e8eddf;color:#577143}.task-trail{height:3px;display:flex;gap:3px;overflow:hidden}.task-trail i{width:5px;height:3px;border-radius:2px;background:#91a27f;animation:task-travel .85s ease-in-out infinite}.task-trail i:nth-child(2){animation-delay:.12s}.task-trail i:nth-child(3){animation-delay:.24s}.thinking-code .task-symbol{background:#dce7f3;color:#4f759d;animation:code-pulse .9s ease-in-out infinite alternate}.thinking-code .task-trail i{background:#5b91c3}.thinking-quote .task-symbol{background:#f7e6d9;color:#bc7658;animation:quote-turn 1.8s ease-in-out infinite}.thinking-quote .task-trail i{background:#d19168}.thinking-search .task-symbol{background:#e6e2f5;color:#7166a2;animation:search-scan 1.4s ease-in-out infinite}.thinking-search .task-trail i{background:#8c7cbe}.thinking-chat .task-symbol{background:#e8eddf;color:#688147;animation:chat-glow 1.2s ease-in-out infinite alternate}.thinking-chat .task-trail i{background:#91a27f}@keyframes task-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}@keyframes task-travel{0%,100%{transform:translateX(-2px);opacity:.35}50%{transform:translateX(3px);opacity:1}}@keyframes code-pulse{to{transform:scale(1.12) rotate(-8deg);box-shadow:0 0 0 4px #5b91c322}}@keyframes quote-turn{50%{transform:rotate(-12deg) scale(1.08)}}@keyframes search-scan{50%{transform:translate(2px,-2px) rotate(12deg)}}@keyframes chat-glow{to{box-shadow:0 0 0 5px #91a27f33;transform:scale(1.06)}}
+</style>
+<style>
+.top-right{gap:10px}.memory-dialog{width:min(540px,calc(100vw - 30px));padding:0;border:1px solid #cfd6cb;border-radius:12px;background:var(--white);color:var(--ink);box-shadow:0 28px 90px #10191455}.memory-dialog::backdrop{background:#152019aa;backdrop-filter:blur(5px)}.memory-panel{padding:24px}.memory-title{margin:0;font:28px Georgia,serif}.memory-description{margin:9px 0 18px;color:#69756d;font-size:13px;line-height:1.55}.memory-input{width:100%;min-height:130px;resize:vertical;padding:12px;border:1px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);font:13px/1.6 "Trebuchet MS","Segoe UI",sans-serif;outline:0}.memory-input:focus{border-color:#829a67;box-shadow:0 0 0 3px #829a6718}.memory-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}.memory-actions button{padding:9px 13px;border:1px solid var(--line);border-radius:6px;background:transparent;font-size:12px;cursor:pointer}.memory-actions .memory-save{border-color:var(--forest);background:var(--forest);color:var(--lime)}.memory-actions button:hover{filter:brightness(.96)}
+html[data-theme="dark"] .memory-dialog{border-color:#46564b;background:#18211c;color:#edf2e8;box-shadow:0 28px 90px #00000080}
+html[data-theme="dark"] .memory-dialog::backdrop{background:#080d0bd9}
+html[data-theme="dark"] .memory-title{color:#edf2e8}
+html[data-theme="dark"] .memory-description{color:#aab8ad}
+html[data-theme="dark"] .memory-input{border-color:#46564b;background:#101713;color:#edf2e8}
+html[data-theme="dark"] .memory-input::placeholder{color:#829187}
+html[data-theme="dark"] .memory-input:focus{border-color:#9bb37e;box-shadow:0 0 0 3px #9bb37e30}
+html[data-theme="dark"] .memory-actions button{border-color:#46564b;background:#202a23;color:#dce6dc}
+html[data-theme="dark"] .memory-actions .memory-save{border-color:#53684e;background:#344a35;color:#d7fa9a}
+html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
+</style>
+<style>
+.chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
+</style>
+<link rel="stylesheet" href="/static/styles/accounts.css?v=8">
+<link rel="stylesheet" href="/static/styles/scrollbars.css?v=7">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=71">
+<link rel="stylesheet" href="/static/styles/v2-features.css?v=62">
+</head>
+<body>
+<div class="app">
+    <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+    <aside class="sidebar">
+        <div class="sidebar-top">
+            <a class="brand" href="/"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span class="brand-name">forma<b>.</b></span></a>
+            <button class="sidebar-collapse-btn" id="sidebarCollapseBtn" type="button" title="Свернуть панель чатов" aria-label="Свернуть панель чатов" aria-expanded="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>
+        </div>
+        <div class="new-chat-row"><button class="new-chat" id="newChat" type="button"><span class="new-chat-left"><i class="fa-solid fa-plus"></i><span>Новый диалог</span></span></button><button class="incognito-toggle-btn" id="incognitoToggleBtn" type="button" title="Временный чат (Инкогнито)" aria-label="Временный чат (Инкогнито)" aria-pressed="false"><i class="fa-solid fa-user-secret" aria-hidden="true"></i></button></div>
+        <div class="sidebar-search"><i class="fa-solid fa-magnifying-glass"></i><input id="sidebarSearchInput" type="text" autocomplete="off" placeholder="Поиск" aria-label="Поиск по диалогам, сообщениям и файлам"><span class="sidebar-search-kbd" id="sidebarSearchKbd" aria-hidden="true">Ctrl+K</span><button type="button" class="sidebar-search-clear" id="sidebarSearchClear" aria-label="Очистить поиск" title="Очистить поиск" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+        <div class="sidebar-tabs" role="tablist" aria-label="Разделы студии">
+            <button class="sidebar-tab active" type="button" data-sidebar-tab="chats"><i class="fa-regular fa-comments"></i><span>Чаты</span></button>
+            <button class="sidebar-tab" type="button" data-sidebar-tab="files"><i class="fa-regular fa-folder"></i><span>Файлы</span></button>
+        </div>
+        <nav class="history" id="history" aria-label="Сохранённые диалоги"><div class="history-skeleton" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div></nav>
+        <div class="sidebar-files" id="sidebarFiles" hidden></div>
+        <div class="account-control">
+            <div class="account-profile-card" id="accountProfileCard" hidden>
+                <div class="account-profile-card-head">
+                    <span class="account-avatar"><i class="fa-solid fa-user"></i></span>
+                    <span class="account-identity"><strong id="accountCardName">Гость</strong><small id="accountCardEmail">Гостевой режим</small></span>
+                </div>
+                <div class="account-menu-divider"></div>
+                <div class="account-profile-detail"><span>Имя пользователя</span><strong id="accountCardUsername">Гость</strong></div>
+                <div class="account-profile-detail"><span>Электронная почта</span><strong id="accountCardEmailDetail">Не указана</strong></div>
+            </div>
+            <div class="account-menu" id="accountMenu" hidden>
+                <div class="account-menu-profile">
+                    <span class="account-avatar"><i class="fa-solid fa-user"></i></span>
+                    <span class="account-identity"><strong id="accountMenuName">Гость</strong><small id="accountMenuEmail">Гостевой режим</small></span>
+                </div>
+                <div class="account-menu-divider"></div>
+                <button type="button" data-account-action="signin"><i class="fa-solid fa-right-to-bracket"></i><span>Войти в аккаунт</span></button>
+                <button type="button" data-account-action="preferences"><i class="fa-solid fa-sliders"></i><span>Персонализация</span></button>
+                <button type="button" data-account-action="memory" class="account-feature"><i class="fa-solid fa-brain"></i><span>Память</span></button>
+                <button type="button" data-account-action="settings" class="account-feature"><i class="fa-solid fa-gear"></i><span>Настройки</span></button>
+                <div class="account-menu-divider account-menu-account-divider"></div>
+                <button type="button" data-account-action="switch"><i class="fa-solid fa-right-left"></i><span>Сменить аккаунт</span></button>
+                <button type="button" data-account-action="logout"><i class="fa-solid fa-arrow-right-from-bracket"></i><span>Выйти</span></button>
+            </div>
+            <div class="account-pill">
+                <button class="account-button" id="accountButton" type="button" aria-label="Информация о профиле" aria-haspopup="true" aria-controls="accountProfileCard" aria-expanded="false">
+                    <span class="account-avatar"><i class="fa-solid fa-user"></i></span>
+                    <span class="account-identity"><strong id="accountLabel">Войти</strong><small id="accountSubLabel">Аккаунт Forma</small></span>
+                </button>
+                <button class="account-menu-toggle" id="accountMenuButton" type="button" aria-label="Управление аккаунтом" title="Управление аккаунтом" aria-haspopup="true" aria-controls="accountMenu" aria-expanded="false">
+                    <i class="fa-solid fa-ellipsis"></i>
+                </button>
+            </div>
+        </div>
+        <div class="sidebar-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="Изменить ширину боковой панели" title="Потяните, чтобы изменить ширину (двойной клик — сброс)"></div>
+    </aside>
+    <main class="main">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button class="mobile-menu-button" id="mobileMenuButton" type="button" title="Меню" aria-label="Открыть меню" aria-expanded="false"><i class="fa-solid fa-bars"></i></button>
+                <button class="sidebar-expand-btn" id="sidebarExpandBtn" type="button" title="Развернуть панель чатов" aria-label="Развернуть панель чатов" aria-expanded="false"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="9" y1="3" x2="9" y2="21"/></svg></button>
+                <div class="ag-heading-pill" id="chatHeading">Новый диалог</div>
+                <div class="crumb">Studio / <strong>Новый диалог</strong></div>
+            </div>
+            <div class="top-right"></div>
+        </header>
+        <section class="chat-area">
+            <div class="conversation" id="conversation" aria-live="polite">
+                <div class="ag-boot-loader" id="agBootLoader" aria-label="Загрузка диалогов"><span class="ag-boot-spinner" aria-hidden="true"></span></div>
+                <section class="welcome" id="welcome" hidden>
+                    <div class="welcome-hero">
+                        <div class="welcome-copy">
+                            <h1 id="agHeroTitle">На каждый день.<br><em>Рецепты и планы</em></h1>
+                            <p class="intro" id="agHeroIntro">Быстрые идеи для ужина, маршруты на выходные и мягкий распорядок дня без лишней суеты</p>
+                            <div class="ag-mode-chips" role="group" aria-label="Темы запросов">
+                                <button class="ag-chip active" type="button" data-ag-mode="everyday"><i class="fa-solid fa-sun"></i><span>Повседневное</span></button>
+                                <button class="ag-chip" type="button" data-ag-mode="study"><i class="fa-solid fa-graduation-cap"></i><span>Учёба и разбор</span></button>
+                                <button class="ag-chip" type="button" data-ag-mode="writing"><i class="fa-solid fa-pen-nib"></i><span>Тексты и письма</span></button>
+                                <button class="ag-chip" type="button" data-ag-mode="work"><i class="fa-solid fa-list-check"></i><span>Работа и планы</span></button>
+                                <button class="ag-chip" type="button" data-ag-mode="search"><i class="fa-solid fa-globe"></i><span>Поиск и выбор</span></button>
+                                <button class="ag-chip" type="button" data-ag-mode="code"><i class="fa-solid fa-code"></i><span>Код и технологии</span></button>
+                            </div>
+                        </div>
+                        <div class="forma-3d-stage" id="forma3dStage" aria-label="Интерактивная 3D-сцена Forma">
+                            <canvas id="forma3dCanvas"></canvas>
+                        </div>
+                    </div>
+                    <p class="guest-notice">Гостевой режим: текстовый диалог. Для кода, таблиц и вложений войдите в аккаунт</p>
+                    <p class="suggestion-label">Отправные точки</p>
+                    <div class="ag-suggestions-viewport" id="agSuggestionsViewport">
+                        <div class="suggestions" id="agSuggestions">
+                            <button class="suggestion" data-prompt="У меня дома есть только базовые продукты (яйца, сыр, овощи, макароны). Предложи 3 простых и вкусных варианта ужина за 20 минут." type="button"><span class="suggestion-heading"><i class="fa-solid fa-utensils" aria-hidden="true"></i><span class="suggestion-category">Кухня</span><i class="fa-solid fa-arrow-right suggestion-arrow" aria-hidden="true"></i></span><span class="suggestion-title">Идея ужина из того, что есть</span><span class="suggestion-description">Напишите, какие продукты остались в холодильнике — подберу простой и вкусный рецепт на 20 минут без лишней суеты.</span></button>
+                            <button class="suggestion" data-prompt="Составь простой и насыщенный план на выходные в новом городе: что посмотреть утром, днём и вечером, плюс короткий чек-лист вещей." type="button"><span class="suggestion-heading"><i class="fa-solid fa-suitcase-rolling" aria-hidden="true"></i><span class="suggestion-category">Отдых</span><i class="fa-solid fa-arrow-right suggestion-arrow" aria-hidden="true"></i></span><span class="suggestion-title">План поездки или выходных</span><span class="suggestion-description">Помогу составить удобный маршрут на пару дней: что посмотреть, где перекусить и что обязательно взять с собой.</span></button>
+                            <button class="suggestion" data-prompt="Помоги составить мягкий и реалистичный распорядок дня, чтобы больше успевать, меньше уставать и нормально высыпаться." type="button"><span class="suggestion-heading"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i><span class="suggestion-category">Привычки</span><i class="fa-solid fa-arrow-right suggestion-arrow" aria-hidden="true"></i></span><span class="suggestion-title">Лёгкий распорядок дня</span><span class="suggestion-description">Разберём, как высыпаться, успевать важные дела и находить время на отдых без жёстких рамок и выгорания.</span></button>
+                        </div>
+                    </div>
+                </section>
+                <div class="messages" id="messages"></div>
+            </div>
+            <div class="composer-wrap"><button class="scroll-to-bottom-btn" id="scrollToBottomButton" type="button" aria-label="Прокрутить к последнему сообщению" title="В конец диалога" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-arrow-down"></i></button><form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="12000" placeholder="Опиши задачу, вставь код или задай вопрос" aria-label="Сообщение"></textarea><div class="attachment-list" id="attachmentList" hidden></div><div class="composer-tools"><div class="composer-left-tools">
+                <div class="attachment-picker account-feature"><button class="attach-button" id="attachButton" type="button" title="Прикрепить файл или изображение" aria-label="Прикрепить файл или изображение" aria-haspopup="menu" aria-expanded="false" aria-controls="attachmentMenu"><i class="fa-solid fa-paperclip"></i></button><div class="attachment-menu" id="attachmentMenu" role="menu" aria-label="Тип вложения" hidden><button type="button" class="attachment-menu-option" id="attachFileOption" role="menuitem"><i class="fa-solid fa-file-code"></i><span>Файл</span></button><button type="button" class="attachment-menu-option" id="attachImageOption" role="menuitem"><i class="fa-regular fa-image"></i><span>Изображение</span></button></div></div><button class="attach-button voice-input-btn" id="voiceInputBtn" type="button" title="Голосовой ввод" aria-label="Голосовой ввод" aria-pressed="false"><i class="fa-solid fa-microphone"></i></button><input id="attachmentInput" type="file" accept=".py,.pyw,.pyi,.c,.h,.cc,.cpp,.cxx,.hpp,.hxx,.hh,.cs,.fs,.vb,.java,.kt,.kts,.scala,.groovy,.rs,.go,.rb,.erb,.php,.phtml,.js,.mjs,.cjs,.jsx,.ts,.tsx,.mts,.cts,.html,.htm,.xhtml,.css,.scss,.sass,.less,.json,.jsonc,.json5,.jsonl,.ndjson,.md,.mdx,.rst,.txt,.log,.csv,.tsv,.sql,.sqlite,.sh,.bash,.zsh,.fish,.ps1,.bat,.cmd,.yml,.yaml,.xml,.svg,.toml,.ini,.cfg,.conf,.properties,.env,.swift,.dart,.vue,.svelte,.astro,.prisma,.graphql,.gql,.proto,.tf,.tfvars,.hcl,.lua,.r,.rmd,.jl,.pl,.ex,.exs,.erl,.hs,.clj,.zig,.nim,.srt,.vtt,.tex,.bib,.ics,.eml,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.rtf,.ipynb" multiple hidden>
+                <div class="ag-dropdown" id="agModelDropdown">
+                    <button class="ag-tool-pill ag-model-pill" id="agModelButton" type="button" data-ag-trigger aria-expanded="false" aria-haspopup="menu" title="Модель и уровень мышления">
+                        <span class="ag-model-icon-slot" id="agModelActiveIcon"></span>
+                        <span data-ag-label id="agModelLabel">Авто</span>
+                        <span class="ag-strength-badge" id="agStrengthLabel">Авто</span>
+                        <i class="fa-solid fa-chevron-down ag-chevron"></i>
+                    </button>
+                    <div class="ag-dropdown-menu drop-up ag-model-menu" id="agModelMenu" role="menu">
+                        <div class="ag-menu-label">Доступные модели</div>
+                        <div class="ag-model-list" id="agModelList"></div>
+                        <div class="ag-strength-dock" id="agStrengthDock" data-strength="auto">
+                            <div class="ag-strength-dock-head">
+                                <span class="ag-strength-dock-title"><i class="fa-solid fa-sliders"></i><span>Уровень мышления</span></span>
+                                <span class="ag-strength-badge" id="agStrengthDockBadge">Авто</span>
+                            </div>
+                            <div class="ag-strength-slider-wrap">
+                                <div class="ag-strength-track-bg">
+                                    <div class="ag-strength-track-fill" id="agStrengthTrackFill"></div>
+                                </div>
+                                <span class="ag-strength-droplet" id="agStrengthDroplet" aria-hidden="true"><span class="ag-strength-droplet-tail"></span></span>
+                                <input class="ag-strength-range" id="agStrengthSlider" type="range" min="0" max="6" step="1" value="0" aria-label="Уровень мышления">
+                            </div>
+                            <div class="ag-strength-ticks" id="agStrengthTicks">
+                                <button type="button" class="ag-strength-tick active" data-ag-strength="auto" title="Авто — умный подбор">Авто</button>
+                                <button type="button" class="ag-strength-tick" data-ag-strength="eco" title="Eco — мгновенно">Eco</button>
+                                <button type="button" class="ag-strength-tick" data-ag-strength="low" title="Low — лёгкий">Low</button>
+                                <button type="button" class="ag-strength-tick" data-ag-strength="medium" title="Medium — баланс">Med</button>
+                                <button type="button" class="ag-strength-tick" data-ag-strength="high" title="High — глубокий">High</button>
+                                <button type="button" class="ag-strength-tick" data-ag-strength="extra_high" title="Extra high — сложный">Extra</button>
+                                <button type="button" class="ag-strength-tick" data-ag-strength="ultra" title="Ultra — максимум">Ultra</button>
+                            </div>
+                            <div class="ag-strength-dock-desc" id="agStrengthDockDesc">Умный подбор под задачу</div>
+                        </div>
+                    </div>
+                </div>
+                <button class="ag-tool-pill active" id="agThinkingToggle" type="button" aria-pressed="true" title="Показывать ход рассуждений модели"><i class="fa-solid fa-brain"></i><span>Мышление</span></button>
+                <div class="slash-menu" id="slashCommandMenu" role="listbox" aria-label="Слэш-команды и шаблоны" hidden></div>
+                <div class="slash-menu hash-file-menu" id="hashFileMenu" role="listbox" aria-label="Прикреплённые файлы" hidden></div>
+                </div><div class="composer-right-tools">
+                    <button class="voice-handsfree-btn" id="voiceHandsFreeBtn" type="button" aria-pressed="false" aria-label="Живой диалог" title="Живой голосовой диалог (авто-отправка и озвучивание)">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 15v-3a9 9 0 0 1 18 0v3"/>
+                            <rect x="3" y="12" width="5" height="9" rx="2"/>
+                            <rect x="16" y="12" width="5" height="9" rx="2"/>
+                        </svg>
+                    </button>
+                    <button class="send" id="sendButton" type="submit" title="Отправить" aria-label="Отправить"><i class="fa-solid fa-arrow-up"></i></button></div></div></form><p class="footnote"><span id="agFootnoteDisclaimer">Forma может ошибаться. Проверяйте важную информацию.</span><span id="modeLabel" hidden></span></p></div>
+        </section>
+    </main>
+    <aside class="ag-image-drawer" id="agImageDrawer" aria-hidden="true" aria-labelledby="agImageDrawerTitle">
+        <header class="ag-image-drawer-head">
+            <h2 id="agImageDrawerTitle" class="ag-image-drawer-title">Обзор и галерея</h2>
+            <button type="button" class="ag-image-drawer-close" id="agImageDrawerClose" aria-label="Закрыть боковую панель" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+        <div class="ag-image-drawer-body" id="agImageDrawerBody">
+            <div class="ag-drawer-carousel" id="agDrawerCarousel">
+                <div class="ag-drawer-carousel-stage">
+                    <button type="button" class="ag-drawer-nav-btn ag-drawer-nav-prev" id="agDrawerPrev" aria-label="Предыдущее изображение" hidden><i class="fa-solid fa-chevron-left"></i></button>
+                    <div class="ag-drawer-carousel-viewport" id="agDrawerViewport">
+                        <div class="ag-drawer-carousel-track" id="agDrawerTrack"></div>
+                    </div>
+                    <button type="button" class="ag-drawer-nav-btn ag-drawer-nav-next" id="agDrawerNext" aria-label="Следующее изображение" hidden><i class="fa-solid fa-chevron-right"></i></button>
+                    <span class="ag-drawer-counter" id="agDrawerCounter" hidden></span>
+                </div>
+                <p class="ag-drawer-slide-caption" id="agDrawerSlideCaption" hidden></p>
+                <div class="ag-drawer-thumbs" id="agDrawerThumbs" role="tablist" aria-label="Изображения ответа" hidden></div>
+            </div>
+            <div class="ag-drawer-source-meta" id="agImageDrawerMeta" hidden></div>
+            <h3 class="ag-image-drawer-caption" id="agImageDrawerCaption"></h3>
+            <div class="ag-drawer-article" id="agImageDrawerArticle"></div>
+            <section class="ag-drawer-related" id="agImageDrawerRelated" hidden></section>
+        </div>
+    </aside>
+    <aside class="ag-image-drawer ag-canvas-drawer" id="agCanvasDrawer" aria-hidden="true" aria-labelledby="agCanvasDrawerTitle" hidden>
+        <div class="canvas-resizer" id="agCanvasResizer" role="separator" aria-orientation="vertical" aria-label="Изменить ширину Canvas" title="Потяните, чтобы изменить ширину (двойной клик — сброс)"></div>
+        <header class="ag-image-drawer-head ag-canvas-head">
+            <div class="ag-canvas-title-wrap">
+                <h2 id="agCanvasDrawerTitle" class="ag-image-drawer-title">Canvas</h2>
+                <span class="ag-canvas-lang-badge" id="agCanvasLangBadge">HTML</span>
+                <small id="canvasSaveLabel" role="status" style="font-size:11px;color:var(--muted)"></small>
+            </div>
+            <div class="ag-canvas-tabs" role="tablist" aria-label="Режим Canvas">
+                <button type="button" class="ag-canvas-tab is-active" id="agCanvasTabPreview" role="tab" aria-selected="true"><i class="fa-solid fa-eye"></i><span>Превью</span></button>
+                <button type="button" class="ag-canvas-tab" id="agCanvasTabCode" role="tab" aria-selected="false"><i class="fa-solid fa-code"></i><span>Код</span></button>
+                <button type="button" class="ag-canvas-tab" id="agCanvasTabDiff" role="tab" aria-selected="false" hidden><i class="fa-solid fa-code-compare"></i><span>Изменения</span></button>
+            </div>
+            <div class="ag-canvas-head-actions">
+                <button type="button" class="ag-canvas-icon-btn" id="agCanvasAiBtn" aria-pressed="false" title="Ассистент Canvas" aria-label="Ассистент Canvas"><i class="fa-solid fa-wand-magic-sparkles"></i><span>ИИ</span></button>
+                <button type="button" class="ag-image-drawer-close" id="agCanvasDrawerClose" aria-label="Закрыть Canvas" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </header>
+        <div class="ag-canvas-workspace" id="agCanvasWorkspace">
+            <div class="ag-canvas-body" id="agCanvasBody">
+                <div class="ag-canvas-pane ag-canvas-preview-pane" id="agCanvasPreviewPane">
+                    <div class="ag-canvas-preview-status" id="agCanvasPreviewStatus">Готов к запуску</div>
+                    <iframe class="ag-canvas-frame" id="agCanvasFrame" title="Canvas предпросмотр" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>
+                    <pre class="ag-canvas-console" id="agCanvasConsole" hidden></pre>
+                </div>
+                <div class="ag-canvas-pane ag-canvas-code-pane" id="agCanvasCodePane" hidden>
+                    <textarea class="ag-canvas-editor" id="agCanvasEditor" spellcheck="false" aria-label="Редактор кода Canvas"></textarea>
+                </div>
+                <div class="ag-canvas-pane ag-canvas-diff-pane" id="agCanvasDiffPane" hidden>
+                    <div class="ag-canvas-diff-bar">
+                        <span id="agCanvasDiffSummary">Изменения готовы</span>
+                        <div class="ag-canvas-diff-actions">
+                            <button type="button" class="settings-action-btn" id="agCanvasDiffRevertBtn"><i class="fa-solid fa-rotate-left"></i><span>Откатить</span></button>
+                            <button type="button" class="settings-action-btn account-action-primary" id="agCanvasDiffAcceptBtn"><i class="fa-solid fa-check"></i><span>Принять</span></button>
+                        </div>
+                    </div>
+                    <div class="ag-canvas-diff-view" id="agCanvasDiffView"></div>
+                </div>
+            </div>
+            <aside class="ag-canvas-ai-pane" id="agCanvasAiPane" hidden>
+                <div class="ag-canvas-ai-head">
+                    <strong>Ассистент Canvas</strong>
+                    <button type="button" class="ag-canvas-ai-close" id="agCanvasAiClose" aria-label="Скрыть ассистента" title="Скрыть"><i class="fa-solid fa-xmark"></i></button>
+                </div>
+                <div class="ag-canvas-ai-messages" id="agCanvasAiMessages" role="log" aria-live="polite">
+                    <div class="ag-canvas-ai-empty"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <strong>Воплотите свои мысли в коде</strong></div>
+                </div>
+                <form class="ag-canvas-ai-form" id="agCanvasAiForm">
+                    <div id="canvasFiles" hidden></div>
+                    <textarea id="agCanvasAiInput" rows="1" maxlength="12000" placeholder="Опиши правку…" aria-label="Запрос в Canvas"></textarea>
+                    <div class="canvas-controls">
+                        <input type="file" id="canvasPicker" multiple hidden>
+                        <button type="button" id="canvasAttach" title="Прикрепить файлы" aria-label="Прикрепить файлы"><i class="fa-solid fa-paperclip"></i></button>
+                        <button type="submit" class="ag-canvas-ai-send" id="agCanvasAiSend" aria-label="Отправить" title="Отправить" disabled><i class="fa-solid fa-arrow-up"></i></button>
+                    </div>
+                </form>
+            </aside>
+        </div>
+    </aside>
+</div>
+<div class="ag-drop-overlay" id="agDropOverlay" hidden aria-hidden="true">
+    <div class="ag-drop-card">
+        <span class="ag-drop-icon" aria-hidden="true"><i class="fa-solid fa-file-circle-plus"></i></span>
+        <strong id="agDropTitle">Перетащите файлы сюда</strong>
+        <small id="agDropSub">Изображения, код, PDF и документы</small>
+    </div>
+</div>
+<dialog class="account-dialog" id="accountDialog" aria-labelledby="accountDialogTitle">
+    <section class="account-panel">
+        <button class="account-dialog-close" id="accountDialogClose" type="button" aria-label="Закрыть окно входа" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        <div class="account-brand"><span class="account-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span>Forma <small>Local studio</small></span></div>
+        <section id="authView">
+            <h1 id="accountDialogTitle">С возвращением</h1>
+            <p class="account-description" id="authDescription">Войдите, чтобы открыть свои диалоги и настройки.</p>
+            <form id="loginForm" class="account-form" autocomplete="on">
+                <label>Электронная почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+                <label>Пароль<div class="password-field"><input name="password" type="password" autocomplete="current-password" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" title="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
+                <p class="account-error" id="loginError" role="alert" hidden></p>
+                <button class="account-submit" type="submit">Войти</button>
+                <p class="account-switch-copy">Впервые здесь? <button type="button" data-auth-view="register">Создать аккаунт</button></p>
+            </form>
+            <form id="registerForm" class="account-form" autocomplete="on" hidden>
+                <label>Имя пользователя<input name="username" type="text" autocomplete="nickname" minlength="2" maxlength="32" required></label>
+                <label>Электронная почта<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+                <label>Дата рождения<input name="dateOfBirth" type="date" autocomplete="bday" required></label>
+                <label>Пароль <small>не менее 10 символов</small><div class="password-field"><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" title="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
+                <div class="register-code-box" id="registerCodeBox">
+                    <label>Код подтверждения с почты <div class="code-send-row"><input name="verificationCode" id="registerVerificationCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 цифр"><button class="settings-action-btn" id="registerSendCodeBtn" type="button">Отправить код</button></div></label>
+                    <p class="account-privacy" id="registerCodeHint" hidden></p>
+                </div>
+                <p class="account-privacy">Данные хранятся локально на этом компьютере. Пароль сохраняется только в виде криптографического хеша.</p>
+                <p class="account-error" id="registerError" role="alert" hidden></p>
+                <button class="account-submit" type="submit">Создать аккаунт</button>
+                <p class="account-switch-copy">Уже есть аккаунт? <button type="button" data-auth-view="login">Войти</button></p>
+            </form>
+            <div class="guest-entry"><button class="account-skip" id="guestContinue" type="button">Продолжить без аккаунта</button><p>Только обычный текстовый чат. Без кода, таблиц, файлов и изображений.</p></div>
+        </section>
+        <section id="onboardingView" hidden>
+            <h1 id="onboardingTitle">Настроим Forma</h1>
+            <p class="account-description" id="preferencePrompt">Ответь на несколько вопросов — и Forma подстроится под тебя.</p>
+            <div class="preference-progress" aria-label="Прогресс опроса"><div class="preference-progress-meta"><span id="preferenceProgressText">Вопрос 1 из 4</span><span id="preferenceProgressPercent">25%</span></div><div class="preference-progress-track"><span id="preferenceProgressBar"></span></div></div>
+            <div class="preference-group" data-preference-group="responseStyle"><h2>Как тебе удобнее получать ответы?</h2><div class="preference-options"><button type="button" data-value="concise"><i class="fa-solid fa-bolt"></i><span><strong>Коротко и по делу</strong><small>Только главное, без лишних деталей</small></span></button><button type="button" data-value="detailed"><i class="fa-solid fa-book-open"></i><span><strong>Подробно</strong><small>С объяснениями и примерами</small></span></button></div></div>
+            <div class="preference-group" data-preference-group="focus" hidden><h2>Что тебе интереснее всего?</h2><div class="preference-options"><button type="button" data-value="coding"><i class="fa-solid fa-code"></i><span><strong>Разработка</strong><small>Код, технологии и проекты</small></span></button><button type="button" data-value="learning"><i class="fa-solid fa-graduation-cap"></i><span><strong>Обучение</strong><small>Разбираться в новых темах</small></span></button><button type="button" data-value="creative"><i class="fa-solid fa-lightbulb"></i><span><strong>Творчество</strong><small>Идеи и вдохновение</small></span></button><button type="button" data-value="work"><i class="fa-solid fa-briefcase"></i><span><strong>Работа</strong><small>Задачи и продуктивность</small></span></button></div></div>
+            <div class="preference-group" data-preference-group="experience" hidden><h2>Какой у тебя опыт в технических темах?</h2><div class="preference-options"><button type="button" data-value="beginner"><i class="fa-solid fa-seedling"></i><span><strong>Пока начинаю</strong><small>Объясняй простыми словами</small></span></button><button type="button" data-value="intermediate"><i class="fa-solid fa-compass"></i><span><strong>Уже есть опыт</strong><small>Знаю основы, хочу двигаться дальше</small></span></button><button type="button" data-value="advanced"><i class="fa-solid fa-rocket"></i><span><strong>Уверенный уровень</strong><small>Можно глубже и технически точнее</small></span></button></div></div>
+            <div class="preference-group" data-preference-group="language" hidden><h2>На каком языке общаться?</h2><div class="preference-options"><button type="button" data-value="russian"><i class="fa-solid fa-globe"></i><span><strong>Русский</strong><small>Отвечай по-русски</small></span></button><button type="button" data-value="english"><i class="fa-solid fa-globe"></i><span><strong>English</strong><small>Reply in English</small></span></button><button type="button" data-value="automatic"><i class="fa-solid fa-language"></i><span><strong>Как я пишу</strong><small>Подстраивайся под язык сообщения</small></span></button></div></div>
+            <p class="account-error" id="preferencesError" role="alert" hidden></p>
+            <div class="account-footer"><button class="account-back" id="preferenceBack" type="button"><i class="fa-solid fa-arrow-left"></i> Назад</button><button class="account-skip" id="skipPreferences" type="button">Пропустить</button><button class="account-submit" id="savePreferences" type="button" disabled>Завершить</button></div>
+        </section>
+    </section>
+</dialog>
+<dialog class="memory-dialog" id="memoryDialog" aria-labelledby="memoryTitle">
+    <form class="memory-panel" id="memoryForm">
+        <h2 class="memory-title" id="memoryTitle">Память Forma</h2>
+        <p class="memory-description">ИИ автоматически записывает сюда свои наблюдения о тебе, твоих интересах и предпочтениях. Ты можешь в любой момент дополнить или отредактировать этот текст.</p>
+        <div class="memory-cards-wrap" id="memoryCardsWrap" hidden></div>
+        <textarea class="memory-input" id="memoryInput" maxlength="12000" placeholder="Пока пусто — по мере общения Forma сама опишет твои интересы, проекты и стиль, а ты сможешь всё подправить."></textarea>
+        <div class="memory-actions"><button id="rebuildMemoryButton" type="button">Собрать из всех диалогов</button><button id="cancelMemory" type="button">Отмена</button><button class="memory-save" type="submit">Сохранить</button></div>
+    </form>
+</dialog>
+<dialog class="rename-dialog" id="renameDialog" aria-labelledby="renameTitle">
+    <form class="rename-form" id="renameForm">
+        <h2 class="rename-title" id="renameTitle">Переименовать диалог</h2>
+        <input class="rename-input" id="renameInput" maxlength="80" required aria-label="Название диалога">
+        <div class="rename-actions"><button id="cancelRename" type="button">Отмена</button><button class="save-rename" type="submit">Сохранить</button></div>
+    </form>
+</dialog>
+<dialog class="custom-dialog" id="deleteDialog" aria-labelledby="deleteTitle">
+    <div class="dialog-panel">
+        <div class="dialog-head"><span class="dialog-mark"><i class="fa-solid fa-trash-can"></i></span><h2 class="dialog-title" id="deleteTitle">Удалить диалог?</h2></div>
+        <p class="dialog-copy" id="deleteCopy">Это действие невозможно отменить.</p>
+        <div class="dialog-actions"><button id="cancelDelete" type="button">Отмена</button><button class="danger-action" id="confirmDelete" type="button">Удалить</button></div>
+    </div>
+</dialog>
+<dialog class="attachment-viewer" id="attachmentViewer" aria-labelledby="attachmentViewerTitle">
+    <header class="attachment-viewer-head">
+        <h2 id="attachmentViewerTitle" class="attachment-viewer-title"></h2>
+        <div class="attachment-viewer-actions">
+            <div class="attachment-zoom-controls" id="attachmentViewerImagePanel">
+                <button type="button" class="attachment-viewer-button" id="attachmentZoomOut" aria-label="Уменьшить изображение" title="Уменьшить"><i class="fa-solid fa-minus"></i></button>
+                <span id="attachmentZoomLabel">100%</span>
+                <button type="button" class="attachment-viewer-button" id="attachmentZoomIn" aria-label="Увеличить изображение" title="Увеличить"><i class="fa-solid fa-plus"></i></button>
+            </div>
+            <button type="button" class="attachment-viewer-button" id="attachmentViewerExpand" aria-label="На весь экран" title="На весь экран" aria-expanded="false"><i class="fa-solid fa-expand"></i></button>
+            <button type="button" class="attachment-viewer-button attachment-viewer-close" id="attachmentViewerClose" aria-label="Закрыть" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+    </header>
+    <div class="attachment-viewer-image-panel" id="attachmentViewerImageViewport" hidden>
+        <img id="attachmentViewerImage" alt="">
+    </div>
+    <div class="attachment-viewer-video-panel" id="attachmentViewerVideoPanel" hidden></div>
+    <div class="attachment-viewer-code-panel" id="attachmentViewerCodePanel" hidden>
+        <pre id="attachmentViewerCode"><code></code></pre>
+    </div>
+</dialog>
+<dialog class="settings-dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+    <div class="settings-layout">
+        <aside class="settings-nav">
+            <div class="settings-nav-brand">
+                <div class="settings-nav-title">Настройки</div>
+                <small>Forma AI Studio</small>
+            </div>
+            <div class="settings-nav-tabs" role="tablist" aria-label="Разделы настроек">
+                <button class="settings-tab active" type="button" data-tab="account"><i class="fa-solid fa-user-shield"></i><span>Аккаунт</span></button>
+                <button class="settings-tab" type="button" data-tab="ai"><i class="fa-solid fa-microchip"></i><span>Модели и API</span></button>
+                <button class="settings-tab" type="button" data-tab="appearance"><i class="fa-solid fa-palette"></i><span>Внешний вид</span></button>
+                <button class="settings-tab" type="button" data-tab="voice"><i class="fa-solid fa-headphones"></i><span>Голос ИИ</span></button>
+                <button class="settings-tab" type="button" data-tab="memory"><i class="fa-solid fa-brain"></i><span>Память</span></button>
+                <button class="settings-tab" type="button" data-tab="neural"><i class="fa-solid fa-circle-nodes"></i><span>Нейросвязь</span></button>
+                <button class="settings-tab" type="button" data-tab="import"><i class="fa-solid fa-file-import"></i><span>Импорт</span></button>
+            </div>
+        </aside>
+        <div class="settings-main">
+            <header class="settings-head">
+                <div class="settings-head-copy">
+                    <h2 id="settingsTitle">Аккаунт</h2>
+                    <p id="settingsSubtitle">Имя профиля, почта и смена пароля с подтверждением по коду</p>
+                </div>
+                <button class="settings-close" id="settingsClose" type="button" aria-label="Закрыть настройки"><i class="fa-solid fa-xmark"></i></button>
+            </header>
+            <section class="settings-view" data-view="neural">
+                <div class="neural-stage" id="neuralStage">
+                    <canvas id="neuralCanvas"></canvas>
+                    <div class="neural-hud-top">
+                        <div class="neural-hud-pill"><span class="settings-api-dot"></span><span id="neuralModelBadge">Авто</span></div>
+                        <div class="neural-hud-actions">
+                            <button type="button" class="neural-hud-btn" id="neuralResetBtn" title="Сбросить ракурс"><i class="fa-solid fa-rotate-left"></i></button>
+                        </div>
+                    </div>
+                    <div class="neural-tooltip" id="neuralTooltip"></div>
+                    <div class="neural-hud-bottom">
+                        <span id="neuralStats">Инициализация сети…</span>
+                        <span>Вращай мышью · Колёсико — зум · Наведите или нажмите на узел</span>
+                    </div>
+                </div>
+            </section>
+            <section class="settings-view" data-view="ai">
+                <div class="settings-card settings-card-accent">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3>Живая проверка API</h3>
+                            <p id="settingsModelStatus" role="status">Проверяю доступные модели для вашего ключа…</p>
+                        </div>
+                        <button class="settings-action-btn" id="settingsModelsRetry" type="button"><i class="fa-solid fa-arrows-rotate"></i><span>Проверить API</span></button>
+                    </div>
+                    <div class="settings-select-row">
+                        <label for="settingsModelDropdownBtn">Активная модель по умолчанию</label>
+                        <div class="ag-dropdown settings-model-dd" id="settingsModelDropdown">
+                            <button class="ag-pill-btn settings-select-trigger" id="settingsModelDropdownBtn" type="button" aria-haspopup="listbox" aria-expanded="false" disabled>
+                                <span class="settings-select-label" id="settingsModelDropdownLabel">Проверка моделей…</span>
+                                <i class="fa-solid fa-chevron-down settings-select-chevron" aria-hidden="true"></i>
+                            </button>
+                            <div class="ag-dropdown-menu settings-select-menu" id="settingsModelDropdownMenu" role="listbox"></div>
+                        </div>
+                        <select class="settings-select" id="settingsModelSelect" hidden disabled><option value="">Проверка моделей…</option></select>
+                    </div>
+                    <div class="settings-verified-grid" id="settingsVerifiedGrid"></div>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-row">
+                        <div class="settings-row-copy">
+                            <strong>Веб-поиск</strong>
+                            <small>Автоматически искать свежую информацию, форумы и источники в интернете.</small>
+                        </div>
+                        <label class="toggle"><input id="settingsWebSearch" type="checkbox" checked><span></span></label>
+                    </div>
+                </div>
+            </section>
+            <section class="settings-view" data-view="memory">
+                <div class="settings-card">
+                    <div class="settings-row">
+                        <div class="settings-row-copy">
+                            <strong>Память других диалогов</strong>
+                            <small>Передавать модели контекст до трёх недавних чатов для связности ответов.</small>
+                        </div>
+                        <label class="toggle"><input id="settingsCrossMemory" type="checkbox" checked><span></span></label>
+                    </div>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-row">
+                        <div class="settings-row-copy">
+                            <strong>Постоянная заметка памяти</strong>
+                            <small>Персональные инструкции, имя и предпочтения, которые модель помнит всегда.</small>
+                        </div>
+                        <button class="settings-action-btn" id="openMemoryFromSettings" type="button"><i class="fa-regular fa-pen-to-square"></i><span>Открыть</span></button>
+                    </div>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-row">
+                        <div class="settings-row-copy">
+                            <strong>Очистить все диалоги и файлы</strong>
+                            <small>Удалить всю историю чатов и прикреплённые файлы из этого аккаунта.</small>
+                        </div>
+                        <button class="settings-action-btn" id="clearAllChatsBtn" type="button"><i class="fa-solid fa-trash-can"></i><span>Очистить</span></button>
+                    </div>
+                </div>
+            </section>
+            <section class="settings-view" data-view="appearance">
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3 id="settingsLangTitle">Язык интерфейса</h3>
+                            <p id="settingsLangDesc">Мгновенное переключение языка меню и настроек</p>
+                        </div>
+                    </div>
+                    <div class="settings-lang-grid" id="settingsLangGrid" role="group" aria-label="Язык интерфейса">
+                        <button type="button" class="settings-choice-card settings-lang-btn" data-lang-choice="ru">
+                            <span class="settings-choice-label">Русский</span>
+                        </button>
+                        <button type="button" class="settings-choice-card settings-lang-btn" data-lang-choice="uk">
+                            <span class="settings-choice-label">Українська</span>
+                        </button>
+                        <button type="button" class="settings-choice-card settings-lang-btn" data-lang-choice="en">
+                            <span class="settings-choice-label">English</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3 id="settingsThemeTitle">Тема оформления</h3>
+                            <p id="settingsThemeDesc">Переключайте светлый или тёмный режим студии</p>
+                        </div>
+                    </div>
+                    <div class="settings-theme-grid">
+                        <button type="button" class="settings-choice-card" id="settingsLightBtn" data-theme-choice="light">
+                            <div class="settings-theme-preview is-light" aria-hidden="true">
+                                <div class="theme-win-side">
+                                    <span class="theme-win-logo"></span>
+                                    <span class="theme-win-pill"></span>
+                                    <span class="theme-win-line"></span>
+                                    <span class="theme-win-line short"></span>
+                                </div>
+                                <div class="theme-win-main">
+                                    <span class="theme-win-top"></span>
+                                    <span class="theme-win-bubble user"></span>
+                                    <span class="theme-win-bubble ai"></span>
+                                    <span class="theme-win-composer"><span></span></span>
+                                </div>
+                            </div>
+                            <span class="settings-choice-label">Светлая тема</span>
+                        </button>
+                        <button type="button" class="settings-choice-card" id="settingsDarkBtn" data-theme-choice="dark">
+                            <div class="settings-theme-preview is-dark" aria-hidden="true">
+                                <div class="theme-win-side">
+                                    <span class="theme-win-logo"></span>
+                                    <span class="theme-win-pill"></span>
+                                    <span class="theme-win-line"></span>
+                                    <span class="theme-win-line short"></span>
+                                </div>
+                                <div class="theme-win-main">
+                                    <span class="theme-win-top"></span>
+                                    <span class="theme-win-bubble user"></span>
+                                    <span class="theme-win-bubble ai"></span>
+                                    <span class="theme-win-composer"><span></span></span>
+                                </div>
+                            </div>
+                            <span class="settings-choice-label">Тёмная тема</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3 id="settingsAccentTitle">Цветовые темы</h3>
+                            <p id="settingsAccentDesc">Выберите цветовую палитру студии</p>
+                        </div>
+                    </div>
+                    <div class="settings-theme-grid" id="settingsAccentGrid"></div>
+                </div>
+            </section>
+            <section class="settings-view" data-view="voice">
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3>Виртуальные профили голоса</h3>
+                            <p>Выберите персонажа, аватар и тембр озвучивания ответов в голосовом чате</p>
+                        </div>
+                    </div>
+                    <div class="settings-voice-grid" id="settingsVoiceGrid" role="radiogroup" aria-label="Голос ИИ"></div>
+                </div>
+            </section>
+            <section class="settings-view active" data-view="account">
+                <div class="account-panel-section">
+                    <h3 class="account-section-heading" id="accountInfoHeading">Информация об учётной записи</h3>
+                    <div class="account-flat-list">
+                        <div class="account-flat-row">
+                            <span class="account-flat-label" id="accountSetNameTitle">Имя пользователя</span>
+                            <span class="account-flat-value" id="accountCurrentNameValue">—</span>
+                            <button class="account-edit-btn" id="openChangeNameBtn" type="button">Изменить</button>
+                        </div>
+                        <div class="account-flat-row">
+                            <span class="account-flat-label" id="accountSetEmailTitle">Электронная почта</span>
+                            <span class="account-flat-value" id="accountCurrentEmailValue">—</span>
+                            <button class="account-edit-btn" id="openChangeEmailBtn" type="button">Изменить</button>
+                        </div>
+                    </div>
+                </div>
+                <hr class="account-section-divider">
+                <div class="account-panel-section">
+                    <h3 class="account-section-heading" id="accountSecurityHeading">Пароль и безопасность</h3>
+                    <div class="account-flat-list">
+                        <div class="account-flat-row">
+                            <span class="account-flat-label" id="accountSetPassTitle">Пароль</span>
+                            <span class="account-flat-value">••••••••</span>
+                            <button class="account-edit-btn" id="openChangePassBtn" type="button">Изменить</button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+            <section class="settings-view" data-view="import">
+                <div class="settings-card">
+                    <div class="settings-card-head">
+                        <div>
+                            <h3>Импорт диалогов (ChatGPT / Claude / Forma)</h3>
+                            <p>Перенесите историю переписок из файла <code>conversations.json</code> или резервной копии JSON прямо в ваш аккаунт.</p>
+                        </div>
+                    </div>
+                    <div class="import-dropzone" id="importDropzone" tabindex="0" role="button" aria-label="Выбрать JSON файл для импорта">
+                        <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+                        <strong>Перетащите файл JSON сюда или нажмите для выбора</strong>
+                        <small>Поддерживаются ChatGPT conversations.json, Claude export и Forma backup</small>
+                        <input id="importFileInput" type="file" accept=".json,application/json" hidden>
+                    </div>
+                    <p class="import-status" id="importStatusText" hidden></p>
+                </div>
+            </section>
+        </div>
+    </div>
+</dialog>
+<script src="/vendor/marked/marked.umd.js"></script>
+<script src="/vendor/dompurify/purify.min.js"></script>
+<script src="/vendor/highlight/highlight.min.js"></script>
+<script src="/vendor/katex/katex.min.js"></script>
+<script type="application/json">
+const historyKey="forma-ai-chats-v1";const activeKey="forma-ai-active-chat-v1";const conversation=document.getElementById("conversation");const messages=document.getElementById("messages");const welcome=document.getElementById("welcome");const input=document.getElementById("messageInput");const sendButton=document.getElementById("sendButton");const historyList=document.getElementById("history");const heading=document.getElementById("chatHeading");let chats=readChats();let activeId=localStorage.getItem(activeKey);let toastTimer;const themes=[{lime:"#d7fa67",coral:"#f27455"},{lime:"#83e1c3",coral:"#e98261"},{lime:"#f6c95d",coral:"#df6484"}];let themeIndex=0;
+function readChats(){try{const value=JSON.parse(localStorage.getItem(historyKey)||"[]");return Array.isArray(value)?value.filter((chat)=>chat&&typeof chat.id==="string"&&Array.isArray(chat.messages)):[]}catch{return[]}}
+function persist(){try{localStorage.setItem(historyKey,JSON.stringify(chats));if(activeId)localStorage.setItem(activeKey,activeId);else localStorage.removeItem(activeKey)}catch{toast("Не удалось сохранить историю в браузере.")}renderHistory();updateHeading()}
+function currentChat(){return chats.find((chat)=>chat.id===activeId)}
+function updateHeading(){heading.textContent=currentChat()?.title||"НОВЫЙ ДИАЛОГ"}
+function renderHistory(){historyList.replaceChildren();const sorted=[...chats].sort((a,b)=>b.updatedAt-a.updatedAt);document.getElementById("historyCount").textContent=String(sorted.length);if(!sorted.length){const empty=document.createElement("p");empty.className="history-empty";empty.textContent="Твои диалоги будут появляться здесь.";historyList.appendChild(empty);return}for(const chat of sorted){const button=document.createElement("button");button.type="button";button.className="chat-item"+(chat.id===activeId?" active":"");button.dataset.id=chat.id;const icon=document.createElement("i");icon.className="fa-regular fa-message";const title=document.createElement("span");title.className="chat-title";title.textContent=chat.title;button.append(icon,title);historyList.appendChild(button)}}
+function toast(text){document.querySelector(".toast")?.remove();const item=document.createElement("div");item.className="toast";item.textContent=text;document.body.appendChild(item);clearTimeout(toastTimer);toastTimer=setTimeout(()=>item.remove(),3000)}
+function renderMarkdown(target,text){target.innerHTML=DOMPurify.sanitize(marked.parse(text));target.querySelectorAll("blockquote").forEach((quote)=>quote.classList.add("quote-card"));target.querySelectorAll("pre").forEach((pre)=>{const code=pre.querySelector("code");if(!code)return;const match=code.className.match(/language-([\w#+.-]+)/);const language=match?match[1]:"code";if(match&&hljs.getLanguage(language))hljs.highlightElement(code);else if(!match)hljs.highlightElement(code);const card=document.createElement("section");card.className="code-card";const bar=document.createElement("div");bar.className="code-head";const label=document.createElement("span");label.textContent=language.toUpperCase();const copy=document.createElement("button");copy.type="button";copy.title="Копировать код";copy.setAttribute("aria-label","Копировать код");const icon=document.createElement("i");icon.className="fa-regular fa-copy";copy.append(icon,document.createTextNode(" Копировать"));copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(code.textContent);copy.innerHTML="<i class=\"fa-solid fa-check\"></i> Скопировано";setTimeout(()=>{copy.replaceChildren(icon,document.createTextNode(" Копировать"))},1500)}catch{toast("Браузер не разрешил копирование.")}});bar.append(label,copy);pre.replaceWith(card);card.append(bar,pre)})}
+function renderMessage(chatId,role,text,save=true){const chat=chats.find((item)=>item.id===chatId);if(!chat)return;if(save){if(role==="user"&&!chat.messages.length){chat.title=text.replace(/\s+/g," ").trim().slice(0,42)||"Новый диалог"}chat.messages.push({role,text});chat.updatedAt=Date.now();persist()}if(activeId!==chatId)return;welcome.hidden=true;const item=document.createElement("article");item.className="message "+role;const avatar=document.createElement("span");avatar.className="avatar";const icon=document.createElement("i");icon.className=role==="user"?"fa-solid fa-user":"fa-solid fa-wand-magic-sparkles";avatar.append(icon);const content=document.createElement("div");content.className="message-content";const meta=document.createElement("p");meta.className="message-meta";meta.textContent=role==="user"?"ТЫ":"GEMINI";const body=document.createElement("div");body.className="message-text";if(role==="assistant")renderMarkdown(body,text);else body.textContent=text;content.append(meta,body);item.append(avatar,content);messages.append(item);conversation.scrollTop=conversation.scrollHeight}
+function openChat(id,focus=true){const chat=chats.find((item)=>item.id===id);if(!chat)return;activeId=id;messages.replaceChildren();welcome.hidden=chat.messages.length>0;for(const message of chat.messages)renderMessage(id,message.role,message.text,false);persist();conversation.scrollTop=conversation.scrollHeight;if(focus)input.focus()}
+function newChat(){if(!currentChat()||currentChat().messages.length){const chat={id:crypto.randomUUID?.()||String(Date.now()),title:"Новый диалог",messages:[],updatedAt:Date.now()};chats.unshift(chat);activeId=chat.id;persist()}messages.replaceChildren();welcome.hidden=false;input.value="";input.style.height="auto";conversation.scrollTop=0;updateHeading();input.focus()}
+function deleteChat(){const chat=currentChat();if(!chat){toast("Сначала выбери диалог.");return}if(!confirm("Удалить диалог «"+chat.title+"»?"))return;chats=chats.filter((item)=>item.id!==activeId);const next=[...chats].sort((a,b)=>b.updatedAt-a.updatedAt)[0];if(next)openChat(next.id);else{activeId=null;messages.replaceChildren();welcome.hidden=false;persist()}toast("Диалог удалён.")}
+function detectTask(text){const value=text.toLowerCase();if(/\b(code|javascript|typescript|python|html|css)\b|код|программ|функци|ошибк/.test(value))return"code";if(/\bquote\b|цитат|афоризм|высказыван/.test(value))return"quote";if(/\bsearch\b|найд|поиск|поищи/.test(value))return"search";return"chat"}
+function typing(on,task="chat"){document.getElementById("typing")?.remove();if(!on)return;const states={code:["fa-code","Разбираю структуру кода"],quote:["fa-quote-left","Подбираю точные слова"],search:["fa-magnifying-glass","Ищу нужную информацию"],chat:["fa-wand-magic-sparkles","Обдумываю ответ"]};const state=states[task]||states.chat;const item=document.createElement("article");item.className="message thinking-"+task;item.id="typing";const avatar=document.createElement("span");avatar.className="avatar";const avatarIcon=document.createElement("i");avatarIcon.className="fa-solid fa-wand-magic-sparkles";avatar.append(avatarIcon);const content=document.createElement("div");content.className="message-content";const meta=document.createElement("p");meta.className="message-meta";meta.textContent="GEMINI";const status=document.createElement("div");status.className="task-status";const symbol=document.createElement("span");symbol.className="task-symbol";const icon=document.createElement("i");icon.className="fa-solid "+state[0];symbol.append(icon);const label=document.createElement("span");label.textContent=state[1];const trail=document.createElement("span");trail.className="task-trail";for(let index=0;index<3;index++)trail.append(document.createElement("i"));status.append(symbol,label,trail);content.append(meta,status);item.append(avatar,content);messages.append(item);conversation.scrollTop=conversation.scrollHeight}
+async function sendMessage(raw){const text=raw.trim();if(sendButton.disabled)return;if(!text){toast("Сначала напиши сообщение.");input.focus();return}if(!currentChat())newChat();const chatId=activeId;const chat=currentChat();const prior=chat.messages.map((item)=>({role:item.role,text:item.text}));const memory=window.collectAiMemory(chatId);renderMessage(chatId,"user",text);input.value="";input.style.height="auto";sendButton.disabled=true;typing(true,detectTask(text));try{const response=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({message:text,history:prior,memory})});const data=await response.json();typing(false);if(!response.ok)throw new Error(data.error||"Ошибка");renderMessage(chatId,"assistant",data.reply);setMode(data.mode)}catch(error){typing(false);renderMessage(chatId,"assistant",error.message);toast("Ошибка")}finally{sendButton.disabled=false;input.focus()}}
+function setMode(mode){const geminiMode=mode==="gemini";const selectedModel=window.formaUser?.preferences?.model||"gemini-3.5-flash-lite";document.getElementById("modeLabel").textContent=geminiMode?"GEMINI CONNECTED":"DEMO MODE";document.getElementById("modelName").textContent=geminiMode?"МОДЕЛЬ "+selectedModel:"ДЕМО · КЛЮЧ НЕ НАЙДЕН";document.getElementById("serverStatus").classList.toggle("demo",!geminiMode);document.querySelector("#serverStatus span:last-child").textContent=geminiMode?"GEMINI ONLINE":"DEMO MODE"}
+document.getElementById("composer").addEventListener("submit",(event)=>{event.preventDefault();sendMessage(input.value)});input.addEventListener("keydown",(event)=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();document.getElementById("composer").requestSubmit()}});input.addEventListener("input",()=>{input.style.height="auto";input.style.height=Math.min(input.scrollHeight,130)+"px"});document.getElementById("newChat").addEventListener("click",newChat);document.getElementById("deleteChat").addEventListener("click",deleteChat);historyList.addEventListener("click",(event)=>{const button=event.target.closest(".chat-item");if(button)openChat(button.dataset.id)});document.querySelectorAll("[data-prompt]").forEach((button)=>button.addEventListener("click",()=>sendMessage(button.dataset.prompt)));document.getElementById("themeButton").addEventListener("click",()=>{themeIndex=(themeIndex+1)%themes.length;document.documentElement.style.setProperty("--lime",themes[themeIndex].lime);document.documentElement.style.setProperty("--coral",themes[themeIndex].coral);toast("Цветовой акцент изменён.")});
+if(chats.some((chat)=>chat.id===activeId))openChat(activeId,false);else{activeId=null;renderHistory();updateHeading()}fetch("/api/health").then((response)=>response.json()).then((data)=>setMode(data.mode)).catch(()=>{document.querySelector("#serverStatus span:last-child").textContent="SERVER OFFLINE"});
+</script>
+<script type="application/json">
+window.collectAiMemory = function (activeChatId) {
+    const lineBreak = String.fromCharCode(10);
+    let chats = [];
+    try {
+        chats = JSON.parse(localStorage.getItem("forma-ai-chats-v1") || "[]");
+    } catch {}
+
+    const note = localStorage.getItem("forma-ai-user-memory-v1") || "";
+    const includeOtherChats = localStorage.getItem("forma-ai-cross-chat-memory-v1") !== "false";
+    const recentChats = includeOtherChats && Array.isArray(chats)
+        ? chats
+            .filter((chat) => chat.id !== activeChatId && Array.isArray(chat.messages) && chat.messages.length)
+            .sort((first, second) => second.updatedAt - first.updatedAt)
+            .slice(0, 3)
+            .map((chat) => chat.title + ":" + lineBreak + chat.messages.slice(-4).map((item) => (item.role === "assistant" ? "Forma" : "Пользователь") + ": " + item.text.slice(0, 240)).join(lineBreak))
+            .join(lineBreak + lineBreak)
+        : "";
+
+    return [note ? "Предпочтения пользователя:" + lineBreak + note : "", recentChats ? "Краткий контекст других диалогов:" + lineBreak + recentChats : ""]
+        .filter(Boolean)
+        .join(lineBreak + lineBreak)
+        .slice(0, 6000);
+};
+
+const memoryDialog = document.getElementById("memoryDialog");
+const memoryInput = document.getElementById("memoryInput");
+document.getElementById("memoryButton").addEventListener("click", () => {
+    memoryInput.value = localStorage.getItem("forma-ai-user-memory-v1") || "";
+    memoryDialog.showModal();
+});
+document.getElementById("cancelMemory").addEventListener("click", () => memoryDialog.close());
+memoryDialog.addEventListener("click", (event) => {
+    if (event.target === memoryDialog) memoryDialog.close();
+});
+document.getElementById("memoryForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    localStorage.setItem("forma-ai-user-memory-v1", memoryInput.value.trim());
+    memoryDialog.close();
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = "Память сохранена для новых сообщений.";
+    document.body.appendChild(toast);
+    setTimeout(() => toast.remove(), 2800);
+});
+</script>
+<dialog class="account-action-dialog" id="accountActionDialog" aria-labelledby="accountActionTitle">
+    <div class="account-action-card">
+        <div class="account-action-head">
+            <h3 id="accountActionTitle">Изменение данных</h3>
+            <button type="button" class="settings-close" id="accountActionClose" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+        <div id="accountActionBody"></div>
+        <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
+    </div>
+</dialog>
+<script src="/static/scripts/settings.js?v=31" defer></script>
+<script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
+<script src="/static/scripts/accounts.js?v=8" defer></script>
+<script src="/static/scripts/diagrams.js?v=4" defer></script>
+<script src="/static/scripts/writing-style.js?v=1" defer></script>
+<script src="/static/scripts/gemini-client.js?v=72" defer></script>
+<script src="/static/scripts/canvas-ai.js?v=62" defer></script>
+<script src="/static/scripts/workspace-tools.js?v=4" defer></script>
+<script src="/static/scripts/ui-controls.js?v=15" defer></script>
+<script src="/static/scripts/v2-workspace.js?v=11" defer></script>
+<script src="/static/scripts/i18n.js?v=62" defer></script>
+<script type="module" src="/static/scripts/forma-3d.js?v=7" defer></script>
+</body>
+</html>
