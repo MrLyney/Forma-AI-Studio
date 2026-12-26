@@ -1,3 +1,6 @@
+import {collectLabels} from "../services/ui-catalog.js";
+import {interfaceAI} from "../services/interface-ai.js";
+import {visualPolicy,requiresVisualSearch,loadVisualContext} from "../services/vision-context.js";
 import { titleInstruction, titleStream, subjectTitle } from "../services/chat-title.js";
 import "dotenv/config";
 import express from "express";
@@ -1112,6 +1115,8 @@ app.get("/sw.js", (_req, res) => {
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(join(PUBLIC_DIRECTORY, "sw.js"));
 });
+let uiLabels;
+app.get("/static/ui-labels.json",(_req,res)=>res.json(uiLabels??=collectLabels(page,PUBLIC_DIRECTORY)));
 app.use("/static", express.static(PUBLIC_DIRECTORY));
 app.use("/vendor/fontawesome", express.static("node_modules/@fortawesome/fontawesome-free"));
 app.use("/vendor/marked", express.static("node_modules/marked/lib"));
@@ -2296,6 +2301,7 @@ app.get("/api/files/index", requireChatAccess, async (req, res) => {
                     chatFiles.push({
                         name: att.name,
                         kind: att.kind || "code",
+                        size:att.size,attachedAt:att.attachedAt,
                         language: att.language || "",
                         chatId: chat.id,
                         chatTitle: chat.title || "Диалог",
@@ -2319,6 +2325,16 @@ app.get("/api/files/read", requireChatAccess, async (req, res) => {
     const fileData = await resolveSafeWorkspaceFile(PROJECT_ROOT, targetPath);
     if (!fileData) return res.status(404).json({ error: "Файл не найден или доступ ограничен." });
     res.json(fileData);
+});
+
+app.post("/api/interface-ai",requireChatAccess,aiRateLimit,async(req,res)=>{
+    if(JSON.stringify(req.body||{}).length>12000)return res.json([]);
+    if(req.body?.task==="translate"){
+        uiLabels??=collectLabels(page,PUBLIC_DIRECTORY);
+        if(!Array.isArray(req.body.labels)||req.body.labels.some(label=>!uiLabels.includes(label)))return res.json([]);
+    }
+    try{return res.json(await interfaceAI(req.body,opts=>llmService.interfaceGenerate({...opts,model:MODEL})));}
+    catch{return res.json([]);}
 });
 
 app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) => {
@@ -2915,10 +2931,28 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 label: isContinuation ? "Продолжаю ответ…" : "Анализирую запрос…"
             });
 
-            const hasImages = attachments.some((a) => a?.kind === "image");
+            let visionFiles;
+            try{
+                visionFiles=await loadVisualContext({
+                    files:effectiveUserAttachments,history:historySlice,text:originalUserMessage,regenerate:isRegenerate,
+                    read:isIncognito ? async file=>{
+                        if(req.user.isGuest||!file.data)return null;
+                        return parseChatAttachments([file]).attachments[0];
+                    } : async file=>{
+                if(!/^\/uploads\/[a-f0-9-]{36}\.(png|jpg|webp|gif)$/i.test(file.url||""))return null;
+                const ext=file.url.split(".").pop();
+                return {mimeType:"image/"+(ext==="jpg"?"jpeg":ext),data:(await readFile(join(UPLOADS_DIRECTORY,file.url.slice(9)))).toString("base64")};
+            }
+                });
+            }catch{
+                sendEvent("error",{error:"Не удалось открыть прежнее изображение. Прикрепите его ещё раз."});
+                return res.end();
+            }
+            const hasImages=visionFiles.length>0;
+            const imageOnly=hasImages && !requiresVisualSearch(originalUserMessage) && webSearchMode!=="on";
             const [searchDecision, weatherResult, availableModels] = await Promise.all([
                 !isContinuation
-                    ? analyzeSearchNeed(originalUserMessage, {
+                    ? imageOnly ? Promise.resolve({shouldSearch:false,mode:"none"}) : analyzeSearchNeed(originalUserMessage, {
                         webSearchMode,
                         llmService,
                         recentHistory: currentChat.messages,
@@ -2930,7 +2964,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             ]);
 
             const queryIntents = detectQueryIntents(originalUserMessage);
-            const searchRequest = searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off");
+            const searchRequest = !imageOnly && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
             const effectiveResearchMode = req.user.isGuest
                 ? "quick"
                 : (requestedResearchMode !== "auto"
@@ -2985,9 +3019,13 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         ? `\n\nПосле краткого вывода добавь ровно один fenced-блок offers с корректным JSON-массивом предложений (до 8): [{"title":"...","price":"...","location":"...","description":"...","url":"...","imageUrl":"..."}]. Используй для url только URL страниц товаров, полученные из досье/поиска, а для imageUrl — только проверенные URI изображений; если точное изображение не найдено, опусти imageUrl. Не создавай URL и не включай товар, если его страница не подтверждает предложение. Если подходящих предложений нет, не добавляй offers-блок и объясни это обычным текстом.`
                         : "")
                 : "";
-            const requestSystemPrompt = req.user.isGuest
+            let requestSystemPrompt = req.user.isGuest
                 ? `${contextualSystemPrompt}\n\nОГРАНИЧЕННЫЙ ГОСТЕВОЙ РЕЖИМ: отвечай только обычным связным текстом для непринуждённого диалога. Не создавай и не выдавай код, таблицы, списки, Markdown-разметку, JSON, схемы, инструкции по шагам, документы, файлы или другие структурированные материалы. Не используй заголовки, маркеры, нумерацию, обратные кавычки или программные примеры. Если пользователь просит что-либо из этого, коротко скажи, что эта функция доступна после входа в аккаунт. Правила о генерации кода, перечисленные выше, для гостевого режима не применяются.${searchRequest ? "\n\nДля этого запроса используй найденное в досье и Google Search, если он доступен. Дай краткое изложение найденного простым текстом и укажи URL источников без списков и Markdown." : ""}`
                 : contextualSystemPrompt + searchInstructions;
+            if(hasImages){
+                requestSystemPrompt+="\n"+visualPolicy;
+                if(!attachments.length && history.at(-1)?.role==="model")history.pop();
+            }
             const citationRegistry = new CitationRegistry();
             if (weatherResult?.source) citationRegistry.addSource(weatherResult.source);
             const groundedResults = {
@@ -3043,7 +3081,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             let researchResult = { sources: [], images: [], claims: [], contextText: "", mode: "quick", verification: null };
             if (searchRequest && !isContinuation) {
                 const visionSeedQueries = hasImages && llmService.extractSearchQueriesFromImage
-                    ? await llmService.extractSearchQueriesFromImage(attachments, originalUserMessage, currentChat.messages)
+                    ? await llmService.extractSearchQueriesFromImage(visionFiles, originalUserMessage, currentChat.messages)
                     : [];
                 researchResult = await runDeepResearch(originalUserMessage || visionSeedQueries[0] || "visual search", {
                     requestedMode: effectiveResearchMode,
@@ -3112,7 +3150,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                         : [])
                                 ];
                             }),
-                        ...attachments
+                        ...visionFiles
                             .filter((attachment) => attachment.kind === "image")
                             .flatMap((attachment) => [
                                 { text: `Прикреплённое изображение: ${attachment.name}` },
@@ -3417,7 +3455,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                     reply += visible;
                                     segmentReply += visible;
                                     chunkAdded = true;
-                                    if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: visible });
+                                    if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: visible });
                                 }
                             }
                         } else {
@@ -3426,7 +3464,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                 reply += text;
                                 segmentReply += text;
                                 chunkAdded = true;
-                                if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text });
+                                if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text });
                             }
                         }
                         if (!req.user.isGuest && thoughtAdded && !reply) {
@@ -3451,7 +3489,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     if (tail) {
                         segmentReply += tail;
                         reply += tail;
-                        if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: tail });
+                        if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: tail });
                     }
                 } catch (midStreamError) {
                     const msg = String(midStreamError?.message || "");
@@ -3581,14 +3619,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 for (const img of groundedResults.images) citationRegistry.addImage(img);
             }
             if (!req.user.isGuest) {
-                reply = await resolveInlineImages(reply, groundedResults);
+                if(!hasImages)reply = await resolveInlineImages(reply, groundedResults);
                 for (const img of groundedResults.images) citationRegistry.addImage(img);
                 if (searchRequest) {
                     const userTypedUrls = originalUserMessage.match(/https?:\/\/[^\s<>)"']+/gi) || [];
                     const allowedImgs = groundedResults.images.map((img) => img.url).filter(Boolean);
                     reply = citationRegistry.sanitizeUnverifiedMarkdownUrls(reply, userTypedUrls, allowedImgs);
                 }
-                if (searchRequest && !isContinuation && !/!\[[^\]]*\]\(https?:\/\//i.test(reply)) {
+                if (!hasImages && searchRequest && !isContinuation && !/!\[[^\]]*\]\(https?:\/\//i.test(reply)) {
                     const isVisualTopic = visualSearch
                         || shoppingSearch
                         || /(?:игр[аеуыо]?|steam|itch\.io|товар|купить|смартфон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(originalUserMessage);
@@ -3614,6 +3652,13 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         }
                     }
                 }
+            }
+            if(hasImages){
+                reply=reply.replace(/!\[[^\]]*\]\([^\n)]*\)|<img\b[^>]*>/gi,"").trim();
+                groundedResults.images=[];
+                citationRegistry.images.length=0;
+                if(!reply)reply=responseLanguage==="en"?"Please clarify what to examine in the image.":responseLanguage==="uk"?"Що саме оцінити на зображенні?":"Что именно оценить на изображении?";
+                if(!shoppingSearch)sendEvent("chunk",{text:reply});
             }
             let marketOffers = [];
             if (shoppingSearch && !req.user.isGuest && !isContinuation) {
@@ -3780,6 +3825,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 } else {
                     if (isFirstMessage) chat.title = title;
                     const storedAttachments = attachments.map((attachment) => ({
+                        attachedAt:Date.now(),size:attachment.size,mimeType:attachment.mimeType,
                         name: attachment.name,
                         kind: attachment.kind,
                         ...(uploadedImageUrls.has(attachment) ? { url: uploadedImageUrls.get(attachment) } : {}),
@@ -3847,6 +3893,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             if (!chat) return null;
             if (isFirstMessage) chat.title = title;
             const storedAttachments = attachments.map((attachment) => ({
+                        attachedAt:Date.now(),size:attachment.size,mimeType:attachment.mimeType,
                 name: attachment.name,
                 kind: attachment.kind,
                 ...(attachment.previewData ? { previewData: attachment.previewData } : {}),
@@ -3934,7 +3981,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/styles/accounts.css?v=8">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=7">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=65">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=83">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=62">
 </head>
 <body>
@@ -4570,12 +4617,13 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
 <script src="/static/scripts/accounts.js?v=8" defer></script>
 <script src="/static/scripts/diagrams.js?v=2" defer></script>
-<script src="/static/scripts/gemini-client.js?v=59" defer></script>
+<script src="/static/scripts/gemini-client.js?v=83" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=62" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=3" defer></script>
-<script src="/static/scripts/ui-controls.js?v=14" defer></script>
-<script src="/static/scripts/v2-workspace.js?v=1" defer></script>
-<script src="/static/scripts/i18n.js?v=62" defer></script>
+<script src="/static/scripts/ui-controls.js?v=83" defer></script>
+<script src="/static/scripts/v2-workspace.js?v=83" defer></script>
+<script src="/static/scripts/interface-effects.js?v=63" defer></script>
+<script src="/static/scripts/i18n.js?v=83" defer></script>
 <script type="module" src="/static/scripts/forma-3d.js?v=6" defer></script>
 </body>
 </html>`;

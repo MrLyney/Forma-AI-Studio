@@ -1,3 +1,4 @@
+import {readStoredImage} from "../services/vision-context.js";
 import {history,saveHistory} from "./database.js";
 import {readAccount} from "./accounts.js";
 const lastDay=86400000;
@@ -46,7 +47,8 @@ export function createStorage(env,owner) {
         }
         return map;
     }
-    return {loadChats:async()=> (await load()).chats,updateChats,persistUploadedImages};
+    const readImage=file=>readStoredImage(bucket,owner,file);
+    return {readImage,loadChats:async()=> (await load()).chats,updateChats,persistUploadedImages};
 }
 export async function cleanup(env){
     await env.DB.prepare("DELETE FROM usage WHERE expires < ?").bind(Date.now()).run();

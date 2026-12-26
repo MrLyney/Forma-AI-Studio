@@ -813,7 +813,10 @@
             codeEl.textContent = item.name;
             const metaEl = document.createElement("span");
             metaEl.className = "hash-file-item-meta";
-            metaEl.textContent = item.chatTitle || "";
+            metaEl.textContent = item.kind==="image"
+                ? [item.attachedAt && new Date(item.attachedAt).toLocaleDateString(window.formaGetLang?.()||"ru"),
+                    item.size && new Intl.NumberFormat(window.formaGetLang?.()||"ru",{style:"unit",unit:"kilobyte",maximumFractionDigits:1}).format(item.size/1024)].filter(Boolean).join(" · ")
+                : item.chatTitle || "";
             btn.append(codeEl, metaEl);
             btn.addEventListener("mousedown", (e) => {
                 e.preventDefault();

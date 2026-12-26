@@ -1,3 +1,4 @@
+import {collectLabels} from "./services/ui-catalog.js";
 import fs from "node:fs";
 import {build} from "esbuild";
 import {gzipSync} from "node:zlib";
@@ -9,7 +10,7 @@ function replace(s,from,to) {
     return s.replace(from,()=>to);
 }
 const assets={};
-const types={png:"image/png",webmanifest:"application/manifest+json",js:"application/javascript",css:"text/css",svg:"image/svg+xml",html:"text/html",woff2:"font/woff2",woff:"font/woff",ttf:"font/ttf"};
+const types={json:"application/json",png:"image/png",webmanifest:"application/manifest+json",js:"application/javascript",css:"text/css",svg:"image/svg+xml",html:"text/html",woff2:"font/woff2",woff:"font/woff",ttf:"font/ttf"};
 function add(path,data) {
     const ext=path==="/"?"html":path.split(".").pop();
     const gz=ext!=="woff2"&&ext!=="png";
@@ -21,6 +22,8 @@ const html=read("views/index.html").replace(/(src="\/static\/(?:accounts|setting
 for(const name of fs.readdirSync("public",{recursive:true}).filter(x=>fs.statSync("public/"+x).isFile())){
     if(!["brand.css","brand.js","nova.svg"].includes(name))file("/static/"+name,"public/"+name);
 }
+const labels=JSON.stringify(collectLabels(html,"public"));
+add("/static/ui-labels.json",Buffer.from(labels));
 for(const f of ["sw.js","manifest.webmanifest","favicon.svg"])assets["/"+f]=assets["/static/"+f];
 const vendors={
     "fontawesome":"@fortawesome/fontawesome-free","highlight":"@highlightjs/cdn-assets","three":"three","marked":"marked","dompurify":"dompurify","katex":"katex"
@@ -36,6 +39,7 @@ for(const [key,paths] of Object.entries({
 }))for(const f of paths)file("/vendor/"+key+"/"+f.replace(/^(?:dist|lib|build)\//,""),"node_modules/"+vendors[key]+"/"+f);
 for(const match of html.matchAll(/(?:href|src)="(\/(?:static|vendor)\/[^"?]+)/g))if(!assets[match[1]])throw Error("Missing "+match[1]);
 fs.mkdirSync(".generated",{recursive:true});
+fs.writeFileSync(".generated/labels.json",labels);
 fs.writeFileSync(".generated/assets.json",JSON.stringify(assets));
 const options={
     entryPoints:["runtime/worker.js"],outfile:"dist/server/index.js",platform:"browser",format:"esm",target:"es2022",external:["cloudflare:sockets"],bundle:true,minify:true,
@@ -48,6 +52,6 @@ const options={
 };
 await build(options);
 fs.mkdirSync("dist/.openai",{recursive:true});
-fs.copyFileSync(".openai/hosting.json","dist/.openai/hosting.json");
+if(fs.existsSync(".openai/hosting.json"))fs.copyFileSync(".openai/hosting.json","dist/.openai/hosting.json");
 fs.cpSync("drizzle","dist/.openai/drizzle",{recursive:true});
 console.log("Worker ready",Object.keys(assets).length,"assets ·",fs.statSync(options.outfile).size,"bytes");

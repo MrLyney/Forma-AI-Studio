@@ -796,7 +796,7 @@
         if (!hashMenu) return;
         const q = String(query || "").toLowerCase();
         const combined = [
-            ...cachedIndex.chatFiles.map((f) => ({ ...f, source: "chat", display: f.name, sub: f.chatTitle })),
+            ...cachedIndex.chatFiles.map((f) => ({ ...f, source: "chat", display: f.name, sub: f.kind==="image"?[f.attachedAt&&new Date(f.attachedAt).toLocaleDateString(window.formaGetLang?.()||"ru"),f.size&&new Intl.NumberFormat(window.formaGetLang?.()||"ru",{style:"unit",unit:"kilobyte",maximumFractionDigits:1}).format(f.size/1024)].filter(Boolean).join(" · "):f.chatTitle })),
             ...cachedIndex.workspaceFiles.map((f) => ({ ...f, source: "workspace", display: f.path, sub: `${Math.max(1, Math.round(f.size / 1024))} KB` }))
         ];
         hashFiltered = combined

@@ -8576,3 +8576,34 @@ body.canvas-drawer-open #sendButton {
         color: #111 !important;
     }
 }
+
+.cursor-dots {
+    position: absolute; inset: 0 auto auto 0; width: 336px; height: 336px;
+    pointer-events: none; z-index: 0; opacity: 0; transition: opacity .3s ease;
+    background: radial-gradient(circle, color-mix(in srgb,var(--ink) 24%,transparent) 1.3px,transparent 1.45px) 0 0 / 24px 24px;
+    mask-image: radial-gradient(circle closest-side,#000 4%,#000a 42%,transparent 99%);
+}
+.cursor-dots.lit {opacity:1}
+html[data-theme="dark"] .cursor-dots {background-image:radial-gradient(circle,#fff4 1.3px,transparent 1.45px)}
+.screen-hint {
+    position:fixed;top:14px;left:50%;transform:translate(-50%,-6px);
+    display:flex;align-items:center;gap:10px;z-index:2147483646;pointer-events:none;
+    padding:7px 10px 7px 13px;border:1px solid var(--line);border-radius:11px;
+    background:var(--paper);color:var(--ink);font-size:13px;box-shadow:0 6px 24px #0002;
+    opacity:0;transition:opacity .16s,transform .16s;
+}
+.screen-hint.show {opacity:1;transform:translate(-50%,0)}
+.screen-hint kbd {border:1px solid var(--line);border-radius:5px;padding:2px 5px;font-size:11px;color:var(--muted)}
+.message-followups .followup-pill {max-width:100%;white-space:normal;text-align:start}
+.message-followups .followup-pill span {overflow-wrap:anywhere}
+#attachmentViewer[open] {display:flex;flex-direction:column;opacity:1;visibility:visible}
+#attachmentViewer [hidden] {display:none!important}
+#attachmentViewerCodePanel:not([hidden]),#attachmentViewerImageViewport:not([hidden]) {display:block;flex:1;min-height:0;overflow:auto}
+#attachmentViewerCode,#attachmentViewerCode code {user-select:text;white-space:pre;visibility:visible;color:#e5eee6}
+#attachmentViewerImageViewport:not([hidden]) {display:flex}
+.message.assistant .inline-response-image-btn {overflow:hidden;isolation:isolate}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+    .message.assistant .inline-response-image-btn img {transition:transform .32s ease}
+    .message.assistant .inline-response-image-btn:hover img {transform:scale(1.055)}
+}
+@media (prefers-reduced-motion:reduce){.cursor-dots,.screen-hint {transition:none}}

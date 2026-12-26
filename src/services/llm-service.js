@@ -1385,6 +1385,7 @@ Strict rules:
         extractGroundedClaims,
         generateSidePanelArticle,
         generateSidePanelExtras,
+        interfaceGenerate:options=>runWithKeyPool(c=>c.models.generateContent(options)),
         generateCanvasEdit,
         generateTitle,
         synthesizeUserMemory,

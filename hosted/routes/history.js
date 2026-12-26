@@ -132,6 +132,7 @@ app.get("/api/files/index", async (req, res) => {
                     chatFiles.push({
                         name: att.name,
                         kind: att.kind || "code",
+                        size:att.size,attachedAt:att.attachedAt,
                         language: att.language || "",
                         chatId: chat.id,
                         chatTitle: chat.title || "Диалог",

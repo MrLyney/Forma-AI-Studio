@@ -1,3 +1,6 @@
+import labels from "../.generated/labels.json";
+const uiLabels=new Set(labels);
+import {interfaceAI} from "../services/interface-ai.js";
 import {changeStyle} from "./writing-style.js";
 import {synthesize} from "./voice.js";
 const VOICE_PROFILE_IDS = ["alisa", "sofia", "polina", "dmitry", "maxim", "artem"];
@@ -98,8 +101,8 @@ async function run(request,env,ctx){
     const ids=[...new Set([model,"gemini-3.1-flash-lite","gemini-3.5-flash"])].filter(Boolean);
     if(path==="/api/health")return json({status:"ok",database:"supabase",mail:await mailReady(env),mode:"gemini",model,localCodeExec:false,provider:"Gemini",features:{scene:true,webSearch:true,memory:true,thinking:true,vision:true}});
     if(!path.startsWith("/api/") && !path.startsWith("/uploads/"))return new Response("Not found",{status:404});
-    if(method!=="GET" && request.headers.get("Origin")!==url.origin)throw fail("Откройте приложение заново.",403);
-    if(method!=="GET" && !(request.headers.get("content-type")||"").includes("application/json") && method!=="DELETE")throw fail("Нужен JSON.",415);
+    if(method!=="GET" && method!=="HEAD" && request.headers.get("Origin")!==url.origin)throw fail("Откройте приложение заново.",403);
+    if(method!=="GET" && method!=="HEAD" && !(request.headers.get("content-type")||"").includes("application/json") && method!=="DELETE")throw fail("Нужен JSON.",415);
     if(path==="/api/auth/logout")return accountRoute(request,env,path,null,json);
     const {owner,user,cookie}=await identity(request,env,path==="/api/guest/session");
     if(user?.preferences) {
@@ -114,8 +117,14 @@ async function run(request,env,ctx){
     if(["/api/auth/register","/api/auth/login","/api/auth/send-code","/api/auth/account/email","/api/auth/account/password"].includes(path))return accountRoute(request,env,path,user,json);
     if(!user)throw fail("Войдите в Forma.",401);
     const guest=user.isGuest;
-    if(guest && !["/api/chats","/api/chat","/api/voice/speak"].includes(path)) throw fail("Войдите в аккаунт Forma.",403);
-    if(path.startsWith("/uploads/") && method==="GET"){
+    if(guest && !["/api/chats","/api/chat","/api/voice/speak","/api/interface-ai"].includes(path)) throw fail("Войдите в аккаунт Forma.",403);
+    if(path.startsWith("/uploads/") && (method==="GET"||method==="HEAD")){
+        if(!/^\/uploads\/[a-f0-9-]{36}$/i.test(path))throw fail("Файл не найден.",404);
+        if(method==="HEAD"){
+            const meta=await env.BUCKET.head("images/"+owner+"/"+path.slice(9));
+            if(!meta)throw fail("Файл не найден.",404);
+            return new Response(null,{headers:{"Content-Length":String(meta.size),"Last-Modified":new Date(meta.uploaded).toUTCString(),"Cache-Control":"private, no-store"}});
+        }
         const obj=await env.BUCKET.get("images/"+owner+"/"+path.slice(9));
         if(!obj)throw fail("Изображение недоступно.",404);
         return new Response(obj.body,{headers:{"Content-Type":obj.httpMetadata.contentType,"Cache-Control":"private, max-age=3600"}});
@@ -168,7 +177,7 @@ async function run(request,env,ctx){
     const registry=new Map();
     const app=Object.fromEntries(["get","post","patch","delete"].map(key=>[key,(p,...fns)=>registry.set(key.toUpperCase()+" "+p,fns.at(-1))]));
     registerHistory(app,storage);
-    if(path==="/api/voice/speak"||path==="/api/voice/transcribe"||path==="/api/canvas/chat"||path==="/api/chat"||path==="/api/chat/compare"||path.startsWith("/api/memory/")||path==="/api/models/probe"){
+    if(path==="/api/interface-ai"||path==="/api/voice/speak"||path==="/api/voice/transcribe"||path==="/api/canvas/chat"||path==="/api/chat"||path==="/api/chat/compare"||path.startsWith("/api/memory/")||path==="/api/models/probe"){
         if(method!=="POST")throw fail("Метод недоступен.",405);
         if(!env.GEMINI_API_KEY||!model)throw fail("Модель не настроена.",503);
         const keys=[...new Set([env.GEMINI_API_KEY,env.GEMINI_API_KEY_2,env.GEMINI_API_KEY_3]
@@ -190,6 +199,12 @@ async function run(request,env,ctx){
                        ![401,403,429,503].includes(Number(error.status??error.code)))throw error;
                 }
             }
+        }
+        if(path==="/api/interface-ai"){
+            if(raw.length>12000)return json([],400);
+            if(body.task==="translate"&&(!Array.isArray(body.labels)||body.labels.some(x=>!uiLabels.has(x))))return json([],400);
+            try{return json(await interfaceAI(body,opts=>invoke({...opts,model},false),request.signal));}
+            catch{return json([]);}
         }
         if(path==="/api/voice/speak")return synthesize(body,invoke,request.signal,keys);
         const client={models:{

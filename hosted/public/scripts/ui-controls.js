@@ -425,6 +425,7 @@
     }
 
     const sidebarFileMetaMap = new WeakMap();
+    const fileHeaders=new Map();
 
     function renderSidebarFiles() {
         if (!filesEl) return;
@@ -461,13 +462,32 @@
                     ? "fa-regular fa-file-pdf"
                     : "fa-solid fa-file-code";
             const imgSrc = attachment.kind === "image" ? (attachment.url || attachment.previewData || "") : "";
-            const isSafeImg = /^(?:https?:\/\/|blob:|data:image\/)/i.test(imgSrc);
+            const isSafeImg = /^\/uploads\/[a-f0-9-]{36}(?:\.(?:png|jpeg|jpg|webp|gif))?$/i.test(imgSrc) || /^(?:https?:\/\/|blob:|data:image\/)/i.test(imgSrc);
             row.innerHTML = isSafeImg
                 ? `<img class="sidebar-file-thumb" alt="" loading="lazy"><span class="sidebar-file-meta"><strong></strong><small></small></span>`
                 : `<i class="${iconClass}"></i><span class="sidebar-file-meta"><strong></strong><small></small></span>`;
             if (isSafeImg) row.querySelector(".sidebar-file-thumb").src = imgSrc;
             row.querySelector("strong").textContent = attachment.name;
-            row.querySelector("small").textContent = chatTitle;
+            const meta=row.querySelector("small");
+            const date=attachment.attachedAt;
+            const bytes=attachment.size ?? attachment._sourceFile?.size ??
+                (typeof attachment.text==="string"?new Blob([attachment.text]).size:undefined);
+            function describe(size,time){
+                const lang=window.formaGetLang?.()||"ru";
+                const labels=[];
+                if(time && Number.isFinite(+new Date(time)))labels.push(new Date(time).toLocaleDateString(lang,{day:"numeric",month:"short",year:"numeric"}));
+                if(Number.isFinite(size))labels.push(new Intl.NumberFormat(lang,{style:"unit",unit:size>=1048576?"megabyte":size>=1024?"kilobyte":"byte",maximumFractionDigits:1}).format(size/(size>=1048576?1048576:size>=1024?1024:1)));
+                meta.textContent=labels.join(" · ")||attachment.name.split(".").pop().toUpperCase();
+            }
+            describe(bytes,date);
+            if(attachment.kind==="image" && (!bytes||!date) && /^\/uploads\/[a-f0-9-]{36}$/i.test(imgSrc)){
+                const load=()=>{
+                    if(!fileHeaders.has(imgSrc))fileHeaders.set(imgSrc,fetch(imgSrc,{method:"HEAD"}).then(r=>r.ok?r.headers:null).catch(()=>null));
+                    fileHeaders.get(imgSrc).then(h=>{if(h)describe(bytes??(Number(h.get("Content-Length"))||undefined),date||h.get("Last-Modified"));});
+                };
+                const observer=new IntersectionObserver(([entry])=>{if(entry.isIntersecting){observer.disconnect();load();}});
+                observer.observe(row);
+            }
             sidebarFileMetaMap.set(row, { chatId, chatTitle, attachment });
             row.addEventListener("click", () => {
                 if (window.formaOpenAttachment) window.formaOpenAttachment(attachment);

@@ -1,3 +1,4 @@
+import {visualPolicy,requiresVisualSearch,loadVisualContext} from "../services/vision-context.js";
 import {searchSignals, researchEvidence, addEvidence, verifyEvidence} from "../services/evidence.js";
 import {styleInstruction} from "../runtime/writing-style.js";
 import {buildAdaptiveRoleInstruction,detectQueryIntents} from "../services/workspace-intelligence.js";
@@ -518,10 +519,24 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 label: isContinuation ? "Продолжаю ответ…" : "Анализирую запрос…"
             });
 
-            const hasImages = attachments.some((a) => a?.kind === "image");
+            let visionFiles;
+            try{
+                visionFiles=await loadVisualContext({
+                    files:effectiveUserAttachments,history:historySlice,text:originalUserMessage,regenerate:isRegenerate,
+                    read:isIncognito ? async file=>{
+                        if(req.user.isGuest||!file.data)return null;
+                        return parseChatAttachments([file]).attachments[0];
+                    } : storage.readImage
+                });
+            }catch{
+                sendEvent("error",{error:"Не удалось открыть прежнее изображение. Прикрепите его ещё раз."});
+                return res.end();
+            }
+            const hasImages=visionFiles.length>0;
+            const imageOnly=hasImages && !requiresVisualSearch(originalUserMessage) && webSearchMode!=="on";
             const [searchDecision, weatherResult, availableModels] = await Promise.all([
                 !isContinuation
-                    ? analyzeSearchNeed(originalUserMessage, {
+                    ? imageOnly ? Promise.resolve({shouldSearch:false,mode:"none"}) : analyzeSearchNeed(originalUserMessage, {
                         webSearchMode,
                         llmService,
                         recentHistory: currentChat.messages.filter(m=>!m.styleControl),
@@ -533,7 +548,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             ]);
 
             const queryIntents = detectQueryIntents(originalUserMessage);
-            const searchRequest = searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off");
+            const searchRequest = !imageOnly && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
             const effectiveResearchMode = req.user.isGuest
                 ? "quick"
                 : (requestedResearchMode !== "auto"
@@ -580,9 +595,13 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         ? `\n\nПосле краткого вывода добавь ровно один fenced-блок offers с корректным JSON-массивом предложений (до 8): [{"title":"...","price":"...","location":"...","description":"...","url":"...","imageUrl":"..."}]. Используй для url только URL страниц товаров, полученные из досье/поиска, а для imageUrl — только проверенные URI изображений; если точное изображение не найдено, опусти imageUrl. Не создавай URL и не включай товар, если его страница не подтверждает предложение. Если подходящих предложений нет, не добавляй offers-блок и объясни это обычным текстом.`
                         : "")
                 : "";
-            const requestSystemPrompt = req.user.isGuest
+            let requestSystemPrompt = req.user.isGuest
                 ? `${contextualSystemPrompt}\n\nОГРАНИЧЕННЫЙ ГОСТЕВОЙ РЕЖИМ: отвечай только обычным связным текстом для непринуждённого диалога. Не создавай и не выдавай код, таблицы, списки, Markdown-разметку, JSON, схемы, инструкции по шагам, документы, файлы или другие структурированные материалы. Не используй заголовки, маркеры, нумерацию, обратные кавычки или программные примеры. Если пользователь просит что-либо из этого, коротко скажи, что эта функция доступна после входа в аккаунт. Правила о генерации кода, перечисленные выше, для гостевого режима не применяются.${searchRequest ? "\n\nДля этого запроса используй найденное в досье и Google Search, если он доступен. Дай краткое изложение найденного простым текстом и укажи URL источников без списков и Markdown." : ""}`
                 : contextualSystemPrompt + searchInstructions + (isIncognito ? "" : styleInstruction(req.user.preferences.writingStyle));
+            if(hasImages){
+                requestSystemPrompt+="\n"+visualPolicy;
+                if(!attachments.length && history.at(-1)?.role==="model")history.pop();
+            }
             let citationRegistry = new CitationRegistry();
             if (weatherResult?.source) citationRegistry.addSource(weatherResult.source);
             const groundedResults = {
@@ -637,8 +656,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
             const signals=searchSignals(originalUserMessage,currentChat.messages,hasImages);
             const userHistory=currentChat.messages.filter(m=>!m.styleControl && m.role==="user");
-            const generalSearch=searchRequest && !isContinuation && !weatherResult?.source && !explicitUrls.length
-                && !shoppingSearch && (!visualSearch || hasImages) && (!hasImages || signals.visual)
+            const generalSearch=!hasImages && searchRequest && !isContinuation && !weatherResult?.source && !explicitUrls.length
+                && !shoppingSearch && !visualSearch
                 && attachments.every(a=>a.kind==="image") && !dialogCopyContext;
             let checked=null;
             const opts={browser:getSharedBrowserEngine(),style:isIncognito?"":styleInstruction(req.user.preferences.writingStyle),
@@ -649,13 +668,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 lang:responseLanguage,guest:req.user.isGuest,signal:controller.signal,mode:effectiveResearchMode,
                 report:label=>sendEvent("status",{task:"search",stage:"verifying",label})};
             if(generalSearch){
-                if(hasImages)opts.clues=await llmService.extractSearchQueriesFromImage(attachments,originalUserMessage,userHistory).catch(()=>[]);
                 checked=await researchEvidence(opts);
             }
             let researchResult = { sources: [], images: [], claims: [], contextText: "", mode: "quick", verification: null };
             if (!checked && searchRequest && !isContinuation) {
                 const visionSeedQueries = hasImages && llmService.extractSearchQueriesFromImage
-                    ? await llmService.extractSearchQueriesFromImage(attachments, originalUserMessage, userHistory)
+                    ? await llmService.extractSearchQueriesFromImage(visionFiles, originalUserMessage, userHistory)
                     : [];
                 researchResult = await runDeepResearch(originalUserMessage || visionSeedQueries[0] || "visual search", {
                     requestedMode: effectiveResearchMode,
@@ -742,7 +760,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                         : [])
                                 ];
                             }),
-                        ...attachments
+                        ...visionFiles
                             .filter((attachment) => attachment.kind === "image")
                             .flatMap((attachment) => [
                                 { text: `Прикреплённое изображение: ${attachment.name}` },
@@ -1051,7 +1069,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                     reply += visible;
                                     segmentReply += visible;
                                     chunkAdded = true;
-                                    if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: visible });
+                                    if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: visible });
                                 }
                             }
                         } else {
@@ -1060,7 +1078,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                 reply += text;
                                 segmentReply += text;
                                 chunkAdded = true;
-                                if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text });
+                                if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text });
                             }
                         }
                         if (!req.user.isGuest && thoughtAdded && !reply) {
@@ -1085,7 +1103,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     if (tail) {
                         segmentReply += tail;
                         reply += tail;
-                        if (!req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: tail });
+                        if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: tail });
                     }
                 } catch (midStreamError) {
                     const msg = String(midStreamError?.message || "");
@@ -1215,14 +1233,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 for (const img of groundedResults.images) citationRegistry.addImage(img);
             }
             if (!checked && !req.user.isGuest) {
-                reply = await resolveInlineImages(reply, groundedResults);
+                if(!hasImages)reply = await resolveInlineImages(reply, groundedResults);
                 for (const img of groundedResults.images) citationRegistry.addImage(img);
                 if (searchRequest) {
                     const userTypedUrls = originalUserMessage.match(/https?:\/\/[^\s<>)"']+/gi) || [];
                     const allowedImgs = groundedResults.images.map((img) => img.url).filter(Boolean);
                     reply = citationRegistry.sanitizeUnverifiedMarkdownUrls(reply, userTypedUrls, allowedImgs);
                 }
-                if (searchRequest && !isContinuation && !/!\[[^\]]*\]\(https?:\/\//i.test(reply)) {
+                if (!hasImages && searchRequest && !isContinuation && !/!\[[^\]]*\]\(https?:\/\//i.test(reply)) {
                     const isVisualTopic = visualSearch
                         || shoppingSearch
                         || /(?:игр[аеуыо]?|steam|itch\.io|товар|купить|смартфон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(originalUserMessage);
@@ -1248,6 +1266,13 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         }
                     }
                 }
+            }
+            if(hasImages){
+                reply=reply.replace(/!\[[^\]]*\]\([^\n)]*\)|<img\b[^>]*>/gi,"").trim();
+                groundedResults.images=[];
+                citationRegistry.images.length=0;
+                if(!reply)reply=responseLanguage==="en"?"Please clarify what to examine in the image.":responseLanguage==="uk"?"Що саме оцінити на зображенні?":"Что именно оценить на изображении?";
+                if(!shoppingSearch)sendEvent("chunk",{text:reply});
             }
             let marketOffers = [];
             if (shoppingSearch && !req.user.isGuest && !isContinuation) {
@@ -1413,6 +1438,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 } else {
                     if (isFirstMessage) chat.title = title;
                     const storedAttachments = attachments.map((attachment) => ({
+                        attachedAt:Date.now(),size:attachment.size,mimeType:attachment.mimeType,
                         name: attachment.name,
                         kind: attachment.kind,
                         ...(uploadedImageUrls.has(attachment) ? { url: uploadedImageUrls.get(attachment) } : {}),
@@ -1480,6 +1506,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             if (!chat) return null;
             if (isFirstMessage) chat.title = title;
             const storedAttachments = attachments.map((attachment) => ({
+                        attachedAt:Date.now(),size:attachment.size,mimeType:attachment.mimeType,
                 name: attachment.name,
                 kind: attachment.kind,
                 ...(attachment.previewData ? { previewData: attachment.previewData } : {}),

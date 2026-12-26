@@ -479,12 +479,13 @@ function safeDataImageUrl(value) {
 
 function safeGeneratedImageUrl(value) {
     if (typeof value !== "string") return "";
+    if (/^\/uploads\/[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(value.trim())) return value.trim();
     const trimmed = value.trim();
-    if (/^\/(?:uploads|generated|api\/generated)\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(trimmed)) return trimmed;
+    if (/^\/(?:uploads|generated|api\/generated)\/[a-z0-9_-]+\.(?:png|jpe?g|jfif|webp|gif|bmp|avif)$/i.test(trimmed)) return trimmed;
     if (/^https?:\/\//i.test(trimmed)) {
         try {
             const parsed = new URL(trimmed);
-            if (parsed.origin === window.location.origin && /^\/(?:uploads|generated|api\/generated)\/[a-z0-9_-]+\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(parsed.pathname)) {
+            if (parsed.origin === window.location.origin && /^\/(?:uploads|generated|api\/generated)\/[a-z0-9_-]+\.(?:png|jpe?g|jfif|webp|gif|bmp|avif)$/i.test(parsed.pathname)) {
                 return parsed.pathname;
             }
         } catch {}
@@ -1934,7 +1935,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
             attachments.forEach((attachment) => {
                 const chip = document.createElement("button");
                 chip.type = "button";
-                const localImageUrl = safeGeneratedImageUrl(attachment.url || "");
+                const localImageUrl = safeGeneratedImageUrl(attachment.url || "") || (attachment._sourceFile && attachment.url?.startsWith("blob:") ? attachment.url : "");
                 const hasImagePreview = attachment.kind === "image" && (
                     Boolean(localImageUrl) ||
                     (typeof attachment.previewData === "string" &&
@@ -2048,94 +2049,47 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
         if (actionsBar) content.appendChild(actionsBar);
     }
     if (role === "assistant" && isLastMessage && !incomplete && !compareMode && text.trim()) {
-        const followups = buildFollowupSuggestions(text, searchResults);
-        if (followups.length) {
-            const fWrap = document.createElement("div");
-            fWrap.className = "message-followups";
-            followups.forEach((f) => {
-                const pill = document.createElement("button");
-                pill.type = "button";
-                pill.className = "followup-pill";
-                pill.innerHTML = `<i class="fa-solid ${f.icon}"></i><span>${f.label}</span>`;
-                pill.addEventListener("click", () => {
-                    if (!isChatGenerating(activeId)) sendMessage(f.prompt);
-                });
-                fWrap.appendChild(pill);
-            });
-            content.appendChild(fWrap);
-        }
+        const ask=currentChat()?.messages?.[messageIndex-1]?.text || "";
+        if(ask) suggestNext(content,chatId,ask,text);
     }
     item.append(avatar, content);
     messages.appendChild(item);
 }
 
-function buildFollowupSuggestions(text, searchResults) {
-    const hasTable = /\|[^\n]+\|\r?\n\|[\s:-]+\|/m.test(text);
-    const hasCode = /```/.test(text);
-    const hasSources = Array.isArray(searchResults?.sources) && searchResults.sources.length > 0;
-    const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
-    const isEn = uiLang === "en" || (uiLang !== "uk" && uiLang !== "ru" && !/[а-яёіїєґ]/i.test(text.slice(0, 300)));
-    if (isEn) {
-        if (hasCode) {
-            return [
-                { icon: "fa-vial", label: "Write tests", prompt: "Write unit tests for this code." },
-                { icon: "fa-diagram-project", label: "Flowchart", prompt: "Draw a mermaid flowchart explaining how this works." },
-                { icon: "fa-gauge-high", label: "Optimize", prompt: "Suggest performance or readability improvements." }
-            ];
+const nextRequests=new Map();
+function suggestNext(content,chatId,question,answer){
+    const lang=window.formaGetLang?.()||"ru";
+    const data={task:"follow",lang,question:question.slice(0,2200),answer:answer.slice(0,4200)};
+    const key=JSON.stringify([chatId,data]);
+    setTimeout(async()=>{
+        if(!content.isConnected||activeId!==chatId)return;
+        if(!nextRequests.has(key)){
+            if(nextRequests.size>=48)nextRequests.delete(nextRequests.keys().next().value);
+            nextRequests.set(key,api("/api/interface-ai",{method:"POST",body:JSON.stringify(data)}).catch(()=>[]));
         }
-        if (hasSources && !hasTable) {
-            return [
-                { icon: "fa-table", label: "Comparison table", prompt: "Summarize the key differences as a comparison table." },
-                { icon: "fa-chart-column", label: "Visual chart", prompt: "Create a chart or diagram summarizing these key metrics." },
-                { icon: "fa-list-check", label: "Short takeaways", prompt: "Condense this into 3 crisp bullet takeaways." }
-            ];
+        const labels=await nextRequests.get(key);
+        if(chatId==="incognito"||!labels?.length)nextRequests.delete(key);
+        if(!content.isConnected||activeId!==chatId||!Array.isArray(labels)||!labels.length)return;
+        const wrap=document.createElement("div");
+        wrap.className="message-followups";
+        wrap.translate=false;
+        for(const label of labels){
+            const button=document.createElement("button");
+            button.type="button";
+            button.className="followup-pill";
+            const icon=document.createElement("i");
+            icon.className="fa-solid fa-arrow-turn-up";
+            icon.setAttribute("aria-hidden","true");
+            const span=document.createElement("span");
+            span.textContent=label;
+            button.append(icon,span);
+            button.onclick=()=>{if(activeId===chatId&&!isChatGenerating(chatId))sendMessage(label);};
+            wrap.append(button);
         }
-        return [
-            { icon: "fa-table", label: "Make a table", prompt: "Turn this into a structured comparison table." },
-            { icon: "fa-diagram-project", label: "Diagram", prompt: "Show this visually using a mermaid diagram." },
-            { icon: "fa-list-check", label: "TL;DR", prompt: "Summarize the answer in 3 concise key points." }
-        ];
-    }
-    if (uiLang === "uk") {
-        if (hasCode) {
-            return [
-                { icon: "fa-vial", label: "Напиши тести", prompt: "Напиши юніт-тести для цього коду." },
-                { icon: "fa-diagram-project", label: "Блок-схема", prompt: "Побудуй mermaid-схему архітектури та потоку роботи цього коду." },
-                { icon: "fa-wand-magic-sparkles", label: "Покращ код", prompt: "Перевір код на граничні випадки та запропонуй покращення." }
-            ];
-        }
-        if (hasSources && !hasTable) {
-            return [
-                { icon: "fa-table", label: "Зроби таблицю", prompt: "Оформи ключові факти та відмінності у вигляді порівняльної таблиці." },
-                { icon: "fa-chart-column", label: "Графік / Схема", prompt: "Візуалізуй ключові показники або структуру у вигляді графіка чи діаграми." },
-                { icon: "fa-magnifying-glass-plus", label: "Копни глибше", prompt: "Розкрий важливі нюанси, плюси, мінуси та альтернативи детальніше." }
-            ];
-        }
-        return [
-            { icon: "fa-lightbulb", label: "Практичний приклад", prompt: "Наведи конкретний практичний приклад до цієї відповіді." },
-            { icon: "fa-diagram-project", label: "Візуальна схема", prompt: "Подай цю тему у вигляді наочної діаграми або таблиці." },
-            { icon: "fa-compress", label: "Стисло (3 тези)", prompt: "Стисни все найважливіше до 3 коротких тез." }
-        ];
-    }
-    if (hasCode) {
-        return [
-            { icon: "fa-vial", label: "Напиши тесты", prompt: "Напиши юнит-тесты для этого кода." },
-            { icon: "fa-diagram-project", label: "Блок-схема", prompt: "Построй mermaid-схему архитектуры и потока работы этого кода." },
-            { icon: "fa-wand-magic-sparkles", label: "Улучши код", prompt: "Проверь код на граничные случаи и предложи улучшения." }
-        ];
-    }
-    if (hasSources && !hasTable) {
-        return [
-            { icon: "fa-table", label: "Сделай таблицу", prompt: "Оформи ключевые факты и различия в виде сравнительной таблицы." },
-            { icon: "fa-chart-column", label: "График / Схема", prompt: "Визуализируй ключевые показатели или структуру в виде графика или диаграммы." },
-            { icon: "fa-magnifying-glass-plus", label: "Копни глубже", prompt: "Разбери важные нюансы, плюсы, минусы и альтернативы подробнее." }
-        ];
-    }
-    return [
-        { icon: "fa-lightbulb", label: "Практический пример", prompt: "Приведи конкретный практический пример к этому ответу." },
-        { icon: "fa-diagram-project", label: "Визуальная схема", prompt: "Представь эту тему в виде наглядной диаграммы или таблицы." },
-        { icon: "fa-compress", label: "Кратко (3 тезиса)", prompt: "Сожми всё самое важное до 3 коротких тезисов." }
-    ];
+        const atEnd=messages.scrollHeight-messages.clientHeight-messages.scrollTop<55;
+        content.append(wrap);
+        if(atEnd)messages.scrollTop=messages.scrollHeight;
+    },200);
 }
 
 let activeSpeechBtn = null;
@@ -2306,22 +2260,51 @@ function buildMessageActionsBar({ role, text, chatId, messageIndex, variants, ac
     return bar;
 }
 
-async function switchMessageVariant(chatId, messageIndex, variantIndex, { acceptCompare = false } = {}) {
-    if (isChatGenerating(chatId)) return;
-    try {
-        const updated = await api(`/api/chats/${chatId}/variant`, {
-            method: "PATCH",
-            body: JSON.stringify({ messageIndex, variantIndex, acceptCompare })
-        });
-        if (updated?.chat) {
-            const idx = chats.findIndex((c) => c.id === chatId);
-            if (idx >= 0) chats[idx] = updated.chat;
-            cacheChats();
-            if (activeId === chatId) openChat(chatId, false, { skipRise: true });
-        }
-    } catch (err) {
-        showToast(err?.message || "Не удалось переключить вариант.");
+const variantWrites=new Map();
+function switchMessageVariant(chatId,messageIndex,variantIndex,{acceptCompare=false}={}){
+    if(isChatGenerating(chatId))return;
+    const chat=currentChat();
+    if(chat?.id!==chatId)return;
+    const msg=chat.messages[messageIndex], chosen=msg?.variants?.[variantIndex];
+    if(!chosen)return;
+    stopSpeechSynthesis();
+    const key=chatId+":"+messageIndex;
+    const queue=variantWrites.get(key)||{saved:{...msg},pending:Promise.resolve()};
+    function paint(){
+        if(activeId!==chatId||currentChat()?.messages[messageIndex]!==msg)return;
+        const old=messages.querySelector('.message.assistant[data-message-index="'+messageIndex+'"]');
+        if(!old)return;
+        const top=messages.scrollTop;
+        renderMessage("assistant",msg.text,{...msg,chatId,messageIndex,settled:true,isLastMessage:messageIndex===chat.messages.length-1});
+        old.replaceWith(messages.lastElementChild);
+        messages.scrollTop=top;
     }
+    for(const k of ["text","incomplete","routedModel","routedStrength","thoughts","thoughtDurationMs","searchResults","offers"]) {
+        if(chosen[k]===undefined)delete msg[k];else msg[k]=chosen[k];
+    }
+    msg.activeVariant=variantIndex;
+    if(acceptCompare)msg.compareMode=false;
+    paint();
+    if(chatId==="incognito")return;
+    const snapshot={...msg};
+    const pending=queue.pending.then(async()=>{
+        if(!acceptCompare && queue.pending!==pending)return;
+        try{
+            await api("/api/chats/"+chatId+"/variant",{method:"PATCH",body:JSON.stringify({messageIndex,variantIndex,acceptCompare})});
+            queue.saved=snapshot;
+        }catch(err){
+            if(queue.pending===pending){
+                for(const k of Object.keys(snapshot))if(!(k in queue.saved))delete msg[k];
+                Object.assign(msg,queue.saved);
+                paint();
+                showToast(err.message||"Не удалось переключить вариант.");
+            }
+        }finally{
+            if(queue.pending===pending){variantWrites.delete(key);cacheChats();}
+        }
+    });
+    queue.pending=pending;
+    variantWrites.set(key,queue);
 }
 
 async function regenerateResponse(chatId, targetMessageIndex) {
@@ -2398,6 +2381,14 @@ function buildEmbedPlayUrl(embedUrl, { autoplay = true } = {}) {
 }
 
 function openAttachmentViewer(attachment) {
+    if(typeof File!=="undefined" && attachment instanceof File)return openPendingFilePreview(attachment);
+    if(attachment.kind!=="image" && typeof attachment.text!=="string"){
+        const payload=attachment.content ?? attachment.previewText;
+        if(typeof payload==="string")attachment={...attachment,text:payload};
+        else if(attachment.data && attachment.kind==="code"){
+            try{attachment={...attachment,text:new TextDecoder().decode(Uint8Array.from(atob(attachment.data),c=>c.charCodeAt(0)))};}catch{}
+        }
+    }
     viewerTitle.textContent = attachment.name || "Предпросмотр";
     viewerImageViewport.hidden = true;
     viewerCodePanel.hidden = true;
@@ -2443,15 +2434,16 @@ function openAttachmentViewer(attachment) {
 
     const isImageAttachment = attachment.kind === "image" ||
         String(attachment.mimeType || "").startsWith("image/") ||
-        /\.(?:png|jpe?g|webp|gif|bmp|avif)$/i.test(attachment.name || "");
+        /\.(?:png|jpe?g|jfif|webp|gif|bmp|avif)$/i.test(attachment.name || "");
 
     if (isImageAttachment) {
         const inlineRaw = attachment.data && attachment.mimeType
             ? `data:${attachment.mimeType};base64,${attachment.data}`
             : "";
-        const imageSrc = safeDataImageUrl(attachment.previewData) ||
+        const imageSrc = safeGeneratedImageUrl(attachment.url || "") || safeDataImageUrl(attachment.previewData) ||
             safeDataImageUrl(attachment.url) ||
             safeDataImageUrl(inlineRaw) ||
+            (attachment._sourceFile && attachment.url?.startsWith("blob:") ? attachment.url : "") ||
             safeGeneratedImageUrl(attachment.url || "") ||
             safeExternalUrl(attachment.url || "");
         if (!imageSrc) {
@@ -2466,7 +2458,7 @@ function openAttachmentViewer(attachment) {
         viewerImage.src = imageSrc;
         viewerImageViewport.hidden = false;
     } else if (typeof attachment.text === "string") {
-        const code = viewerCode.querySelector("code");
+        const code = viewerCode.querySelector("code") || viewerCode.appendChild(document.createElement("code"));
         const extension = attachment.name && attachment.name.includes(".") ? attachment.name.split(".").at(-1).toLowerCase() : "";
         const languageAliases = {
             py: "python", pyw: "python", cc: "cpp", cxx: "cpp", hpp: "cpp", hxx: "cpp",
@@ -2502,6 +2494,7 @@ function openAttachmentViewer(attachment) {
             code.textContent = safeText;
         }
         viewerCodePanel.hidden = false;
+        viewerCodePanel.scrollTop=viewerCodePanel.scrollLeft=0;
     } else if (attachment._sourceFile) {
         openPendingFilePreview(attachment._sourceFile);
         return;
@@ -2557,7 +2550,7 @@ function toggleAttachmentViewerFullscreen() {
 
 async function openPendingFilePreview(file) {
     if (!file) return;
-    if (file.type.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|bmp|avif|svg)$/i.test(file.name || "")) {
+    if (file.type.startsWith("image/") || /\.(?:png|jpe?g|jfif|webp|gif|bmp|avif|svg)$/i.test(file.name || "")) {
         try {
             const dataUrl = await new Promise((resolve, reject) => {
                 const reader = new FileReader();
@@ -2566,7 +2559,7 @@ async function openPendingFilePreview(file) {
                 reader.readAsDataURL(file);
             });
             if (dataUrl) {
-                openAttachmentViewer({ name: file.name, kind: "image", previewData: dataUrl });
+                openAttachmentViewer({ name: file.name, kind: "image", previewData: /\.jfif$/i.test(file.name)?dataUrl.replace(/^data:[^;]*;/,"data:image/jpeg;"):dataUrl });
                 return;
             }
         } catch {}
@@ -2674,7 +2667,7 @@ function isSupportedAttachment(file) {
     const imageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
     const base = (file.name || "").split(/[\\/]/).at(-1).toLowerCase();
     const extension = base.includes(".") ? base.split(".").at(-1).toLowerCase() : base;
-    return imageTypes.has(file.type) ||
+    return imageTypes.has(file.type) || extension==="jfif" ||
         SUPPORTED_CODE_AND_DOC_EXTS.has(extension) ||
         SUPPORTED_CODE_AND_DOC_EXTS.has(base) ||
         file.type === "application/pdf" ||
@@ -2718,7 +2711,7 @@ async function encodeAttachment(file) {
     }
     return {
         name: file.name,
-        mimeType: file.type || "text/plain",
+        mimeType: /\.jfif$/i.test(file.name) ? "image/jpeg" : file.type || "text/plain",
         data: btoa(binary)
     };
 }
@@ -3052,8 +3045,8 @@ async function sendMessage(raw) {
     const visibleText = text || "Посмотри прикреплённые файлы";
     const binaryDocExts = new Set(["pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "rtf"]);
     const optimisticAttachments = outgoingFiles.map((file) => {
-        if (file.type.startsWith("image/")) {
-            const att = { name: file.name, kind: "image", url: URL.createObjectURL(file), _sourceFile: file };
+        if (file.type.startsWith("image/") || /\.jfif$/i.test(file.name)) {
+            const att = { name: file.name, size:file.size,attachedAt:Date.now(),kind: "image", url: URL.createObjectURL(file), _sourceFile: file };
             try {
                 const reader = new FileReader();
                 reader.onload = () => {
@@ -3066,7 +3059,7 @@ async function sendMessage(raw) {
             return att;
         }
         const ext = (file.name.split(".").at(-1) || "").toLowerCase();
-        const att = { name: file.name, kind: ext === "pdf" ? "pdf" : "code", language: ext || "text", _sourceFile: file };
+        const att = { name: file.name, size:file.size,attachedAt:Date.now(),kind: ext === "pdf" ? "pdf" : "code", language: ext || "text", _sourceFile: file };
         if (!binaryDocExts.has(ext)) {
             file.text().then((content) => { att.text = content; }).catch(() => {});
         }
@@ -3250,6 +3243,8 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
 }
 
 async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, incognito = false, optimisticAttachments = [], voiceInput = false, onStatus, onChunk, job = null } = {}) {
+    const previousPhoto=incognito&&!attachments.length&&/картин|изображен|фото|рисуно|морал|в ней|на ней|логотип|духовн|зображен|picture|image|photo|symbolism|screenshot|painting/i.test(message)?incognitoChat?.messages?.slice(-8).reverse().find(m=>m.attachments?.some(a=>a.kind==="image")):null;
+    await Promise.all([...variantWrites].filter(([key])=>key.startsWith(chatId+":")).map(([,q])=>q.pending));
     const speechToken = {};
     const composerState = window.formaComposerState || {};
     const jobState = job || getActiveJob(chatId) || {
@@ -3286,7 +3281,11 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 writingStyle: jobState.writingStyle,
                 attachments,
                 continuation,
-                ...(incognito ? { incognito: true, history: (incognitoChat?.messages || []).slice(-20).map((m) => ({ role: m.role, text: m.text })) } : {}),
+                ...(incognito ? { incognito: true, history: (incognitoChat?.messages || []).slice(-20).map((m) => ({
+                    role:m.role,text:m.text,attachments:m===previousPhoto?(m.attachments||[]).filter(a=>a.kind==="image"&&a.previewData).slice(-1).map(a=>({
+                        name:a.name,kind:"image",mimeType:a.previewData.slice(5,a.previewData.indexOf(";")),data:a.previewData.split(",")[1]
+                    })):[]
+                })) } : {}),
                 ...(regenerate ? { regenerate: true, targetMessageIndex } : {}),
                 ...(composerState.model ? { model: composerState.model } : {}),
                 ...(typeof composerState.webSearch === "boolean" ? { webSearch: composerState.webSearch } : {}),
@@ -3480,6 +3479,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 renderMessage(item.role, item.text, {
                     messageIndex,
                     chatId: "incognito",
+                    isLastMessage:messageIndex===incognitoChat.messages.length-1,
                     attachments: item.attachments || [],
                     searchResults: item.searchResults || {},
                     offers: item.offers || [],
@@ -4434,7 +4434,7 @@ attachmentViewer.addEventListener("close", () => {
     viewerImage.style.width = "";
     viewerImage.style.height = "";
     viewerCode.style.fontSize = "";
-    const code = viewerCode.querySelector("code");
+    const code = viewerCode.querySelector("code") || viewerCode.appendChild(document.createElement("code"));
     code.replaceChildren();
     code.removeAttribute("data-highlighted");
     code.className = "";
@@ -4643,7 +4643,7 @@ window.formaReplacePendingAttachment = (idx, nextFile) => {
 window.formaRefreshChatsFromServer = () => loadChats();
 window.formaCanvasBridge = {
     pasteAsTextFile,
-    accept: ALL_FILE_ACCEPT+",.png,.jpg,.jpeg,.webp,.gif",
+    accept: ALL_FILE_ACCEPT+",.png,.jpg,.jpeg,.jfif,.webp,.gif",
     encode: encodeAttachment,
     clearDrop: () => { fileDragDepth = 0; setDropOverlayVisible(false); },
     persist: persistCanvas,
@@ -4956,7 +4956,7 @@ window.formaGetChats = () => chats;
 window.formaGetActiveChat = currentChat;
 window.formaOpenChat = openChat;
 window.formaShowToast = showToast;
-window.formaOpenAttachment = openAttachmentViewer;
+window.formaOpenAttachment = openMessageAttachmentPreview;
 window.formaClearAllChats = async () => {
     if (window.formaUser && !window.formaUser.isGuest) {
         await api("/api/chats", { method: "DELETE" });

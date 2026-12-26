@@ -1032,7 +1032,56 @@
         return SUPPORTED.includes(raw) ? raw : "ru";
     }
 
+    let catalog,loading,waiting=false;
+    const queues={en:new Set(),uk:new Set()};
+    const tried={en:new Set(),uk:new Set()};
+    function queueLabel(label,lang){
+        if(lang==="ru"||!/[а-яё]/i.test(label)||label.length>200||tried[lang].has(label))return;
+        if(!catalog){
+            loading??=fetch("/static/ui-labels.json").then(r=>r.json()).then(labels=>{
+                catalog=new Set(labels);
+                scheduleTranslate();
+            }).catch(()=>{loading=null;});
+            return;
+        }
+        if(!catalog.has(label))return;
+        tried[lang].add(label);
+        queues[lang].add(label);
+        if(!waiting){waiting=true;setTimeout(translateBatch,160);}
+    }
+    async function translateBatch(){
+        const lang=getSavedLang();
+        const labels=[...(queues[lang]||[])].slice(0,30);
+        if(!labels.length){waiting=false;return;}
+        labels.forEach(s=>queues[lang].delete(s));
+        try{
+            const response=await fetch("/api/interface-ai",{method:"POST",headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({task:"translate",lang,labels})});
+            const values=await response.json();
+            if(response.ok&&Array.isArray(values)&&values.length===labels.length){
+                labels.forEach((label,i)=>{
+                    if(typeof values[i]!=="string")return;
+                    PHRASES[label]??={};
+                    PHRASES[label][lang]=values[i];
+                    try{localStorage.setItem("forma.ui.v1."+lang+"."+label,values[i]);}catch{}
+                });
+                scheduleTranslate();
+            }else setTimeout(()=>labels.forEach(s=>tried[lang].delete(s)),30000);
+        }catch{setTimeout(()=>labels.forEach(s=>tried[lang].delete(s)),30000);}
+        if(queues[getSavedLang()]?.size)setTimeout(translateBatch,180);
+        else waiting=false;
+    }
+    function learnLabel(text,lang){
+        if(!text||lang==="ru"||PHRASES[text]?.[lang]||translateDynamic(text,lang)||!/[а-яё]/i.test(text))return;
+        let saved;
+        try{saved=localStorage.getItem("forma.ui.v1."+lang+"."+text);}catch{}
+        if(saved){PHRASES[text]??={};PHRASES[text][lang]=saved;}
+        else queueLabel(text,lang);
+    }
+    const privateArea='[translate="no"],.ag-canvas-ai-msg,.message-text,.chat-title,.sidebar-file-meta,.attachment-chip,.attachment-viewer,.message-attachments,.message-followups,.ag-thought-body,.ag-canvas-diff,.code-output,pre,code,[contenteditable="true"],.web-result,.account-email';
+
     function isProtectedElement(el) {
+        if(el?.closest('[translate="no"],.ag-canvas-ai-msg,.attachment-viewer,.message-followups'))return true;
         if (!el) return true;
         if (el.closest("pre, code, .diagram-raw-source, .code-output, textarea, input, script, style, .katex")) {
             return true;
@@ -1055,6 +1104,7 @@
         if (originalRu === undefined) {
             const raw = node.nodeValue || "";
             const trimmed = raw.trim();
+            if(!parent.closest(privateArea))learnLabel(trimmed,lang);
             if (!trimmed || (!PHRASES[trimmed] && !translateDynamic(trimmed, "en"))) return;
             originalRu = raw;
             nodeOriginalMap.set(node, originalRu);
@@ -1083,6 +1133,7 @@
             let orig = origAttrs?.[attr];
             if (orig === undefined) {
                 const val = (el.getAttribute(attr) || "").trim();
+                if(!el.closest(privateArea))learnLabel(val,lang);
                 if (!val || (!PHRASES[val] && !translateDynamic(val, "en"))) continue;
                 if (!origAttrs) {
                     origAttrs = {};
@@ -1121,13 +1172,13 @@
             btn.classList.toggle("active", btn.dataset.langChoice === safeLang);
         });
         if (observer) {
-            observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+            observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes:true, attributeFilter:ATTRS });
         }
         window.dispatchEvent(new CustomEvent("forma:language-changed", { detail: { lang: safeLang } }));
     }
 
     function scheduleTranslate() {
-        if (scheduled) return;
+        if (scheduled || getSavedLang()==="ru") return;
         scheduled = true;
         requestAnimationFrame(() => {
             scheduled = false;
@@ -1135,12 +1186,19 @@
             if (observer) observer.disconnect();
             translateTree(document.body, lang);
             if (observer) {
-                observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+                observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes:true, attributeFilter:ATTRS });
             }
         });
     }
 
-    observer = new MutationObserver(scheduleTranslate);
+    observer = new MutationObserver(changes=>{
+        if(getSavedLang()==="ru")return;
+        for(const {target,type,attributeName} of changes){
+            if(type==="characterData")nodeOriginalMap.delete(target);
+            if(type==="attributes"&&attrOriginalMap.has(target))delete attrOriginalMap.get(target)[attributeName];
+        }
+        scheduleTranslate();
+    });
 
     document.querySelectorAll("[data-lang-choice]").forEach((btn) => {
         btn.addEventListener("click", () => applyLanguage(btn.dataset.langChoice));
@@ -1151,6 +1209,7 @@
     window.formaT = (ruText) => {
         const lang = getSavedLang();
         if (lang === "ru") return ruText;
+        if(typeof ruText==="string")learnLabel(ruText,lang);
         return PHRASES[ruText]?.[lang] || translateDynamic(ruText, lang) || ruText;
     };
 
