@@ -5,9 +5,12 @@ import {
     consonantSkeleton,
     extractSteamTargetTitle,
     fetchSteamAppDetailsById,
+    isDecorativeOrIrrelevantVideo,
     matchesTokenCrossScript,
     scoreImageRelevance,
-    searchImagesUniversal
+    searchImagesUniversal,
+    searchYouTubeTrailers,
+    verifyVideoAssets
 } from "./image-search-engine.js";
 import { createResearchRateLimiter, wrapUntrustedEvidence } from "./security-guard.js";
 import {
@@ -419,17 +422,26 @@ export async function runDeepResearch(query, {
             if (page.publishedAt && !source.publishedAt) source.publishedAt = page.publishedAt;
             if (page.modifiedAt && !source.modifiedAt) source.modifiedAt = page.modifiedAt;
             const pageUrl = page.finalUrl || page.url;
-            for (const vid of (page.videos || []).slice(0, 2)) {
-                citations.addImage({ ...vid, domain: page.domain, sourceUrl: vid.sourceUrl || pageUrl });
-            }
             const noisyUgcHost = /(?:discord\.com|discordapp\.com|helpshift\.com|reddit\.com|redd\.it|t\.me|vk\.com|steamcommunity\.com|youtube\.com|youtu\.be)/i.test(page.domain || "");
             const alreadyHasRichAssets = citations.images.filter((x) => /steamstatic\.com|wikimedia\.org|play-lh\.googleusercontent\.com/i.test(x?.url || "")).length >= 3;
+            const alreadyHasStoreTrailer = citations.images.some((x) => x?.isStoreTrailer && (x?.videoUrl || x?.embedUrl));
+            const pageContext = `${page.title || source.title || ""} ${page.domain || ""}`;
             const queryTokens = (plannedQueries[0] || effectiveQuery).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+            if (!noisyUgcHost) {
+                for (const vid of (page.videos || []).slice(0, 2)) {
+                    if (alreadyHasStoreTrailer && !vid?.isStoreTrailer) continue;
+                    const vidUrl = vid?.videoUrl || vid?.embedUrl || "";
+                    if (isDecorativeOrIrrelevantVideo(vidUrl, `${vid?.title || ""} ${pageContext}`)) continue;
+                    const vidCandidate = { ...vid, domain: page.domain, sourceUrl: vid.sourceUrl || pageUrl };
+                    if (queryTokens.length && scoreImageRelevance(vidCandidate, queryTokens, "any", pageContext) <= 0) continue;
+                    citations.addImage(vidCandidate);
+                }
+            }
             if (!noisyUgcHost && !alreadyHasRichAssets) {
                 for (const img of (page.images || []).slice(0, 4)) {
                     if (img?.category === "icon" || img?.category === "logo") continue;
                     const candidate = { ...img, domain: page.domain, sourceUrl: pageUrl };
-                    if (queryTokens.length && scoreImageRelevance(candidate, queryTokens, "any", `${page.title || source.title || ""} ${page.domain || ""}`) <= 0) continue;
+                    if (queryTokens.length && scoreImageRelevance(candidate, queryTokens, "any", pageContext) <= 0) continue;
                     citations.addImage(candidate);
                 }
             }
@@ -589,6 +601,26 @@ export async function runDeepResearch(query, {
             citations.entries = cleanEntries.map((entry, idx) => ({ ...entry, id: idx + 1 }));
         }
     }
+
+    if (citations.images.length) {
+        citations.images = await verifyVideoAssets(citations.images, { timeoutMs: 2200 });
+    }
+    const hasAnyVerifiedTrailer = citations.images.some((im) => im?.mediaType === "video" || im?.videoUrl || im?.embedUrl);
+    const hasVerifiedStoreTrailer = citations.images.some((im) => im?.isStoreTrailer && (im?.videoUrl || im?.embedUrl));
+    if (hasVerifiedStoreTrailer) {
+        citations.images = citations.images.filter((im) => {
+            const isVid = im?.mediaType === "video" || Boolean(im?.videoUrl || im?.embedUrl);
+            return !isVid || im.isStoreTrailer;
+        });
+    } else if (!hasAnyVerifiedTrailer && isGameTopic) {
+        const trailerSubject = extractSteamTargetTitle(effectiveQuery) || plannedQueries[0] || effectiveQuery;
+        const ytTrailers = await searchYouTubeTrailers(trailerSubject, { limit: 1 }).catch(() => []);
+        for (const t of ytTrailers) citations.addImage(t);
+    }
+    citations.images.sort((a, b) => {
+        const rank = (x) => (x?.isStoreTrailer ? 4 : (x?.mediaType === "video" || x?.videoUrl || x?.embedUrl ? 3 : (/1920x1080|w1280-h720|1280x720|maxresdefault/i.test(x?.url || "") ? 2 : 1)));
+        return rank(b) - rank(a);
+    });
 
     const exported = citations.exportPublicResults({
         maxSources: isMultiQuestion ? Math.max(14, Math.min(24, decomposedQuestions.length * 2)) : (cfg.mode === "deep" ? 14 : 10),

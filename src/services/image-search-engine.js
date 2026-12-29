@@ -11,14 +11,24 @@ export const IMAGE_CATEGORIES = new Set([
     "trailer"
 ]);
 
+export function isDecorativeOrIrrelevantVideo(videoUrl = "", title = "") {
+    const combined = `${videoUrl} ${title}`.toLowerCase();
+    if (!videoUrl) return true;
+    if (/(?:icon[-_]|favicon|sprite|spinner|loader|logo|emoji|sticker|avatar|badge|ambient|particles|bg[-_]|background[-_]|deco|watermark)/i.test(combined)) {
+        return true;
+    }
+    if (/hyperhug\.com\/assets\/icon-/i.test(videoUrl)) return true;
+    return false;
+}
+
 export function isGenericOrIrrelevantImage(url, title = "", allowIconOrLogo = false) {
     const combined = `${url} ${title}`.toLowerCase();
     if (!url) return true;
     if (!allowIconOrLogo && /\.(?:svg|ico)(?:$|\?)/i.test(url)) return true;
-    if (/(?:spacer|pixel|1x1|blank|sprite|loader|spinner|default-avatar|no-image|placeholder|doubleclick|header_menu|hamburger|logo_valve|valve_logo|logo_steam|footer_logo|store_nav|\/public\/shared\/|\/public\/images\/|\/v6\/images\/|responsive_menu|capsule_sm_120|capsule_184x69|capsule_231x87|capsule_467x181|header_292x136|\.116x65\.|\.600x338\.|community_assets|avatars\/|avatar_|helpshift|discord\.com\/assets|discordapp\.com\/(?:avatars|emojis|stickers)|i\.ytimg\.com\/vi\/[^/]+\/(?:default|mqdefault|sddefault)\.jpg|\/315x250|\/200x\d+|\/150x\d+|=s(?:48|64|72|96|128)\b|checkmark|ico_|badge_|award_|avatar)/i.test(combined)) {
+    if (/(?:spacer|pixel|1x1|blank|sprite|loader|spinner|default-avatar|no-image|placeholder|doubleclick|header_menu|hamburger|logo_valve|valve_logo|logo_steam|footer_logo|store_nav|\/public\/shared\/|\/public\/images\/|\/v6\/images\/|responsive_menu|capsule_sm_120|capsule_184x69|capsule_231x87|capsule_467x181|header_292x136|\.116x65\.|\.600x338\.|community_assets|avatars\/|avatar_|helpshift|discord\.com\/assets|discordapp\.com\/(?:avatars|emojis|stickers)|i\.ytimg\.com\/vi\/[^/]+\/(?:default|mqdefault|sddefault)\.jpg|\/315x250|\/200x\d+|\/150x\d+|=s(?:48|64|72|96|128)\b|checkmark|ico_|badge_|award_|avatar|battlemetrics|trackyserver|top-?servers|disboard|monitoring[-_]?server|server[-_]?banner|server[-_]?list|oxidemod|umod\.org)/i.test(combined)) {
         return true;
     }
-    if (!allowIconOrLogo && /(?:favicon|site-logo|brand-logo|apple-touch-icon)/i.test(combined)) {
+    if (!allowIconOrLogo && /(?:favicon|site-logo|brand-logo|apple-touch-icon|\bemblem\b|emblem[-_])/i.test(combined)) {
         return true;
     }
     return false;
@@ -117,12 +127,14 @@ const STEAM_FILLER_WORDS = new Set([
     "скрины", "скриншот", "скриншоты", "новинка", "новинки", "игра", "игры", "игру", "игре", "играми",
     "расскажи", "опиши", "можешь", "ненене", "не", "ней", "этой", "обзор", "пожалуйста", "что", "чтобы", "я",
     "боковой", "боковую", "панель", "панели", "почитал", "почитать", "прикрепи", "прикрепить",
+    "всю", "всё", "все", "полностью", "подробно", "подробную", "детально", "составь", "создай", "напиши", "подготовь",
+    "описание", "описанием", "мелочей", "вплоть", "мне", "прошу",
     "конфликт", "суть", "история", "подробнее", "разработчик", "разработчики", "разработчиках", "дате", "выпуска", "выхода",
     "ты", "знаешь", "может", "быть", "вышла", "выйдет", "дата", "релиза", "релиз",
     "интернет", "интернете", "сети", "стим", "стиме", "steam", "game", "games", "preview",
     "cover", "banner", "icon", "screenshot", "screenshots", "image", "images", "photo", "photos",
-    "release", "date", "review", "conflict", "history", "between", "about",
-    "и", "у", "в", "на", "о", "об", "про", "для", "неё", "нее", "него", "её", "ее", "его", "к", "по", "из", "между", "всё", "все"
+    "release", "date", "review", "conflict", "history", "between", "about", "find", "full", "info", "information", "detailed", "side", "panel", "describe", "description", "with", "for", "me",
+    "и", "у", "в", "на", "о", "об", "про", "для", "неё", "нее", "него", "её", "ее", "его", "к", "по", "из", "между", "с", "до"
 ]);
 
 export function extractSteamTargetTitle(rawQuery) {
@@ -541,6 +553,9 @@ export async function searchBingImages(query, { limit = 6, fetchImpl = fetch } =
                 if (isGenericOrIrrelevantImage(imgUrl, title, false)) continue;
 
                 const hay = `${title} ${imgUrl} ${srcUrl}`.toLowerCase();
+                if (!/(?:сервер|server|hosting|хостинг)/i.test(clean) && /(?:мониторинг\s+сервер|аренда\s+сервер|server\s+hosting|dedicated\s+server|game\s+server\s+list|rust\s+server|wipe\s+schedule|discord\.gg)/i.test(hay)) {
+                    continue;
+                }
                 const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
                 const hits = queryTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
                 const minRequiredHits = queryTokens.length >= 3 ? 2 : 1;
@@ -548,7 +563,11 @@ export async function searchBingImages(query, { limit = 6, fetchImpl = fetch } =
 
                 const ytMatch = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/i.exec(srcUrl)
                     || /i\.ytimg\.com\/vi\/([A-Za-z0-9_-]{11})\//i.exec(imgUrl);
-                const embedUrl = ytMatch?.[1]
+                const looksLikeActualTrailer = Boolean(ytMatch?.[1])
+                    && /\b(?:trailer|teaser|official|launch|preview|трейлер|тизер|официальн)\b/iu.test(title)
+                    && !/\b(?:walkthrough|part\s*\d+|серия|выживание\s+с\s+нуля|рейд|короли\s+сервера|stream|стрим)\b/iu.test(title);
+                if (ytMatch?.[1] && !looksLikeActualTrailer) continue;
+                const embedUrl = looksLikeActualTrailer
                     ? safeGroundingUrl(`https://www.youtube-nocookie.com/embed/${ytMatch[1]}?rel=0&playsinline=1`)
                     : "";
                 out.push({
@@ -583,8 +602,15 @@ export async function searchBingImages(query, { limit = 6, fetchImpl = fetch } =
 
 export function scoreImageRelevance(img, queryTokens, preferredCategory = "any", contextHint = "") {
     const allowIconOrLogo = preferredCategory === "icon" || preferredCategory === "logo";
-    if (!img?.url || isGenericOrIrrelevantImage(img.url, img.title || "", allowIconOrLogo)) return -1;
+    if (!img?.url) return -1;
+    const isVideo = img.mediaType === "video" || Boolean(img.videoUrl || img.embedUrl);
+    if (isVideo && isDecorativeOrIrrelevantVideo(img.videoUrl || img.embedUrl || "", img.title || "")) return -1;
+    if (!isVideo && isGenericOrIrrelevantImage(img.url, img.title || "", allowIconOrLogo)) return -1;
     const haystack = `${img.title || ""} ${img.url || ""} ${img.sourceUrl || ""} ${contextHint || ""}`.toLowerCase();
+    const queryAskServer = queryTokens.some((t) => /^(?:сервер|server|hosting|хостинг)/.test(t));
+    if (!queryAskServer && /(?:мониторинг\s+сервер|аренда\s+сервер|server\s+hosting|dedicated\s+server|game\s+server\s+list|server\s+banner|wipe\s+schedule|rust\s+server)/i.test(haystack)) {
+        return -1;
+    }
     const haySkeletonTokens = haystack.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
     let hits = 0;
     for (const token of queryTokens) {
@@ -593,8 +619,71 @@ export function scoreImageRelevance(img, queryTokens, preferredCategory = "any",
     if (hits === 0) return -1;
     let score = hits * 10;
     if (preferredCategory !== "any" && img.category === preferredCategory) score += 5;
-    if (/1920x1080|maxresdefault|wikimedia\.org|steamstatic\.com|play-lh\.googleusercontent\.com|mzstatic\.com|opengraph\.githubassets\.com/i.test(img.url)) score += 3;
+    if (img.isStoreTrailer) score += 18;
+    if (/1920x1080|maxresdefault|wikimedia\.org|steamstatic\.com|play-lh\.googleusercontent\.com|play-games\.googleusercontent\.com|mzstatic\.com|opengraph\.githubassets\.com/i.test(img.url)) score += 3;
     return score;
+}
+
+export async function verifyVideoAssets(images = [], { timeoutMs = 2200, fetchImpl = fetch } = {}) {
+    const list = Array.isArray(images) ? images : [];
+    const checked = await Promise.all(list.map(async (item) => {
+        if (!item) return null;
+        const isVideo = item.mediaType === "video" || Boolean(item.videoUrl || item.embedUrl);
+        if (!isVideo) return item;
+        if (isDecorativeOrIrrelevantVideo(item.videoUrl || item.embedUrl || "", item.title || "")) return null;
+
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+        try {
+            if (item.videoUrl) {
+                if (/\.m3u8(?:$|\?)/i.test(item.videoUrl)) return null;
+                let resp = await fetchImpl(item.videoUrl, {
+                    method: "HEAD",
+                    signal: ctrl.signal,
+                    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
+                }).catch(() => null);
+                if (resp?.status === 405) {
+                    resp = await fetchImpl(item.videoUrl, {
+                        method: "GET",
+                        signal: ctrl.signal,
+                        headers: { Range: "bytes=0-0", "User-Agent": "Mozilla/5.0" }
+                    }).catch(() => null);
+                }
+                if (!resp?.ok) return null;
+                const ct = String(resp.headers?.get?.("content-type") || "").toLowerCase();
+                if (ct && /text\/html|application\/json/i.test(ct)) return null;
+                const contentLen = Number(resp.headers?.get?.("content-length") || 0);
+                // Direct video under 35 KB is almost always a decorative UI icon/badge animation, never a real trailer
+                if (contentLen > 0 && contentLen < 35_000) return null;
+                return item;
+            }
+            if (item.embedUrl) {
+                const ytMatch = /youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})/i.exec(item.embedUrl);
+                if (!ytMatch?.[1]) return item;
+                const ytId = ytMatch[1];
+                const oembedResp = await fetchImpl(
+                    `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${ytId}`)}&format=json`,
+                    { signal: ctrl.signal }
+                ).catch(() => null);
+                if (!oembedResp?.ok) return null;
+                const meta = await oembedResp.json().catch(() => null);
+                if (/i\.ytimg\.com\/vi\/[^/]+\/maxresdefault\.jpg/i.test(item.url || "")) {
+                    const posterResp = await fetchImpl(item.url, { method: "HEAD", signal: ctrl.signal }).catch(() => null);
+                    if (!posterResp?.ok) {
+                        const fallbackPoster = safeGroundingUrl(meta?.thumbnail_url || `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`);
+                        return fallbackPoster ? { ...item, url: fallbackPoster } : item;
+                    }
+                }
+                return item;
+            }
+            return null;
+        } catch {
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }));
+    return checked.filter(Boolean);
 }
 
 export async function searchYouTubeTrailers(query, { limit = 2, fetchImpl = fetch } = {}) {
@@ -605,8 +694,8 @@ export async function searchYouTubeTrailers(query, { limit = 2, fetchImpl = fetc
         .trim()
         .slice(0, 100);
     if (clean.length < 2) return [];
-    const searchQuery = /(?:trailer|трейлер|gameplay|геймплей)/iu.test(clean) ? clean : `${clean} trailer`;
-    const TRAILER_STOP = new Set(["game", "игра", "игры", "игру", "игре", "trailer", "трейлер", "gameplay", "геймплей", "конфликт", "история", "обзор"]);
+    const searchQuery = /(?:trailer|трейлер|gameplay|геймплей)/iu.test(clean) ? clean : `${clean} official trailer`;
+    const TRAILER_STOP = new Set(["game", "игра", "игры", "игру", "игре", "trailer", "treyler", "трейлер", "official", "gameplay", "геймплей", "конфликт", "история", "обзор"]);
     const rawTokens = clean.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
     const subjectTokens = rawTokens.filter((t) => !TRAILER_STOP.has(t));
     const queryTokens = subjectTokens.length ? subjectTokens : rawTokens;
@@ -632,35 +721,46 @@ export async function searchYouTubeTrailers(query, { limit = 2, fetchImpl = fetc
         if (end < 0) return [];
         const data = JSON.parse(html.slice(idx + marker.length, end));
         const sections = data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer?.contents || [];
-        const out = [];
+        const candidates = [];
         for (const sec of sections) {
             for (const c of sec?.itemSectionRenderer?.contents || []) {
                 const v = c?.videoRenderer;
                 const videoId = v?.videoId;
                 if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) continue;
                 const title = String(v.title?.runs?.map((r) => r.text).join("") || "").trim().slice(0, 180);
-                const hay = title.toLowerCase();
+                const channel = String(v.ownerText?.runs?.[0]?.text || "").trim();
+                const published = String(v.publishedTimeText?.simpleText || "").trim();
+                const hay = `${title} ${channel}`.toLowerCase();
                 const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
                 const hits = queryTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
                 if (hits < 1) continue;
+                if (/\b(?:walkthrough|part\s*\d+|серия|выживание\s+с\s+нуля|рейд|короли\s+сервера|lets\s*play|летсплей|stream|стрим)\b/iu.test(title)) continue;
+                let tScore = hits * 10;
+                if (/\b(?:official|trailer|teaser|launch|release|update|трейлер|тизер|релиз|официальн)\b/iu.test(title)) tScore += 14;
+                if (/\b202[5-7]\b/.test(title) || /(?:day|days|week|weeks|month|months|дн|недел|месяц|час)/i.test(published)) tScore += 6;
+                if (queryTokens[0] && channel.toLowerCase().includes(queryTokens[0])) tScore += 8;
                 const posterUrl = safeGroundingUrl(`https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`);
                 const embedUrl = safeGroundingUrl(`https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1`);
                 const sourceUrl = safeGroundingUrl(`https://www.youtube.com/watch?v=${videoId}`);
-                if (!posterUrl || !embedUrl || !sourceUrl || out.some((x) => x.embedUrl === embedUrl)) continue;
-                out.push({
-                    url: posterUrl,
-                    embedUrl,
-                    mediaType: "video",
-                    title: title || `${clean} — Trailer`,
-                    domain: "youtube.com",
-                    sourceUrl,
-                    category: "trailer",
-                    confidence: Number(Math.min(0.95, 0.6 + (hits / Math.max(1, queryTokens.length)) * 0.35).toFixed(2))
+                if (!posterUrl || !embedUrl || !sourceUrl || candidates.some((x) => x.embedUrl === embedUrl)) continue;
+                candidates.push({
+                    score: tScore,
+                    item: {
+                        url: posterUrl,
+                        embedUrl,
+                        mediaType: "video",
+                        title: title || `${clean} — Trailer`,
+                        domain: "youtube.com",
+                        sourceUrl,
+                        category: "trailer",
+                        confidence: Number(Math.min(0.95, 0.6 + (hits / Math.max(1, queryTokens.length)) * 0.35).toFixed(2))
+                    }
                 });
-                if (out.length >= limit) return out;
             }
         }
-        return out;
+        const ranked = candidates.sort((a, b) => b.score - a.score).slice(0, Math.max(limit + 2, 4)).map((x) => x.item);
+        const verified = await verifyVideoAssets(ranked, { timeoutMs: 1800, fetchImpl });
+        return verified.slice(0, limit);
     } catch {
         return [];
     } finally {
@@ -680,9 +780,10 @@ export async function searchImagesUniversal(query, { category = "any", limit = 8
     const tokens = subjTokens.length ? subjTokens : allTokens;
     const pool = [...(existingImages || [])];
     const existingUrlSet = new Set(pool.map((x) => x?.url).filter(Boolean));
+    const alreadyHasStoreTrailer = pool.some((x) => x?.isStoreTrailer && (x?.videoUrl || x?.embedUrl));
 
     const looksLikeGame = isGame || /(?:steam|game|игр|обложк|скрины|скриншот|cover|play\s*market|google\s*play|app\s*store|трейлер|trailer)/iu.test(clean);
-    const wantsTrailers = looksLikeGame || /(?:видео|трейлер|trailer|gameplay|геймплей|обзор|youtube|ютуб)/iu.test(clean);
+    const wantsTrailers = !alreadyHasStoreTrailer && (looksLikeGame || /(?:видео|трейлер|trailer|gameplay|геймплей|обзор|youtube|ютуб)/iu.test(clean));
     const bingQuery = subjTokens.length
         ? (looksLikeGame ? `${subjTokens.slice(0, 5).join(" ")} game screenshot` : subjTokens.slice(0, 6).join(" "))
         : clean;

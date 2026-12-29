@@ -628,7 +628,7 @@ const GENERIC_PLATFORM_ROOTS = new Set([
 export function buildCleanSearchQueries(rawQuery) {
     const cleaned = String(rawQuery || "")
         .replace(/https?:\/\/\S+/gi, " ")
-        .replace(/(?:в\s+боков\p{L}*\s+панел\p{L}*|из\s+боков\p{L}*\s+панел\p{L}*|чтобы\s+я\s+(?:почитал|посмотрел)|вс[её]\s+вс[её]\s+вс[её]|и\s+т\.?\s*д\.?|\bне+не+\b|\bинфу\b|\bинфа\b|\bпожалуйста\b|\bподскажи\b|\bрасскажи\b|\bопиши\b|\bобъясни\b|\bпомоги\b|\bсделай\b|\bможешь\b|\bприкреп\p{L}*\b|\bпочита\p{L}*\b|\bты\s+знаешь\b|\bзнаешь\b|\bподробнее\b|\bвообще\b|\bнайди\b|\bнайти\b|\bпоищи\b|\bпоиски\b|\bпоиск\b|в\s+интернете|по\s+интернету|в\s+сети|\bонлайн\b|покажи\s+источники|дай\s+ссылки|дай\s+источники|\bисточники\b|\bссылки\b|\bактуальные\b|\bактуальную\b|\bинформацию\b|\bкакие\s+бывают\b|\bчто\s+такое\b|\bчто\s+(?:ты\s+)?(?:знаешь|можешь)\b|\bкак\s+выбрать\b|(?:^|\s)(?:о|об|по|про|из|между)\s+(?:игр[еуыа]|играми|ней|н[её]м)(?=\s|$|[?!.,])|\b(?:игр[аеуыо]?|играми|такой|такая|фото\p{L}*|скриншот\p{L}*|скрины|картинк\p{L}*)\b)/giu, " ")
+        .replace(/(?:в\s+боков\p{L}*\s+панел\p{L}*|боков\p{L}*\s+панел\p{L}*|из\s+боков\p{L}*\s+панел\p{L}*|чтобы\s+я\s+(?:почитал|посмотрел)|вс[её]\s+вс[её]\s+вс[её]|вплоть\s+до\s+мелоч\p{L}*|и\s+т\.?\s*д\.?|\bне+не+\b|\bвсю\b|\bполностью\b|\bподробн\p{L}*\b|\bдетальн\p{L}*\b|\bсоставь\b|\bсоздай\b|\bнапиши\b|\bподготовь\b|\bописани\p{L}*\b|\bинфу\b|\bинфа\b|\bпожалуйста\b|\bподскажи\b|\bрасскажи\b|\bопиши\b|\bобъясни\b|\bпомоги\b|\bсделай\b|\bможешь\b|\bприкреп\p{L}*\b|\bпочита\p{L}*\b|\bты\s+знаешь\b|\bзнаешь\b|\bподробнее\b|\bвообще\b|\bнайди\b|\bнайти\b|\bпоищи\b|\bпоиски\b|\bпоиск\b|в\s+интернете|по\s+интернету|в\s+сети|\bонлайн\b|покажи\s+источники|дай\s+ссылки|дай\s+источники|\bисточники\b|\bссылки\b|\bактуальные\b|\bактуальную\b|\bинформацию\b|\bкакие\s+бывают\b|\bчто\s+такое\b|\bчто\s+(?:ты\s+)?(?:знаешь|можешь)\b|\bкак\s+выбрать\b|(?:^|\s)(?:о|об|по|про|из|между)\s+(?:игр[еуыа]|играми|ней|н[её]м)(?=\s|$|[?!.,])|\b(?:игр[аеуыо]?|играми|такой|такая|фото\p{L}*|скриншот\p{L}*|скрины|картинк\p{L}*)\b)/giu, " ")
         .replace(/[?!.,;:()«»"']+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -1155,6 +1155,27 @@ function upgradeAppStoreImageUrl(raw = "") {
     return clean.replace(/\/\d{2,4}x\d{2,4}bb\.(jpg|png|webp)$/i, "/1280x720bb.$1");
 }
 
+const GENERIC_GAME_STORE_STOP = new Set([
+    "survival", "island", "online", "simulator", "craft", "mobile", "edition",
+    "world", "war", "battle", "rpg", "action", "adventure", "studio", "games",
+    "game", "android", "ios", "free", "pro", "hd", "new", "2d", "3d", "last",
+    "day", "rules", "multiplayer", "sandbox"
+]);
+
+function matchesStoreAppDistinctively(cleanQuery, candidateTitle, pkgOrBundle = "") {
+    const subjTokens = extractQueryTokens([cleanQuery]);
+    const matchScore = computeTitleMatchScore(cleanQuery, candidateTitle || "");
+    const hay = `${candidateTitle || ""} ${pkgOrBundle || ""}`.toLowerCase();
+    const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
+    const distinctiveTokens = subjTokens.filter((t) => !GENERIC_GAME_STORE_STOP.has(t));
+    const activeTokens = distinctiveTokens.length ? distinctiveTokens : subjTokens;
+    const distinctiveHits = activeTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
+    const ok = distinctiveTokens.length > 0
+        ? (distinctiveHits >= 1 && (matchScore >= 0.48 || subjTokens.every((t) => matchesTokenCrossScript(t, hay, haySkels))))
+        : matchScore >= 0.55;
+    return { ok, matchScore, distinctiveHits };
+}
+
 export async function searchAppleAppStore(query, limit = 3) {
     const clean = String(query || "").replace(/\b(?:игра|игру|игры|игре|скачать|обзор|фото|скриншоты|конфликт|подробнее|game|mobile|ios|android)\b/giu, "").replace(/\s+/g, " ").trim().slice(0, 90);
     if (clean.length < 2) return [];
@@ -1164,15 +1185,11 @@ export async function searchAppleAppStore(query, limit = 3) {
         const resp = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&entity=software&limit=${Math.max(limit, 5)}`, { signal: controller.signal });
         if (!resp.ok) return [];
         const data = await resp.json().catch(() => null);
-        const subjTokens = extractQueryTokens([clean]);
         const mapped = (data?.results || []).map((app) => {
             const url = canonicalizeSourceUrl(app.trackViewUrl);
             if (!url) return null;
-            const matchScore = computeTitleMatchScore(clean, app.trackName || "");
-            const hay = `${app.trackName || ""} ${app.artistName || ""}`.toLowerCase();
-            const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
-            const hasSubjectToken = !subjTokens.length || subjTokens.some((t) => matchesTokenCrossScript(t, hay, haySkels));
-            if (!hasSubjectToken && matchScore < 0.45) return null;
+            const { ok, matchScore } = matchesStoreAppDistinctively(clean, app.trackName || "", app.artistName || "");
+            if (!ok) return null;
             const hiResScreens = [
                 ...(Array.isArray(app.screenshotUrls) ? app.screenshotUrls : []),
                 ...(Array.isArray(app.ipadScreenshotUrls) ? app.ipadScreenshotUrls : [])
@@ -1211,7 +1228,7 @@ export async function searchAppleAppStore(query, limit = 3) {
         if (!mapped.length) return [];
         const topScore = mapped[0].score;
         return mapped
-            .filter((x, idx) => idx === 0 || (topScore < 0.7 && x.score >= 0.45) || x.score >= 0.68)
+            .filter((x, idx) => idx === 0 || (topScore < 0.72 && x.score >= 0.52) || x.score >= 0.72)
             .slice(0, limit)
             .map((x) => x.record);
     } catch {
@@ -1243,17 +1260,13 @@ export async function searchGooglePlayApps(query, limit = 2) {
             if (pkgIds.length >= 4) break;
         }
         if (!pkgIds.length) return [];
-        const subjTokens = extractQueryTokens([clean]);
         const openedCards = await Promise.all(pkgIds.slice(0, 2).map(async (pkgId) => {
             const appUrl = `https://play.google.com/store/apps/details?id=${encodeURIComponent(pkgId)}&hl=ru`;
             const page = await defaultBrowserEngine.openUrl(appUrl, { query: clean, maxExcerptChars: 3400 }).catch(() => null);
             if (!page?.ok) return null;
             const titleClean = String(page.title || "").replace(/^Приложения в Google Play\s*[–-]\s*/i, "").trim();
-            const hay = `${titleClean} ${pkgId}`.toLowerCase();
-            const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
-            const hits = subjTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
-            const titleScore = computeTitleMatchScore(clean, titleClean);
-            if (subjTokens.length && hits === 0 && titleScore < 0.45) return null;
+            const { ok, matchScore } = matchesStoreAppDistinctively(clean, titleClean, pkgId);
+            if (!ok) return null;
             const seenBasePlay = new Set();
             const cleanPlayImgs = [];
             for (let idx = 0; idx < (page.images || []).length; idx++) {
@@ -1273,12 +1286,23 @@ export async function searchGooglePlayApps(query, limit = 2) {
                     domain: "play.google.com",
                     sourceUrl: appUrl,
                     category: cleanPlayImgs.length === 0 ? "cover" : "screenshot",
-                    confidence: 0.9
+                    confidence: 0.92
                 });
                 if (cleanPlayImgs.length >= 4) break;
             }
+            const cleanPlayVideos = (page.videos || []).slice(0, 2).map((vid, idx) => ({
+                ...vid,
+                url: cleanPlayImgs[0]?.url || vid.url,
+                title: vid.title || `${titleClean || clean} — Трейлер Google Play #${idx + 1}`,
+                domain: "play.google.com",
+                sourceUrl: appUrl,
+                category: "trailer",
+                mediaType: "video",
+                isStoreTrailer: true,
+                confidence: 0.98
+            })).filter((v) => v.url && (v.videoUrl || v.embedUrl));
             return {
-                score: Math.max(titleScore, hits > 0 ? 0.6 : 0),
+                score: matchScore,
                 record: {
                     title: `${titleClean || pkgId} — Google Play`,
                     domain: "play.google.com",
@@ -1286,15 +1310,18 @@ export async function searchGooglePlayApps(query, limit = 2) {
                     sourceType: "gaming",
                     opened: true,
                     imageUrl: cleanPlayImgs[0]?.url || "",
-                    extraImages: cleanPlayImgs,
+                    extraVideos: cleanPlayVideos,
+                    extraImages: [...cleanPlayVideos, ...cleanPlayImgs],
                     snippet: String(page.excerpt || "").slice(0, 420),
                     pageExcerpt: page.excerpt || page.text || ""
                 }
             };
         }));
-        return openedCards
-            .filter(Boolean)
-            .sort((a, b) => b.score - a.score)
+        const validCards = openedCards.filter(Boolean).sort((a, b) => b.score - a.score);
+        if (!validCards.length) return [];
+        const topScore = validCards[0].score;
+        return validCards
+            .filter((x, idx) => idx === 0 || (topScore < 0.72 && x.score >= 0.52) || x.score >= 0.72)
             .slice(0, limit)
             .map((x) => x.record);
     } catch {
@@ -2116,7 +2143,9 @@ export async function runUniversalSearchPass(query, {
     const ddgPrimaryQuery = selfHostedProviders.length ? primary : (/[a-z]/i.test(secondary) ? secondary : primary);
     const wikiQuery = secondary && /[a-z]/i.test(secondary) ? secondary : primary;
     const cleanSubject = extractSteamTargetTitle(originalMessage || primary) || primary;
-    const catalogSubject = /[a-z0-9]/i.test(cleanSubject) ? cleanSubject : wikiQuery;
+    const catalogSubject = (secondary && /^[a-z0-9\s:.'-]+$/i.test(secondary))
+        ? secondary
+        : (/[a-z0-9]/i.test(cleanSubject) ? cleanSubject : wikiQuery);
 
     // 1. Primary FREE universal open-web search + direct official/catalog APIs in parallel (external quota providers reserved for fallback cascade)
     const primaryTasks = [
@@ -2272,9 +2301,12 @@ export async function runUniversalSearchPass(query, {
         const added = registry.addSource(item);
         if (added) {
             const isForum = added.sourceType === "forum" || isForumDomain(added.url);
-            const isCatalog = ["gaming", "encyclopedia", "video", "repository", "official"].includes(added.sourceType);
+            const isOfficialStore = /(?:play\.google\.com\/store\/apps|apps\.apple\.com\/.*\/app\/|store\.steampowered\.com\/app\/)/i.test(added.url || "");
+            const isCatalog = ["gaming", "encyclopedia", "repository", "official"].includes(added.sourceType);
+            const isCasualYt = added.domain === "youtube.com" && !isYouTubeQuery && isGameQuery;
             const survivalBoost = (isSurvivalGameContext && /(?:survival\s+island|catsbit|hyperhug|playoxide|facepunch)/i.test(itemHay)) ? 8 : 0;
-            scored.push({ item: added, score: s + survivalBoost + (isCatalog ? 4 : 0) + (isForum && wantsForumOpinions ? 4 : 0) });
+            const storeBoost = isOfficialStore ? 10 : 0;
+            scored.push({ item: added, score: s + survivalBoost + storeBoost + (isCatalog ? 4 : 0) + (isForum && wantsForumOpinions ? 4 : 0) - (isCasualYt ? 8 : 0) });
         }
     }
 
@@ -2285,26 +2317,36 @@ export async function runUniversalSearchPass(query, {
         const hay = `${img.title || ""} ${img.url || ""}`.toLowerCase();
         return activeTokens.some((t) => t.length >= 3 && hay.includes(t));
     });
+    const storeTrailers = [
+        ...(steamResults?.images || []).filter((im) => im?.mediaType === "video" || im?.videoUrl || im?.embedUrl),
+        ...googlePlayHits.flatMap((g) => g?.extraVideos || []),
+        ...appStoreHits.flatMap((a) => a?.extraVideos || [])
+    ].map((t) => ({ ...t, isStoreTrailer: true })).filter((im) => im?.url && (im.videoUrl || im.embedUrl));
     const storeScreenshots = [
+        ...(steamResults?.images || []).filter((im) => im?.mediaType !== "video" && !im?.videoUrl && !im?.embedUrl),
         ...googlePlayHits.flatMap((g) => g?.extraImages || []),
         ...appStoreHits.flatMap((a) => a?.extraImages || [])
-    ].filter((im) => im?.url);
-    const ytTrailerAssets = rankedSources
-        .filter((s) => s?.sourceType === "video" && s?.embedUrl && s?.imageUrl)
-        .slice(0, 2)
-        .map((s) => ({
-            url: s.imageUrl,
-            embedUrl: s.embedUrl,
-            mediaType: "video",
-            category: "trailer",
-            title: s.title || "YouTube",
-            domain: s.domain || "youtube.com",
-            sourceUrl: s.url
-        }));
+    ].filter((im) => im?.url && !im.videoUrl && !im.embedUrl);
+    const ytTrailerAssets = storeTrailers.length > 0
+        ? []
+        : rankedSources
+            .filter((s) => s?.sourceType === "video" && s?.embedUrl && s?.imageUrl
+                && /\b(?:trailer|teaser|official|launch|release\s*trailer|update|preview|трейлер|тизер|официальн)\b/iu.test(s.title || "")
+                && !/\b(?:walkthrough|part\s*\d+|серия|выживание\s+с\s+нуля|рейд|короли\s+сервера|lets\s*play|летсплей|stream|стрим)\b/iu.test(s.title || ""))
+            .slice(0, 2)
+            .map((s) => ({
+                url: s.imageUrl,
+                embedUrl: s.embedUrl,
+                mediaType: "video",
+                category: "trailer",
+                title: s.title || "YouTube",
+                domain: s.domain || "youtube.com",
+                sourceUrl: s.url
+            }));
 
     const finalPassResult = {
         sources: rankedSources,
-        images: [...(steamResults?.images || []), ...storeScreenshots, ...ytTrailerAssets, ...wikiRelevantImages],
+        images: [...storeTrailers, ...storeScreenshots, ...ytTrailerAssets, ...wikiRelevantImages],
         queriedDomains: [...new Set([
             ...queriedDomains,
             ...rankedSources.slice(0, 6).map((s) => s.domain).filter(Boolean)

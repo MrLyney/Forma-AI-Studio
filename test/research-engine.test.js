@@ -2103,3 +2103,60 @@ test("49. Follow-up game contextualization, gaming priority over coding, irrelev
     assert.match(appSrc, /if \(validatedClaims\.length > 0\)/);
     assert.match(appSrc, /isGameVisualTopic/);
 });
+
+test("50. Store trailer priority, decorative/broken video rejection, distinctive store app matching, and off-topic image pruning", async () => {
+    const { isDecorativeOrIrrelevantVideo, verifyVideoAssets, scoreImageRelevance } = await import("../src/services/image-search-engine.js");
+    const { extractVideosFromHtml } = await import("../src/services/browser-engine.js");
+    const { buildCleanSearchQueries } = await import("../src/utils/web-search.js");
+
+    const cleanedQueries = buildCleanSearchQueries("Найди всю информацию об игре Oxide Survival Island и составь подробную боковую панель с описанием и фото");
+    assert.ok(cleanedQueries.includes("Oxide Survival Island"));
+
+    const playHtml = `
+      <html><head><title>Oxide: Survival Island - Apps on Google Play</title>
+      <meta property="og:image" content="https://play-lh.googleusercontent.com/hero=w1280-h720"></head>
+      <body>
+        <script>var d = "https://play-games.googleusercontent.com/vp/mp4/1280x720/zXyk6RvkJns.mp4";</script>
+        <div data-trailer-url="https://www.youtube.com/embed/zXyk6RvkJns?vq=large&rel=0"></div>
+        <iframe src="https://www.youtube.com/embed/OTHERGAME99"></iframe>
+      </body></html>
+    `;
+    const playVideos = extractVideosFromHtml(playHtml, "https://play.google.com/store/apps/details?id=com.catsbit.oxidesurvivalisland");
+    assert.equal(playVideos.length, 1);
+    assert.equal(playVideos[0].isStoreTrailer, true);
+    assert.equal(playVideos[0].videoUrl, "https://play-games.googleusercontent.com/vp/mp4/1280x720/zXyk6RvkJns.mp4");
+
+    assert.equal(isDecorativeOrIrrelevantVideo("https://hyperhug.com/assets/icon-fire.webm", "Hyperhug"), true);
+    assert.equal(scoreImageRelevance(
+        { url: "https://example.com/banner.jpg", title: "Мониторинг серверов Oxide Rust server hosting" },
+        ["oxide", "survival", "island"]
+    ), -1);
+
+    const verified = await verifyVideoAssets([
+        { url: "https://a.com/p.jpg", videoUrl: "https://a.com/trailer.mp4", mediaType: "video", isStoreTrailer: true },
+        { url: "https://b.com/p.jpg", videoUrl: "https://b.com/broken.mp4", mediaType: "video" },
+        { url: "https://c.com/p.jpg", videoUrl: "https://c.com/tiny-icon.mp4", mediaType: "video" },
+        { url: "https://i.ytimg.com/vi/abc123def45/maxresdefault.jpg", embedUrl: "https://www.youtube-nocookie.com/embed/abc123def45?rel=0", mediaType: "video" }
+    ], {
+        fetchImpl: async (u) => {
+            if (u.includes("broken.mp4")) return { ok: false, status: 404, headers: new Headers() };
+            if (u.includes("tiny-icon.mp4")) return { ok: true, status: 200, headers: new Headers({ "content-type": "video/mp4", "content-length": "8192" }) };
+            if (u.includes("trailer.mp4")) return { ok: true, status: 200, headers: new Headers({ "content-type": "video/mp4", "content-length": "2500000" }) };
+            if (u.includes("oembed")) return { ok: false, status: 401, headers: new Headers() };
+            return { ok: false, status: 404, headers: new Headers() };
+        }
+    });
+    assert.equal(verified.length, 1);
+    assert.equal(verified[0].videoUrl, "https://a.com/trailer.mp4");
+
+    const pruned = pruneExportToCitedAndSubject(
+        "Обзор **Oxide: Survival Island** [1].",
+        {
+            sources: [{ id: 1, title: "Oxide: Survival Island — Google Play", domain: "play.google.com", url: "https://play.google.com/store/apps/details?id=com.catsbit.oxidesurvivalisland" }],
+            images: [{ url: "https://hosting.example/server-rack.jpg", title: "Аренда игровых серверов VPS", sourceUrl: "https://hosting.example/", confidence: 0.9 }],
+            claims: []
+        },
+        "Oxide Survival Island"
+    );
+    assert.equal(pruned.searchResults.images.length, 0);
+});

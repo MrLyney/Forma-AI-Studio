@@ -544,6 +544,7 @@ function collectMessageGalleryImages(text, searchResults = {}) {
         const dedupeKey = safeVideo || safeEmbed || safeUrl;
         if (!safeUrl || !dedupeKey || seen.has(dedupeKey)) return;
         if (!isVideo && isJunkAsset(safeUrl, meta)) return;
+        if (isVideo && /(?:icon[-_]|favicon|sprite|spinner|loader|logo|emoji|sticker|avatar|badge|ambient|bg[-_]|background[-_])/i.test(`${safeVideo} ${safeEmbed} ${meta.title || ""}`)) return;
         seen.add(dedupeKey);
         gallery.push({
             url: safeUrl,
@@ -551,6 +552,7 @@ function collectMessageGalleryImages(text, searchResults = {}) {
             sourceUrl: meta.sourceUrl || "",
             category: meta.category || (isVideo ? "trailer" : "photo"),
             ...(isVideo ? { mediaType: "video" } : {}),
+            ...(meta.isStoreTrailer ? { isStoreTrailer: true } : {}),
             ...(safeVideo ? { videoUrl: safeVideo } : {}),
             ...(safeEmbed ? { embedUrl: safeEmbed } : {})
         });
@@ -571,10 +573,11 @@ function collectMessageGalleryImages(text, searchResults = {}) {
     const filteredGallery = hasHighResVisuals
         ? gallery.filter((item) => item.mediaType === "video" || !/\/steam\/apps\/\d+\/header\.jpg(?:\?|$)/i.test(item.url))
         : gallery;
-    // Prefer 1080p/4K screenshots & trailers ahead of smaller fallback headers
+    // Prefer official store trailers, 1080p/4K screenshots & other trailers ahead of smaller fallback headers
     const scoreQuality = (item) => {
         const u = item.url.toLowerCase();
-        if (item.mediaType === "video") return 3.2;
+        if (item.mediaType === "video" && item.isStoreTrailer) return 3.6;
+        if (item.mediaType === "video") return 3.1;
         if (/1920x1080|2160p|4k|library_hero|background_raw|maxresdefault/i.test(u)) return 3;
         if (item.category === "screenshot" || /wikimedia\.org/i.test(u)) return 2;
         if (/header\.jpg/i.test(u)) return 1;
@@ -3870,6 +3873,15 @@ function buildDrawerTrackAndThumbs() {
                     poster.loading = "eager";
                     poster.decoding = "async";
                     poster.referrerPolicy = "no-referrer";
+                    let posterFallbackTried = false;
+                    poster.addEventListener("error", () => {
+                        if (!posterFallbackTried && /i\.ytimg\.com\/vi\/([^/]+)\/maxresdefault\.jpg/i.test(poster.src)) {
+                            posterFallbackTried = true;
+                            poster.src = poster.src.replace(/\/maxresdefault\.jpg/i, "/hqdefault.jpg");
+                            return;
+                        }
+                        removeLowQualityDrawerSlide(slide.url);
+                    });
 
                     const playOverlay = document.createElement("button");
                     playOverlay.type = "button";
@@ -3904,6 +3916,21 @@ function buildDrawerTrackAndThumbs() {
                             video.controls = true;
                             video.autoplay = true;
                             video.playsInline = true;
+                            video.addEventListener("error", () => {
+                                if (slide.embedUrl) {
+                                    container.replaceChildren();
+                                    const iframe = document.createElement("iframe");
+                                    iframe.className = "ag-drawer-iframe";
+                                    iframe.src = buildEmbedPlayUrl(slide.embedUrl, { autoplay: true });
+                                    iframe.title = slide.title || "Видео";
+                                    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen";
+                                    iframe.allowFullscreen = true;
+                                    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+                                    container.append(iframe, expandBtn);
+                                } else {
+                                    removeLowQualityDrawerSlide(slide.url);
+                                }
+                            }, { once: true });
                             container.appendChild(video);
                         } else if (slide.embedUrl) {
                             const iframe = document.createElement("iframe");

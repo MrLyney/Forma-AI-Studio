@@ -1,5 +1,5 @@
 import { safeGroundingUrl } from "./security-guard.js";
-import { isGenericOrIrrelevantImage } from "./image-search-engine.js";
+import { isDecorativeOrIrrelevantVideo, isGenericOrIrrelevantImage } from "./image-search-engine.js";
 
 const TRACKING_PARAMS = new Set([
     "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
@@ -207,6 +207,7 @@ export class CitationRegistry {
         if (!url) return null;
         if (!img.allowIcon && img.category === "icon") return null;
         if (!isVideo && isGenericOrIrrelevantImage(url, img.title || "", Boolean(img.allowIcon))) return null;
+        if (isVideo && isDecorativeOrIrrelevantVideo(videoUrl || embedUrl, img.title || "")) return null;
         this.imageUrls.add(url);
         const canonicalImg = canonicalizeSourceUrl(url);
         if (canonicalImg) this.imageUrls.add(canonicalImg);
@@ -221,6 +222,7 @@ export class CitationRegistry {
             domain,
             category: img.category || (isVideo ? "trailer" : "photo"),
             ...(isVideo ? { mediaType: "video" } : {}),
+            ...(img.isStoreTrailer ? { isStoreTrailer: true } : {}),
             ...(videoUrl ? { videoUrl } : {}),
             ...(embedUrl ? { embedUrl } : {}),
             ...(sourceUrl ? { sourceUrl } : {}),
@@ -398,7 +400,9 @@ function extractSteamAppIdFromAnyUrl(url = "") {
 function filterExportedGalleryImages(images = []) {
     const cleanList = (images || []).filter((img) => {
         if (!img?.url) return false;
-        if (img.mediaType === "video" || img.videoUrl || img.embedUrl) return true;
+        if (img.mediaType === "video" || img.videoUrl || img.embedUrl) {
+            return !isDecorativeOrIrrelevantVideo(img.videoUrl || img.embedUrl || "", img.title || "");
+        }
         if (img.category === "icon" && !img.allowIcon) return false;
         return !isGenericOrIrrelevantImage(img.url, img.title || "", false);
     });
@@ -588,7 +592,7 @@ export function pruneExportToCitedAndSubject(replyText, exported, userQuery = ""
                 const hay = `${extraImg.title || ""} ${extraImg.url || ""} ${extraImg.sourceUrl || ""}`.toLowerCase();
                 const hits = subjectTokens.filter((t) => matchesEntityTokenWithBoundary(hay, t)).length;
                 const need = subjectTokens.length >= 3 ? 2 : 1;
-                if (hits < need && (extraImg.confidence ?? 0) < 0.75) continue;
+                if (hits < need) continue;
             } else if ((extraImg.confidence ?? 0) < 0.7) {
                 continue;
             }

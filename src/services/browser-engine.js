@@ -338,24 +338,36 @@ export function extractVideosFromHtml(html, baseUrl, metadata = null) {
     const videos = [];
     const seen = new Set();
 
-    const pushEmbed = (videoId, title = "") => {
+    const cleanMetaTitle = String(meta?.title || "")
+        .replace(/^Приложения в Google Play\s*[–-]\s*/i, "")
+        .replace(/\s*[–-]\s*(?:Apps on Google Play|App Store|Steam)$/i, "")
+        .trim();
+    const isGooglePlay = /play\.google\.com\/store\/apps\/details/i.test(baseUrl);
+    const isAppStore = /apps\.apple\.com\//i.test(baseUrl);
+
+    const isDecorativeVideoUrl = (videoUrl = "") =>
+        /(?:icon[-_]|favicon|sprite|spinner|loader|logo|emoji|sticker|avatar|badge|ambient|particles|bg[-_]|background[-_]|deco|watermark)/i.test(videoUrl);
+
+    const pushEmbed = (videoId, title = "", extra = {}) => {
         if (!videoId || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return;
         const embedUrl = safeGroundingUrl(`https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1`);
-        const posterUrl = safeGroundingUrl(`https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`) || fallbackPoster;
+        const posterUrl = safeGroundingUrl(`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`) || fallbackPoster;
         const watchUrl = safeGroundingUrl(`https://www.youtube.com/watch?v=${videoId}`);
-        if (!embedUrl || !posterUrl || seen.has(embedUrl)) return;
+        if (!embedUrl || !posterUrl || seen.has(embedUrl) || seen.has(`yt:${videoId}`)) return;
         seen.add(embedUrl);
+        seen.add(`yt:${videoId}`);
         videos.push({
             url: posterUrl,
             embedUrl,
             mediaType: "video",
             category: "trailer",
-            title: String(title || meta?.title || "Трейлер").slice(0, 180),
-            sourceUrl: watchUrl || baseUrl
+            title: String(title || cleanMetaTitle || "Трейлер").slice(0, 180),
+            sourceUrl: watchUrl || baseUrl,
+            ...extra
         });
     };
 
-    const pushDirectVideo = (rawVideoUrl, posterRaw = "", title = "") => {
+    const pushDirectVideo = (rawVideoUrl, posterRaw = "", title = "", extra = {}) => {
         let resolved = "";
         try {
             resolved = safeGroundingUrl(new URL(rawVideoUrl, baseUrl).href);
@@ -364,6 +376,7 @@ export function extractVideosFromHtml(html, baseUrl, metadata = null) {
         }
         if (!resolved || seen.has(resolved)) return;
         if (!/\.(?:mp4|webm|m4v)(?:$|\?)/i.test(resolved)) return;
+        if (isDecorativeVideoUrl(resolved)) return;
         seen.add(resolved);
         let poster = fallbackPoster;
         if (posterRaw) {
@@ -375,34 +388,46 @@ export function extractVideosFromHtml(html, baseUrl, metadata = null) {
             videoUrl: resolved,
             mediaType: "video",
             category: "trailer",
-            title: String(title || meta?.title || "Видео-трейлер").slice(0, 180),
-            sourceUrl: baseUrl
+            title: String(title || cleanMetaTitle || "Видео-трейлер").slice(0, 180),
+            sourceUrl: baseUrl,
+            ...extra
         });
     };
 
-    for (const m of rawHtml.matchAll(/(?:data-trailer-url|src)=["']([^"']*youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})[^"']*)["']/gi)) {
-        pushEmbed(m[2], meta?.title);
-        if (videos.length >= 3) break;
+    if (isGooglePlay) {
+        const playMp4Ids = new Set();
+        for (const m of rawHtml.matchAll(/https:\/\/play-games\.googleusercontent\.com\/vp\/mp4\/[^"'\s<>\\]+\/([A-Za-z0-9_-]{11})\.(?:mp4|webm)/gi)) {
+            playMp4Ids.add(m[1]);
+            const ytPoster = `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`;
+            pushDirectVideo(m[0], fallbackPoster || ytPoster, `${cleanMetaTitle || "Google Play"} — Трейлер Google Play`, { isStoreTrailer: true });
+            if (videos.length >= 2) break;
+        }
+        for (const m of rawHtml.matchAll(/data-trailer-url=["']([^"']*youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})[^"']*)["']/gi)) {
+            if (playMp4Ids.has(m[2])) continue;
+            pushEmbed(m[2], `${cleanMetaTitle || "Google Play"} — Трейлер Google Play`, { isStoreTrailer: true });
+            if (videos.length >= 2) break;
+        }
+        return videos.slice(0, 2);
     }
-    if (!videos.length && /play\.google\.com/i.test(baseUrl)) {
-        for (const m of rawHtml.matchAll(/https?:\/\/(?:www\.)?youtube\.com\/(?:embed\/|watch\?v=)([A-Za-z0-9_-]{11})/gi)) {
-            pushEmbed(m[1], `${meta?.title || "Google Play"} — Трейлер`);
+
+    if (isAppStore) {
+        for (const m of rawHtml.matchAll(/https:\/\/[^"'\s<>\\]+(?:\.mzstatic\.com|apptrailers\.itunes\.apple\.com)\/[^"'\s<>\\]+\.(?:mp4|m4v)(?:\?[^"'\s<>\\]*)?/gi)) {
+            pushDirectVideo(m[0], fallbackPoster, `${cleanMetaTitle || "App Store"} — Превью App Store`, { isStoreTrailer: true });
             if (videos.length >= 2) break;
         }
     }
+
+    for (const m of rawHtml.matchAll(/(?:data-trailer-url|src)=["']([^"']*youtube(?:-nocookie)?\.com\/embed\/([A-Za-z0-9_-]{11})[^"']*)["']/gi)) {
+        pushEmbed(m[2], cleanMetaTitle);
+        if (videos.length >= 3) break;
+    }
     for (const m of rawHtml.matchAll(/<meta\b[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']/gi)) {
-        pushDirectVideo(m[1], fallbackPoster, meta?.title);
+        pushDirectVideo(m[1], fallbackPoster, cleanMetaTitle);
     }
     for (const m of rawHtml.matchAll(/<(?:video|source)\b[^>]+src=["']([^"']+)["']([^>]*)>/gi)) {
         const posterAttr = /\bposter=["']([^"']+)["']/i.exec(m[0])?.[1] || "";
-        pushDirectVideo(m[1], posterAttr || fallbackPoster, meta?.title);
+        pushDirectVideo(m[1], posterAttr || fallbackPoster, cleanMetaTitle);
         if (videos.length >= 4) break;
-    }
-    if (/apps\.apple\.com/i.test(baseUrl) && videos.length < 2) {
-        for (const m of rawHtml.matchAll(/https:\/\/[^"'\s<>\\]+\.mzstatic\.com\/[^"'\s<>\\]+\.(?:mp4|m4v)(?:\?[^"'\s<>\\]*)?/gi)) {
-            pushDirectVideo(m[0], fallbackPoster, `${meta?.title || "App Store"} — Превью`);
-            if (videos.length >= 2) break;
-        }
     }
     return videos.slice(0, 4);
 }
