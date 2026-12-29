@@ -4167,7 +4167,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/styles/accounts.css?v=8">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=7">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=84">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=85">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=62">
 </head>
 <body>
@@ -4363,7 +4363,10 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="ag-canvas-pane ag-canvas-preview-pane" id="agCanvasPreviewPane">
                     <div class="ag-canvas-preview-status">
                         <span id="agCanvasPreviewStatus">Готов к запуску</span>
-                        <button type="button" class="ag-canvas-err-badge" id="agCanvasErrBadge" aria-expanded="false" hidden><i class="fa-solid fa-terminal"></i><span id="agCanvasErrBadgeText">Консоль</span></button>
+                        <div class="ag-canvas-preview-actions">
+                            <button type="button" class="ag-canvas-mini-btn" id="agCanvasPopoutBtn" title="Открыть в отдельной вкладке"><i class="fa-solid fa-up-right-from-square"></i><span>Вкладка</span></button>
+                            <button type="button" class="ag-canvas-err-badge" id="agCanvasErrBadge" aria-expanded="false" hidden><i class="fa-solid fa-terminal"></i><span id="agCanvasErrBadgeText">Консоль</span></button>
+                        </div>
                     </div>
                     <iframe class="ag-canvas-frame" id="agCanvasFrame" title="Canvas предпросмотр" sandbox="allow-scripts allow-forms allow-modals allow-popups" referrerpolicy="no-referrer"></iframe>
                     <section class="ag-canvas-preview-console" id="agCanvasPreviewConsoleWrap" hidden>
@@ -4389,12 +4392,20 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                             <button type="button" class="ag-canvas-mini-btn is-accent" id="agCanvasRunCodeBtn" title="Применить и запустить превью (Ctrl+Enter)"><i class="fa-solid fa-play"></i><span>Запустить</span></button>
                         </div>
                     </div>
+                    <div class="ag-canvas-color-strip" id="agCanvasColorStrip" hidden aria-label="Цвета в коде"></div>
                     <div class="ag-canvas-findbar" id="agCanvasFindBar" hidden>
-                        <input type="text" id="agCanvasFindInput" placeholder="Найти в коде…" aria-label="Найти в коде">
-                        <span class="ag-canvas-find-count" id="agCanvasFindCount">0</span>
-                        <button type="button" class="ag-canvas-mini-btn" id="agCanvasFindPrevBtn" title="Предыдущее совпадение"><i class="fa-solid fa-chevron-up"></i></button>
-                        <button type="button" class="ag-canvas-mini-btn" id="agCanvasFindNextBtn" title="Следующее совпадение"><i class="fa-solid fa-chevron-down"></i></button>
-                        <button type="button" class="ag-canvas-mini-btn" id="agCanvasFindCloseBtn" title="Закрыть поиск"><i class="fa-solid fa-xmark"></i></button>
+                        <div class="ag-canvas-find-row">
+                            <input type="text" id="agCanvasFindInput" placeholder="Найти в коде…" aria-label="Найти в коде">
+                            <span class="ag-canvas-find-count" id="agCanvasFindCount">0</span>
+                            <button type="button" class="ag-canvas-mini-btn" id="agCanvasFindPrevBtn" title="Предыдущее совпадение"><i class="fa-solid fa-chevron-up"></i></button>
+                            <button type="button" class="ag-canvas-mini-btn" id="agCanvasFindNextBtn" title="Следующее совпадение"><i class="fa-solid fa-chevron-down"></i></button>
+                            <button type="button" class="ag-canvas-mini-btn" id="agCanvasFindCloseBtn" title="Закрыть поиск"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                        <div class="ag-canvas-replace-row">
+                            <input type="text" id="agCanvasReplaceInput" placeholder="Заменить на…" aria-label="Заменить на">
+                            <button type="button" class="ag-canvas-mini-btn" id="agCanvasReplaceBtn" title="Заменить текущее">Заменить</button>
+                            <button type="button" class="ag-canvas-mini-btn" id="agCanvasReplaceAllBtn" title="Заменить все">Все</button>
+                        </div>
                     </div>
                     <div class="ag-canvas-code-stage" id="agCanvasCodeStage">
                         <div class="ag-canvas-code-gutter" id="agCanvasCodeGutter" aria-hidden="true"><span>1</span></div>
@@ -4857,25 +4868,60 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
+<dialog class="ag-block-zoom-dialog" id="agBlockZoomDialog" aria-labelledby="agBlockZoomTitle">
+    <div class="ag-block-zoom-card">
+        <header class="ag-block-zoom-head">
+            <strong id="agBlockZoomTitle">Просмотр</strong>
+            <div class="ag-block-zoom-search">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="search" id="agBlockZoomSearch" placeholder="Фильтр по строкам…" aria-label="Фильтр по строкам">
+                <span class="ag-block-zoom-count" id="agBlockZoomCount"></span>
+            </div>
+            <div class="ag-block-zoom-actions">
+                <button type="button" class="settings-action-btn" id="agBlockZoomCopy"><i class="fa-regular fa-copy"></i><span>Копировать</span></button>
+                <button type="button" class="settings-close" id="agBlockZoomClose" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </header>
+        <div class="ag-block-zoom-body" id="agBlockZoomBody"></div>
+    </div>
+</dialog>
+<dialog class="ag-shortcuts-dialog" id="agShortcutsDialog" aria-labelledby="agShortcutsTitle">
+    <div class="ag-shortcuts-card">
+        <header class="ag-shortcuts-head">
+            <h3 id="agShortcutsTitle">Горячие клавиши</h3>
+            <button type="button" class="settings-close" id="agShortcutsClose" aria-label="Закрыть"><i class="fa-solid fa-xmark"></i></button>
+        </header>
+        <div class="ag-shortcuts-list">
+            <div class="ag-shortcut-row"><span>Поиск по диалогам и сообщениям</span><kbd>Ctrl + K</kbd></div>
+            <div class="ag-shortcut-row"><span>Шпаргалка горячих клавиш</span><kbd>Ctrl + /</kbd></div>
+            <div class="ag-shortcut-row"><span>Дзен-режим фокуса (вкл/выкл)</span><kbd>Alt + Z</kbd></div>
+            <div class="ag-shortcut-row"><span>Листать слайды в боковой панели</span><kbd>← / →</kbd></div>
+            <div class="ag-shortcut-row"><span>Сохранить код Canvas</span><kbd>Ctrl + S</kbd></div>
+            <div class="ag-shortcut-row"><span>Поиск и замена в коде Canvas</span><kbd>Ctrl + F / H</kbd></div>
+            <div class="ag-shortcut-row"><span>Запустить превью Canvas</span><kbd>Ctrl + Enter</kbd></div>
+            <div class="ag-shortcut-row"><span>Отступ / убрать отступ в Canvas</span><kbd>Tab / Shift+Tab</kbd></div>
+        </div>
+    </div>
+</dialog>
 <button type="button" class="ag-zen-exit-pill" id="agZenExitPill" hidden title="Выйти из дзен-режима (Alt+Z)"><i class="fa-solid fa-compress"></i><span>Обычный режим · Alt+Z</span></button>
 <script src="/static/scripts/settings.js?v=31" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=1">
 <script src="/static/scripts/mini-chat.js?v=4" defer></script>
-<script src="/static/scripts/profile70.js?v=1" defer></script>
+<script src="/static/scripts/profile70.js?v=2" defer></script>
 <script src="/static/scripts/accounts.js?v=70" defer></script>
 <script src="/static/scripts/diagrams.js?v=4" defer></script>
 <script src="/static/scripts/writing-style.js?v=1" defer></script>
-<script src="/static/scripts/gemini-client.js?v=87" defer></script>
+<script src="/static/scripts/gemini-client.js?v=88" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=62" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=4" defer></script>
-<script src="/static/scripts/ui-controls.js?v=85" defer></script>
+<script src="/static/scripts/ui-controls.js?v=86" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=84" defer></script>
 <script src="/static/scripts/interface-effects.js?v=63" defer></script>
-<script src="/static/scripts/i18n.js?v=84" defer></script>
+<script src="/static/scripts/i18n.js?v=86" defer></script>
 <script type="module" src="/static/scripts/forma-3d.js?v=7" defer></script>
 <link rel="stylesheet" href="/static/styles/studio.css?v=72">
-<script src="/static/scripts/studio.js?v=72" defer></script>
+<script src="/static/scripts/studio.js?v=73" defer></script>
 <script src="/static/scripts/revisions.js?v=71" defer></script>
 </body>
 </html>`;
