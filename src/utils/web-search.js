@@ -27,10 +27,15 @@ export function wantsVisualImages(message) {
     return /(?:оригинал\s+фото|найд[иу]\s+фото|покаж[иу]\s+фото|фот[ока]|фото+граф|картинк|изображен|скриншот|обложк\p{L}*|логотип|обои|как\s+выглядит|внешний\s+вид|покажи\s+как|с\s+картинк|визуальн|иллюстр|превью)/iu.test(message);
 }
 
+export function isInternalChatRecall(message) {
+    return /(?:в\s+каком\s+(?:чате|диалоге|разговоре)|в\s+каких\s+(?:чатах|диалогах)|где\s+(?:мы|я)\s+(?:обсуждал|писал|спрашивал|разбирал|сохранял)|напомни\s+(?:чат|диалог)|найди\s+(?:мой\s+|тот\s+)?(?:чат|диалог)|which\s+chat|find\s+(?:the\s+|my\s+)?(?:chat|conversation)|where\s+did\s+we\s+discuss)/iu.test(String(message || ""));
+}
+
 export function shouldSearchWeb(message) {
     const text = String(message || "").trim();
     if (!text) return false;
     if (/https?:\/\/[^\s<>)"']+/i.test(text)) return true;
+    if (isInternalChatRecall(text) && !isExplicitWebRequest(text)) return false;
 
     const casualOrMeta = /^(?:привет|здравствуй|здравствуйте|хай|ку|доброе\s+утро|добрый\s+(?:день|вечер)|спасибо|благодарю|пока|ок|ладно|понятно|хорошо|hello|hi|hey|thanks|ok|bye)[!?.]*$/iu.test(text)
         || /(?:правда\s+ли\s+ты\s+видишь|ты\s+видишь\s+инфу|кто\s+ты|что\s+ты\s+умеешь|как\s+тебя\s+зовут)/iu.test(text);
@@ -64,6 +69,9 @@ export async function analyzeSearchNeed(message, { webSearchMode = "auto", llmSe
     }
     if (webSearchMode === "on" || webSearchMode === true) {
         return { shouldSearch: true, reason: "forced_by_user", mode: "forced" };
+    }
+    if (isInternalChatRecall(text) && !isExplicitWebRequest(text)) {
+        return { shouldSearch: false, reason: "internal_chat_recall", mode: "auto" };
     }
     if (hasImages && /(?:какая|какой|кто|что\s+(?:за|это)|откуда|названи|игр|товар|модел|найд|опознай|угадай|source|what\s+game|which\s+game|identify)/iu.test(text || "")) {
         return { shouldSearch: true, reason: "visual_identification_query", mode: "auto", suggestedDepth: "extended" };

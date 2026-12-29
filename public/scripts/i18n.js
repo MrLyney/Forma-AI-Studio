@@ -8,6 +8,19 @@
     const SUPPORTED = ["ru", "uk", "en"];
 
     const PHRASES = {
+        // Side-panel, Canvas Console, Code IDE, Cross-Chat & Zen Mode
+        "Копировать раздел": { uk: "Копіювати розділ", en: "Copy section" },
+        "Консоль превью": { uk: "Консоль перегляду", en: "Preview console" },
+        "Исправить через ИИ": { uk: "Виправити через ШІ", en: "Fix with AI" },
+        "Поиск в коде": { uk: "Пошук у коді", en: "Find in code" },
+        "Найти в коде…": { uk: "Знайти у коді…", en: "Find in code…" },
+        "Перенос": { uk: "Перенесення", en: "Wrap" },
+        "Перенос длинных строк": { uk: "Перенесення довгих рядків", en: "Wrap long lines" },
+        "Применить и запустить превью (Ctrl+Enter)": { uk: "Застосувати і запустити прев'ю (Ctrl+Enter)", en: "Apply & run preview (Ctrl+Enter)" },
+        "Обычный режим · Alt+Z": { uk: "Звичайний режим · Alt+Z", en: "Exit Zen · Alt+Z" },
+        "Дзен-режим фокуса (Alt+Z)": { uk: "Дзен-режим фокусу (Alt+Z)", en: "Zen focus mode (Alt+Z)" },
+        "Включить дзен-режим": { uk: "Увімкнути дзен-режим", en: "Enable Zen mode" },
+        "Обзор материала": { uk: "Огляд матеріалу", en: "Article overview" },
         // Sidebar & Topbar
         "Новый диалог": { uk: "Новий діалог", en: "New chat" },
         "Поиск": { uk: "Пошук", en: "Search" },

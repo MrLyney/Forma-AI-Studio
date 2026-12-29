@@ -2160,3 +2160,30 @@ test("50. Store trailer priority, decorative/broken video rejection, distinctive
     );
     assert.equal(pruned.searchResults.images.length, 0);
 });
+
+test("51. Cross-chat recall routing & #forma-chat links, side-panel passport/copy/hovercard, Canvas console/IDE, and Zen mode", async () => {
+    const { isInternalChatRecall, analyzeSearchNeed } = await import("../src/utils/web-search.js");
+    assert.equal(isInternalChatRecall("В каком чате мы обсуждали Oxide Survival Island?"), true);
+    assert.equal(shouldSearchWeb("В каком чате мы обсуждали Oxide Survival Island?"), false);
+    const need = await analyzeSearchNeed("Где мы разбирали настройки Docker Compose?", { webSearchMode: "auto" });
+    assert.equal(need.shouldSearch, false);
+    assert.equal(need.reason, "internal_chat_recall");
+
+    const [appSrc, clientSrc, v2Src, cssSrc] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("public/scripts/gemini-client.js"), "utf8"),
+        readFile(resolvePath("public/scripts/v2-workspace.js"), "utf8"),
+        readFile(resolvePath("public/styles/theme-polish.css"), "utf8")
+    ]);
+    assert.match(appSrc, /#forma-chat=\$\{chat\.id\}/);
+    assert.match(appSrc, /agCanvasErrBadge/);
+    assert.match(appSrc, /agCanvasCodeHighlight/);
+    assert.match(appSrc, /agZenExitPill/);
+    assert.match(clientSrc, /forma-chat-jump-link/);
+    assert.match(clientSrc, /ag-drawer-sec-copy/);
+    assert.match(clientSrc, /ag-source-hovercard/);
+    assert.match(clientSrc, /formaSyncCanvasCodeHighlight/);
+    assert.match(clientSrc, /formaToggleZenMode/);
+    assert.match(v2Src, /drawer-passport-grid/);
+    assert.match(cssSrc, /forma-zen-mode/);
+});

@@ -1192,6 +1192,28 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
     [...root.querySelectorAll("a")].forEach((anchor) => {
         if (anchor.closest("pre, code, .code-card")) return;
         const rawHref = anchor.getAttribute("href") || anchor.href || "";
+        const chatJumpMatch = /(?:^|#)(?:forma-chat|chat)[=:]([A-Za-z0-9_-]{3,80})/i.exec(rawHref);
+        if (chatJumpMatch?.[1]) {
+            const targetChatId = chatJumpMatch[1];
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "forma-chat-jump-link";
+            btn.dataset.chatId = targetChatId;
+            const icon = document.createElement("i");
+            icon.className = "fa-regular fa-comments";
+            icon.setAttribute("aria-hidden", "true");
+            const txt = document.createElement("span");
+            txt.textContent = (anchor.textContent || "").trim() || (window.formaT?.("Открыть чат") || "Открыть чат");
+            const arrow = document.createElement("i");
+            arrow.className = "fa-solid fa-arrow-up-right-from-square forma-chat-jump-arrow";
+            arrow.setAttribute("aria-hidden", "true");
+            btn.append(icon, txt, arrow);
+            btn.addEventListener("click", () => {
+                if (typeof openChat === "function") openChat(targetChatId);
+            });
+            anchor.replaceWith(btn);
+            return;
+        }
         const safeHref = safeExternalUrl(rawHref);
         if (!safeHref) {
             anchor.replaceWith(document.createTextNode(anchor.textContent || ""));
@@ -1622,13 +1644,15 @@ function buildRunnerDocument(language, source) {
             }
             parent.postMessage({type:"forma-picked",path:path.join(" > ").slice(0,350),label:(el.getAttribute("aria-label")||el.textContent||"").trim().slice(0,65)},"*");
         },true);
-        const report = (...args) => parent.postMessage({
+        const reportLevel = (level, ...args) => parent.postMessage({
             type: "forma-code-output",
+            level,
             text: args.map((value) => {
                 try { return typeof value === "string" ? value : JSON.stringify(value); }
                 catch { return String(value); }
             }).join(" ")
         }, "*");
+        const report = (...args) => reportLevel("log", ...args);
         const memStore = () => {
             const map = new Map();
             return {
@@ -1646,17 +1670,17 @@ function buildRunnerDocument(language, source) {
         try { void window.sessionStorage; } catch {
             Object.defineProperty(window, "sessionStorage", { value: memStore(), configurable: true });
         }
-        console.log = report;
-        console.info = report;
-        console.warn = report;
-        console.error = report;
+        console.log = (...args) => reportLevel("log", ...args);
+        console.info = (...args) => reportLevel("log", ...args);
+        console.warn = (...args) => reportLevel("warn", ...args);
+        console.error = (...args) => reportLevel("error", ...args);
         const origAlert = window.alert ? window.alert.bind(window) : null;
         window.alert = (msg) => {
             report("Alert: " + msg);
             try { origAlert?.(msg); } catch {}
         };
-        window.addEventListener("error", (e) => report("Error: " + (e.message || "Script error")));
-        window.addEventListener("unhandledrejection", (e) => report("Promise Error: " + (e.reason?.message || e.reason || "Rejected")));
+        window.addEventListener("error", (e) => reportLevel("error", "Error: " + (e.message || "Script error") + (e.lineno ? " (line " + e.lineno + ")" : "")));
+        window.addEventListener("unhandledrejection", (e) => reportLevel("error", "Promise Error: " + (e.reason?.message || e.reason || "Rejected")));
     })();</script>`;
     const normalized = language.toLowerCase();
     if (normalized === "html" || normalized === "htm") {
@@ -4079,6 +4103,34 @@ function renderUnifiedDrawerArticle(attachment) {
         if (articleSourceText) {
             renderMarkdown(imageDrawerArticle, articleSourceText, { sources });
             imageDrawerArticle.querySelectorAll(".inline-response-figure, img:not(.source-pill-icon)").forEach((el) => el.remove());
+            imageDrawerArticle.querySelectorAll("h2, h3").forEach((heading) => {
+                const copyBtn = document.createElement("button");
+                copyBtn.type = "button";
+                copyBtn.className = "ag-drawer-sec-copy";
+                copyBtn.title = tr("Копировать раздел");
+                copyBtn.setAttribute("aria-label", tr("Копировать раздел"));
+                copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
+                copyBtn.addEventListener("click", async () => {
+                    const level = Number(heading.tagName.slice(1)) || 3;
+                    const parts = [heading.textContent.trim()];
+                    let sib = heading.nextElementSibling;
+                    while (sib) {
+                        if (/^H[1-6]$/.test(sib.tagName) && Number(sib.tagName.slice(1)) <= level) break;
+                        const txt = sib.innerText?.trim();
+                        if (txt) parts.push(txt);
+                        sib = sib.nextElementSibling;
+                    }
+                    try {
+                        await navigator.clipboard.writeText(parts.join("\n\n"));
+                        copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
+                        setTimeout(() => { copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>'; }, 1400);
+                    } catch {
+                        showToast(tr("Браузер не разрешил копирование."));
+                    }
+                });
+                heading.classList.add("ag-drawer-copyable-head");
+                heading.appendChild(copyBtn);
+            });
         } else {
             const emptyP = document.createElement("p");
             emptyP.className = "ag-drawer-article-empty";
@@ -4233,6 +4285,7 @@ async function runCanvasCode() {
     if (CANVAS_WEB_LANGS.has(lang)) {
         canvasConsole.hidden = true;
         canvasFrame.hidden = false;
+        resetCanvasPreviewConsole?.();
         canvasPreviewStatus.textContent = "Запускаю предпросмотр…";
         try {
             const docHtml = buildRunnerDocument(lang, source);
@@ -4329,7 +4382,10 @@ function openCodeCanvas({ button, language = "html", source = "", title = "Canva
     window.dispatchEvent(new Event("forma:canvas-open"));
     if (canvasDrawerTitle) canvasDrawerTitle.textContent = canvasState.title;
     if (canvasLangBadge) canvasLangBadge.textContent = lang.toUpperCase();
-    if (canvasEditor) canvasEditor.value = canvasState.source;
+    if (canvasEditor) {
+        canvasEditor.value = canvasState.source;
+        window.formaSyncCanvasCodeHighlight?.();
+    }
 
     const isWeb = CANVAS_WEB_LANGS.has(lang);
     setCanvasTab(isWeb ? "preview" : "code");
@@ -4753,7 +4809,10 @@ window.formaCanvasBridge = {
     getState: () => ({ ...canvasState, editorValue: canvasEditor?.value ?? canvasState.source }),
     setCode: (nextCode, { runPreview = true } = {}) => {
         canvasState.source = String(nextCode ?? "");
-        if (canvasEditor) canvasEditor.value = canvasState.source;
+        if (canvasEditor) {
+            canvasEditor.value = canvasState.source;
+            window.formaSyncCanvasCodeHighlight?.();
+        }
         if (runPreview && CANVAS_WEB_LANGS.has((canvasState.language || "").toLowerCase())) {
             runCanvasCode();
         }
@@ -5099,5 +5158,499 @@ if (typeof ResizeObserver === "function" && messages) {
     new ResizeObserver(syncScrollToBottomButton).observe(messages);
 }
 window.addEventListener("forma:chats-updated", () => requestAnimationFrame(syncScrollToBottomButton));
+
+// 1. Source Hover Popover Card for citations & drawer chips
+(() => {
+    let pop = null;
+    let showTimer = 0;
+    let activeAnchor = null;
+
+    function ensurePop() {
+        if (pop) return pop;
+        pop = document.createElement("div");
+        pop.className = "ag-source-hovercard";
+        pop.hidden = true;
+        document.body.appendChild(pop);
+        return pop;
+    }
+
+    function hidePop() {
+        clearTimeout(showTimer);
+        activeAnchor = null;
+        if (pop) pop.hidden = true;
+    }
+
+    function lookupSourceMeta(anchor) {
+        const href = anchor.getAttribute("href") || "";
+        const candidates = [...(currentDrawerSources || [])];
+        const msgEl = anchor.closest(".message");
+        const chat = currentChat?.();
+        const msgIdx = Number(msgEl?.dataset?.messageIndex);
+        if (chat && Number.isInteger(msgIdx) && chat.messages?.[msgIdx]) {
+            const m = chat.messages[msgIdx];
+            const activeVar = Array.isArray(m.variants) && m.variants.length
+                ? (m.variants[m.activeVariant || 0] || m.variants[0])
+                : m;
+            if (Array.isArray(activeVar?.searchResults?.sources)) {
+                candidates.push(...activeVar.searchResults.sources);
+            }
+        }
+        return candidates.find((s) => s?.url && (s.url === href || s.url.replace(/\/$/, "") === href.replace(/\/$/, ""))) || null;
+    }
+
+    document.addEventListener("pointerenter", (e) => {
+        if (e.pointerType && e.pointerType !== "mouse") return;
+        const anchor = e.target?.closest?.(".citation-link[href], .ag-drawer-meta-chip-link[href]");
+        if (!anchor || anchor === activeAnchor) return;
+        activeAnchor = anchor;
+        clearTimeout(showTimer);
+        showTimer = setTimeout(() => {
+            if (!anchor.isConnected || !anchor.matches(":hover")) return;
+            const href = anchor.getAttribute("href") || "";
+            const meta = lookupSourceMeta(anchor);
+            let domain = meta?.domain || "";
+            if (!domain) {
+                try { domain = new URL(href).hostname.replace(/^www\./, ""); } catch {}
+            }
+            const p = ensurePop();
+            p.replaceChildren();
+            const head = document.createElement("div");
+            head.className = "ag-source-hovercard-head";
+            head.appendChild(createSourcePillIcon(href, meta));
+            const domSpan = document.createElement("span");
+            const dateStr = meta?.modifiedAt || meta?.publishedAt ? ` · ${String(meta.modifiedAt || meta.publishedAt).slice(0, 10)}` : "";
+            domSpan.textContent = `${domain || "Источник"}${dateStr}`;
+            head.appendChild(domSpan);
+            const titleEl = document.createElement("p");
+            titleEl.className = "ag-source-hovercard-title";
+            titleEl.textContent = String(meta?.title || anchor.title || anchor.textContent || href).replace(/<[^>]+>/g, " ").trim().slice(0, 140);
+            p.append(head, titleEl);
+            const snip = String(meta?.snippet || meta?.pageExcerpt || "").replace(/\s+/g, " ").trim();
+            if (snip) {
+                const snipEl = document.createElement("p");
+                snipEl.className = "ag-source-hovercard-snippet";
+                snipEl.textContent = snip.slice(0, 220);
+                p.appendChild(snipEl);
+            }
+            p.hidden = false;
+            const rect = anchor.getBoundingClientRect();
+            const pw = p.offsetWidth || 300;
+            const ph = p.offsetHeight || 110;
+            const left = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.left));
+            const top = rect.bottom + 8 + ph > window.innerHeight - 12
+                ? Math.max(12, rect.top - ph - 8)
+                : rect.bottom + 8;
+            p.style.left = `${left}px`;
+            p.style.top = `${top}px`;
+        }, 260);
+    }, true);
+
+    document.addEventListener("pointerleave", (e) => {
+        if (e.target?.closest?.(".citation-link[href], .ag-drawer-meta-chip-link[href]")) hidePop();
+    }, true);
+    document.addEventListener("scroll", hidePop, true);
+    window.addEventListener("blur", hidePop);
+})();
+
+// 2. Canvas Preview Live JS Console / Errors + Fix with AI
+const canvasErrBadge = document.getElementById("agCanvasErrBadge");
+const canvasErrBadgeText = document.getElementById("agCanvasErrBadgeText");
+const canvasPreviewConsoleWrap = document.getElementById("agCanvasPreviewConsoleWrap");
+const canvasConsoleLog = document.getElementById("agCanvasConsoleLog");
+const canvasFixErrorsBtn = document.getElementById("agCanvasFixErrorsBtn");
+const canvasClearConsoleBtn = document.getElementById("agCanvasClearConsoleBtn");
+const canvasCloseConsoleBtn = document.getElementById("agCanvasCloseConsoleBtn");
+let canvasPreviewLogs = [];
+
+function renderCanvasPreviewConsole() {
+    if (!canvasErrBadge || !canvasErrBadgeText || !canvasConsoleLog) return;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+    const errors = canvasPreviewLogs.filter((l) => l.level === "error");
+    const total = canvasPreviewLogs.length;
+    canvasErrBadge.hidden = total === 0;
+    canvasErrBadge.classList.toggle("has-errors", errors.length > 0);
+    canvasErrBadgeText.textContent = errors.length
+        ? `${tr("Ошибки JS")} (${errors.length})`
+        : `${tr("Консоль")} (${total})`;
+    canvasConsoleLog.textContent = canvasPreviewLogs
+        .map((l) => `${l.level === "error" ? "[ERR] " : l.level === "warn" ? "[WARN] " : ""}${l.text}`)
+        .join("\n");
+    if (canvasFixErrorsBtn) canvasFixErrorsBtn.hidden = errors.length === 0;
+    if (total === 0 && canvasPreviewConsoleWrap) {
+        canvasPreviewConsoleWrap.hidden = true;
+        canvasErrBadge.setAttribute("aria-expanded", "false");
+    }
+}
+
+function resetCanvasPreviewConsole() {
+    canvasPreviewLogs = [];
+    renderCanvasPreviewConsole();
+}
+
+canvasErrBadge?.addEventListener("click", () => {
+    if (!canvasPreviewConsoleWrap) return;
+    const nextOpen = canvasPreviewConsoleWrap.hidden;
+    canvasPreviewConsoleWrap.hidden = !nextOpen;
+    canvasErrBadge.setAttribute("aria-expanded", String(nextOpen));
+});
+canvasCloseConsoleBtn?.addEventListener("click", () => {
+    if (canvasPreviewConsoleWrap) canvasPreviewConsoleWrap.hidden = true;
+    canvasErrBadge?.setAttribute("aria-expanded", "false");
+});
+canvasClearConsoleBtn?.addEventListener("click", resetCanvasPreviewConsole);
+canvasFixErrorsBtn?.addEventListener("click", () => {
+    if (window.formaUser?.isGuest) {
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    const errText = canvasPreviewLogs
+        .filter((l) => l.level === "error" || l.level === "warn")
+        .slice(0, 8)
+        .map((l) => l.text)
+        .join("\n");
+    if (!errText) return;
+    const aiPane = document.getElementById("agCanvasAiPane");
+    const aiBtn = document.getElementById("agCanvasAiBtn");
+    const aiInput = document.getElementById("agCanvasAiInput");
+    const aiForm = document.getElementById("agCanvasAiForm");
+    if (aiPane?.hidden) aiBtn?.click();
+    if (aiInput) {
+        aiInput.value = `Исправь эти ошибки в коде, найденные в превью:\n${errText}`;
+        aiInput.dispatchEvent(new Event("input", { bubbles: true }));
+        aiForm?.requestSubmit();
+    }
+});
+
+window.addEventListener("message", (event) => {
+    if (!canvasFrame || event.source !== canvasFrame.contentWindow) return;
+    if (event.data?.type !== "forma-code-output" || typeof event.data.text !== "string") return;
+    const level = ["error", "warn", "log"].includes(event.data.level) ? event.data.level : "log";
+    canvasPreviewLogs.push({ level, text: event.data.text.slice(0, 600) });
+    if (canvasPreviewLogs.length > 80) canvasPreviewLogs.shift();
+    renderCanvasPreviewConsole();
+    if (level === "error" && canvasPreviewConsoleWrap?.hidden) {
+        canvasPreviewConsoleWrap.hidden = false;
+        canvasErrBadge?.setAttribute("aria-expanded", "true");
+    }
+});
+
+// 3. Canvas Colorful Syntax Code IDE (hljs overlay + gutter + Tab/auto-close/search/save)
+(() => {
+    if (!canvasEditor) return;
+    const gutter = document.getElementById("agCanvasCodeGutter");
+    const highlightCode = document.getElementById("agCanvasCodeHighlight");
+    const highlightWrap = document.getElementById("agCanvasCodeHighlightWrap");
+    const codeStage = document.getElementById("agCanvasCodeStage");
+    const cursorMeta = document.getElementById("agCanvasCursorMeta");
+    const findBtn = document.getElementById("agCanvasFindBtn");
+    const findBar = document.getElementById("agCanvasFindBar");
+    const findInput = document.getElementById("agCanvasFindInput");
+    const findCount = document.getElementById("agCanvasFindCount");
+    const findPrevBtn = document.getElementById("agCanvasFindPrevBtn");
+    const findNextBtn = document.getElementById("agCanvasFindNextBtn");
+    const findCloseBtn = document.getElementById("agCanvasFindCloseBtn");
+    const wrapBtn = document.getElementById("agCanvasWrapBtn");
+    const copyBtn = document.getElementById("agCanvasCopyCodeBtn");
+    const runBtn = document.getElementById("agCanvasRunCodeBtn");
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+
+    const LANG_ALIASES = { htm: "xml", html: "xml", svg: "xml", js: "javascript", ts: "typescript", py: "python", py3: "python", sh: "bash", ps1: "powershell", pwsh: "powershell", cs: "csharp", rs: "rust", rb: "ruby" };
+    let findCursor = -1;
+    let lastRenderedCode = "";
+    let lastRenderedLang = "";
+
+    function syncHighlightAndGutter() {
+        const val = canvasEditor.value || "";
+        const langRaw = (canvasState?.language || "html").toLowerCase();
+        const hlLang = LANG_ALIASES[langRaw] || langRaw;
+        if (highlightCode && (val !== lastRenderedCode || hlLang !== lastRenderedLang)) {
+            lastRenderedCode = val;
+            lastRenderedLang = hlLang;
+            // Trailing newline prevents last-line clipping between textarea and highlight pre
+            const renderSrc = val.endsWith("\n") ? `${val} ` : val;
+            try {
+                if (typeof hljs !== "undefined") {
+                    if (hlLang && hljs.getLanguage(hlLang)) {
+                        highlightCode.innerHTML = hljs.highlight(renderSrc, { language: hlLang, ignoreIllegals: true }).value;
+                    } else {
+                        highlightCode.innerHTML = hljs.highlightAuto(renderSrc).value;
+                    }
+                } else {
+                    highlightCode.textContent = renderSrc;
+                }
+            } catch {
+                highlightCode.textContent = renderSrc;
+            }
+        }
+        const caretPos = canvasEditor.selectionStart || 0;
+        const lines = val.split("\n");
+        const beforeCaret = val.slice(0, caretPos);
+        const curLine = beforeCaret.split("\n").length;
+        const lastNl = beforeCaret.lastIndexOf("\n");
+        const curCol = caretPos - lastNl;
+        if (cursorMeta) {
+            cursorMeta.textContent = `Ln ${curLine}, Col ${curCol} · ${lines.length} ${tr("строк")}`;
+        }
+        if (gutter) {
+            const count = Math.max(1, lines.length);
+            if (gutter.childElementCount !== count) {
+                const frag = document.createDocumentFragment();
+                for (let i = 1; i <= count; i++) {
+                    const sp = document.createElement("span");
+                    sp.textContent = String(i);
+                    frag.appendChild(sp);
+                }
+                gutter.replaceChildren(frag);
+            }
+            const prevActive = gutter.querySelector("span.is-active");
+            if (prevActive) prevActive.classList.remove("is-active");
+            gutter.children[curLine - 1]?.classList.add("is-active");
+            gutter.scrollTop = canvasEditor.scrollTop;
+        }
+    }
+
+    window.formaSyncCanvasCodeHighlight = syncHighlightAndGutter;
+
+    function syncScroll() {
+        if (highlightWrap) {
+            highlightWrap.scrollTop = canvasEditor.scrollTop;
+            highlightWrap.scrollLeft = canvasEditor.scrollLeft;
+        }
+        if (gutter) gutter.scrollTop = canvasEditor.scrollTop;
+    }
+
+    canvasEditor.addEventListener("scroll", syncScroll, { passive: true });
+    canvasEditor.addEventListener("input", () => {
+        canvasState.source = canvasEditor.value;
+        if (canvasSaveLabel && canvasState.target) canvasSaveLabel.textContent = tr("Не сохранено");
+        syncHighlightAndGutter();
+    });
+    canvasEditor.addEventListener("click", syncHighlightAndGutter);
+    canvasEditor.addEventListener("keyup", syncHighlightAndGutter);
+
+    const CLOSE_PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "'": "'", "`": "`" };
+    const CLOSING_CHARS = new Set(Object.values(CLOSE_PAIRS));
+
+    canvasEditor.addEventListener("keydown", async (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+        if (mod && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            if (!canvasState.target) return showToast(tr("Откройте Canvas из готового сообщения."));
+            try {
+                await persistCanvas(canvasState.target, canvasEditor.value);
+                showToast(tr("Сохранено"));
+            } catch (err) {
+                showToast(err?.message || tr("Ошибка сохранения"));
+            }
+            return;
+        }
+        if (mod && e.key === "Enter") {
+            e.preventDefault();
+            setCanvasTab("preview");
+            runCanvasCode();
+            return;
+        }
+        if (mod && e.key.toLowerCase() === "f") {
+            e.preventDefault();
+            if (findBar) {
+                findBar.hidden = false;
+                findInput?.focus();
+                findInput?.select();
+            }
+            return;
+        }
+        if (e.key === "Tab") {
+            e.preventDefault();
+            const start = canvasEditor.selectionStart;
+            const end = canvasEditor.selectionEnd;
+            const val = canvasEditor.value;
+            if (start === end && !e.shiftKey) {
+                canvasEditor.setRangeText("  ", start, end, "end");
+            } else {
+                const lineStart = val.lastIndexOf("\n", start - 1) + 1;
+                const lineEndIdx = val.indexOf("\n", end);
+                const blockEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
+                const lines = val.slice(lineStart, blockEnd).split("\n");
+                const updated = lines.map((ln) => {
+                    if (e.shiftKey) return ln.replace(/^(?: {1,2}|\t)/, "");
+                    return `  ${ln}`;
+                }).join("\n");
+                canvasEditor.setRangeText(updated, lineStart, blockEnd, "select");
+            }
+            canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+            return;
+        }
+        if (e.key === "Enter" && !mod) {
+            const start = canvasEditor.selectionStart;
+            const end = canvasEditor.selectionEnd;
+            const val = canvasEditor.value;
+            const lineStart = val.lastIndexOf("\n", start - 1) + 1;
+            const currentLine = val.slice(lineStart, start);
+            const indent = /^[\t ]*/.exec(currentLine)?.[0] || "";
+            const prevChar = start > 0 ? val[start - 1] : "";
+            const nextChar = val[end] || "";
+            if (prevChar === "{" && nextChar === "}") {
+                e.preventDefault();
+                const insertStr = `\n${indent}  \n${indent}`;
+                canvasEditor.setRangeText(insertStr, start, end, "start");
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1 + indent.length + 2;
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+                return;
+            }
+            if (/[{(\[:]$/.test(currentLine.trimEnd()) || indent) {
+                e.preventDefault();
+                const extra = /[{(\[]$/.test(currentLine.trimEnd()) ? "  " : "";
+                canvasEditor.setRangeText(`\n${indent}${extra}`, start, end, "end");
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+                return;
+            }
+        }
+        if (!mod && !e.altKey && CLOSE_PAIRS[e.key]) {
+            const start = canvasEditor.selectionStart;
+            const end = canvasEditor.selectionEnd;
+            if (start !== end) {
+                e.preventDefault();
+                const selected = canvasEditor.value.slice(start, end);
+                canvasEditor.setRangeText(`${e.key}${selected}${CLOSE_PAIRS[e.key]}`, start, end, "select");
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+                return;
+            }
+            if (canvasEditor.value[start] === CLOSE_PAIRS[e.key] && CLOSING_CHARS.has(e.key)) {
+                e.preventDefault();
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1;
+                return;
+            }
+            if (e.key === "(" || e.key === "[" || e.key === "{") {
+                e.preventDefault();
+                canvasEditor.setRangeText(`${e.key}${CLOSE_PAIRS[e.key]}`, start, end, "start");
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1;
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+        } else if (!mod && !e.altKey && CLOSING_CHARS.has(e.key)) {
+            const start = canvasEditor.selectionStart;
+            if (start === canvasEditor.selectionEnd && canvasEditor.value[start] === e.key) {
+                e.preventDefault();
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1;
+            }
+        }
+    });
+
+    function runCodeSearch(step = 0) {
+        if (!findInput || !findCount) return;
+        const q = findInput.value;
+        const hay = canvasEditor.value || "";
+        if (!q) {
+            findCount.textContent = "0";
+            findCursor = -1;
+            return;
+        }
+        const hayLower = hay.toLowerCase();
+        const qLower = q.toLowerCase();
+        const positions = [];
+        let from = 0;
+        while (true) {
+            const idx = hayLower.indexOf(qLower, from);
+            if (idx === -1) break;
+            positions.push(idx);
+            from = idx + Math.max(1, q.length);
+        }
+        if (!positions.length) {
+            findCount.textContent = "0";
+            findCursor = -1;
+            return;
+        }
+        if (step > 0) findCursor = (findCursor + 1) % positions.length;
+        else if (step < 0) findCursor = (findCursor - 1 + positions.length) % positions.length;
+        else findCursor = 0;
+        findCount.textContent = `${findCursor + 1}/${positions.length}`;
+        const pos = positions[findCursor];
+        canvasEditor.focus();
+        canvasEditor.setSelectionRange(pos, pos + q.length);
+        syncHighlightAndGutter();
+    }
+
+    findBtn?.addEventListener("click", () => {
+        if (!findBar) return;
+        findBar.hidden = !findBar.hidden;
+        if (!findBar.hidden) {
+            findInput?.focus();
+            findInput?.select();
+        }
+    });
+    findCloseBtn?.addEventListener("click", () => {
+        if (findBar) findBar.hidden = true;
+        canvasEditor.focus();
+    });
+    findInput?.addEventListener("input", () => runCodeSearch(0));
+    findInput?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            runCodeSearch(e.shiftKey ? -1 : 1);
+        } else if (e.key === "Escape") {
+            if (findBar) findBar.hidden = true;
+            canvasEditor.focus();
+        }
+    });
+    findNextBtn?.addEventListener("click", () => runCodeSearch(1));
+    findPrevBtn?.addEventListener("click", () => runCodeSearch(-1));
+
+    wrapBtn?.addEventListener("click", () => {
+        const nextWrap = canvasEditor.getAttribute("wrap") === "off";
+        canvasEditor.setAttribute("wrap", nextWrap ? "soft" : "off");
+        codeStage?.classList.toggle("is-wrapped", nextWrap);
+        wrapBtn.setAttribute("aria-pressed", String(nextWrap));
+        syncScroll();
+    });
+    copyBtn?.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(canvasEditor.value || "");
+            showToast(tr("Скопировано"));
+        } catch {
+            showToast(tr("Браузер не разрешил копирование."));
+        }
+    });
+    runBtn?.addEventListener("click", () => {
+        setCanvasTab("preview");
+        runCanvasCode();
+    });
+    syncHighlightAndGutter();
+})();
+
+// 4. Zen Focus Mode (Alt+Z)
+(() => {
+    const exitPill = document.getElementById("agZenExitPill");
+    const zenToggle = document.getElementById("zenFocusToggle");
+    const ZEN_KEY = "forma_zen_mode";
+
+    function setZenMode(enabled, { save = true } = {}) {
+        const active = Boolean(enabled);
+        document.body.classList.toggle("forma-zen-mode", active);
+        if (exitPill) exitPill.hidden = !active;
+        if (zenToggle) zenToggle.checked = active;
+        if (save) {
+            try { localStorage.setItem(ZEN_KEY, active ? "1" : "0"); } catch {}
+        }
+    }
+
+    window.formaToggleZenMode = (next) => setZenMode(typeof next === "boolean" ? next : !document.body.classList.contains("forma-zen-mode"));
+    exitPill?.addEventListener("click", () => setZenMode(false));
+    zenToggle?.addEventListener("change", () => setZenMode(zenToggle.checked));
+
+    document.addEventListener("keydown", (e) => {
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyZ") {
+            e.preventDefault();
+            window.formaToggleZenMode();
+        } else if (e.key === "Escape" && document.body.classList.contains("forma-zen-mode")
+            && !document.body.classList.contains("canvas-drawer-open")
+            && !document.body.classList.contains("image-drawer-open")
+            && !attachmentViewer?.open) {
+            setZenMode(false);
+        }
+    });
+
+    try {
+        if (localStorage.getItem(ZEN_KEY) === "1") setZenMode(true, { save: false });
+    } catch {}
+})();
 
 initialize();

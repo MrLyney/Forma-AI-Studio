@@ -1014,6 +1014,24 @@
             sec.appendChild(list);
             articleEl.prepend(sec);
         }
+
+        if (Array.isArray(extras.passport) && extras.passport.length) {
+            const sec = makeEl("section", "drawer-extra-section drawer-passport-section");
+            const grid = makeEl("div", "drawer-passport-grid");
+            extras.passport.slice(0, 6).forEach((item) => {
+                if (!item?.label || !item?.value) return;
+                const cell = makeEl("div", "drawer-passport-item");
+                cell.append(
+                    makeEl("span", "drawer-passport-label", String(item.label).trim()),
+                    makeEl("strong", "drawer-passport-value", String(item.value).trim())
+                );
+                grid.appendChild(cell);
+            });
+            if (grid.childElementCount) {
+                sec.appendChild(grid);
+                articleEl.prepend(sec);
+            }
+        }
     };
 
     // 8. Structured Memory Cards inside #memoryDialog

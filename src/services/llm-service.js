@@ -1270,7 +1270,6 @@ ${safeCode}
 
     async function generateSidePanelExtras({ userMessage = "", assistantReply = "", sources = [], language = "ru", intent = {} } = {}) {
         if (!ai || !sources.length) return null;
-        if (!intent.isComparison && !intent.isTimelineWorthy && !intent.isFactCheck) return null;
 
         const langName = language === "en" ? "English" : language === "uk" ? "Ukrainian" : "Russian";
         const digest = sources.slice(0, 6).map((s, idx) =>
@@ -1281,12 +1280,13 @@ ${safeCode}
 
 User query: "${String(userMessage || "").slice(0, 400)}"
 Assistant summary: "${String(assistantReply || "").slice(0, 1000)}"
-Requested structures: comparison=${Boolean(intent.isComparison)}, timeline=${Boolean(intent.isTimelineWorthy)}, factCheck=${Boolean(intent.isFactCheck)}
+Requested structures: passport=true, comparison=${Boolean(intent.isComparison)}, timeline=${Boolean(intent.isTimelineWorthy)}, factCheck=${Boolean(intent.isFactCheck)}
 
 Sources:
 ${digest.slice(0, 6500)}
 
 Instructions:
+- ALWAYS populate "passport" with 2 to 6 ultra-concise verified key-value facts about the main subject (e.g., for games: Developer, Release Date, Platforms, Genre, Rating/Price; for devices/software/people/topics: key verified attributes like Creator, Release/Year, Specs, Status). Keep each value short (1-6 words) and ONLY use directly verified facts from sources.
 - If comparison=true: populate "comparison" comparing 2 subjects across 4-6 auto-selected key criteria, short pros/cons (up to 3 each), and a short verdict. Leave null if < 2 concrete subjects.
 - If timeline=true: populate "timeline" with up to 7 chronological dated milestones [{ date, title, note, url }]. Leave [] if no dated events exist.
 - If factCheck=true: populate "factCheck" with up to 6 key claims and verdict status: "confirmed" | "disputed" | "unverified", plus short note & source url. Leave [].`;
@@ -1294,6 +1294,17 @@ Instructions:
         const extrasSchema = {
             type: "OBJECT",
             properties: {
+                passport: {
+                    type: "ARRAY",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            label: { type: "STRING" },
+                            value: { type: "STRING" }
+                        },
+                        required: ["label", "value"]
+                    }
+                },
                 comparison: {
                     type: "OBJECT",
                     nullable: true,
@@ -1361,6 +1372,7 @@ Instructions:
             }));
             const parsed = JSON.parse(String(response?.text || "{}"));
             return {
+                passport: Array.isArray(parsed?.passport) ? parsed.passport.filter((p) => p?.label && p?.value).slice(0, 6) : [],
                 comparison: intent.isComparison && parsed?.comparison?.leftName && parsed?.comparison?.rightName ? parsed.comparison : null,
                 timeline: intent.isTimelineWorthy && Array.isArray(parsed?.timeline) ? parsed.timeline.slice(0, 7) : [],
                 factCheck: intent.isFactCheck && Array.isArray(parsed?.factCheck) ? parsed.factCheck.slice(0, 6) : []
