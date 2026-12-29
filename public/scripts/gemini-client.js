@@ -348,17 +348,39 @@ function renderHistory() {
     }
 
     if (regularChats.length) {
-        if (pinnedChats.length) {
-            const divider = document.createElement("div");
-            divider.className = "history-section-divider";
-            divider.setAttribute("aria-hidden", "true");
-            historyList.appendChild(divider);
-            const regularLabel = document.createElement("div");
-            regularLabel.className = "history-section-label regular";
-            regularLabel.innerHTML = '<i class="fa-solid fa-message" aria-hidden="true"></i><span>Чаты</span>';
-            historyList.appendChild(regularLabel);
-        }
-        regularChats.forEach(createChatRow);
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startOfYesterday = startOfToday - 86_400_000;
+        const startOfWeek = startOfToday - 6 * 86_400_000;
+        const buckets = [
+            { label: "Сегодня", icon: "fa-regular fa-clock", items: [] },
+            { label: "Вчера", icon: "fa-regular fa-calendar", items: [] },
+            { label: "На этой неделе", icon: "fa-regular fa-calendar-days", items: [] },
+            { label: "Ранее", icon: "fa-solid fa-box-archive", items: [] }
+        ];
+        regularChats.forEach((chat) => {
+            const ts = Number(chat.updatedAt || 0);
+            if (ts >= startOfToday) buckets[0].items.push(chat);
+            else if (ts >= startOfYesterday) buckets[1].items.push(chat);
+            else if (ts >= startOfWeek) buckets[2].items.push(chat);
+            else buckets[3].items.push(chat);
+        });
+        let emittedFirstGroup = false;
+        buckets.forEach((bucket) => {
+            if (!bucket.items.length) return;
+            if (pinnedChats.length || emittedFirstGroup) {
+                const divider = document.createElement("div");
+                divider.className = "history-section-divider";
+                divider.setAttribute("aria-hidden", "true");
+                historyList.appendChild(divider);
+            }
+            const labelEl = document.createElement("div");
+            labelEl.className = "history-section-label regular";
+            labelEl.innerHTML = `<i class="${bucket.icon}" aria-hidden="true"></i><span>${bucket.label}</span>`;
+            historyList.appendChild(labelEl);
+            bucket.items.forEach(createChatRow);
+            emittedFirstGroup = true;
+        });
     }
 
     function createChatRow(chat) {
@@ -1026,6 +1048,17 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         if (table === root) root = wrap;
         table.replaceWith(wrap);
         wrap.appendChild(table);
+        const zoomTableBtn = document.createElement("button");
+        zoomTableBtn.type = "button";
+        zoomTableBtn.className = "table-zoom-btn";
+        zoomTableBtn.title = "На весь экран и поиск";
+        zoomTableBtn.setAttribute("aria-label", "Открыть таблицу на весь экран");
+        zoomTableBtn.innerHTML = '<i class="fa-solid fa-expand" aria-hidden="true"></i>';
+        zoomTableBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            window.formaOpenBlockZoom?.({ kind: "table", tableEl: table });
+        });
+        wrap.appendChild(zoomTableBtn);
         const header = table.querySelector("tr:first-child th:last-child");
         if (header && window.FormaDiagrams?.serializeTableToCsv) {
             const csvBtn = document.createElement("button");
@@ -1134,7 +1167,16 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
                 title: `Canvas · ${language.toUpperCase()}`
             });
         });
-        actions.append(canvasBtn, copy);
+        const zoomCodeBtn = document.createElement("button");
+        zoomCodeBtn.type = "button";
+        zoomCodeBtn.className = "ag-block-zoom-btn";
+        zoomCodeBtn.title = "На весь экран и поиск";
+        zoomCodeBtn.setAttribute("aria-label", "Открыть код на весь экран");
+        zoomCodeBtn.innerHTML = '<i class="fa-solid fa-expand"></i>';
+        zoomCodeBtn.addEventListener("click", () => {
+            window.formaOpenBlockZoom?.({ kind: "code", language, source: code.textContent });
+        });
+        actions.append(zoomCodeBtn, canvasBtn, copy);
         if (runner) {
             const run = document.createElement("button");
             run.type = "button";
@@ -1183,6 +1225,27 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         pre.replaceWith(card);
         card.append(header, pre);
         if (runner) card.appendChild(runner.panel);
+        const lineCount = code.textContent ? code.textContent.split(/\r?\n/).length : 0;
+        if (extraContext?.collapseLongCode && lineCount >= 36) {
+            card.classList.add("is-collapsed");
+            const collapseBtn = document.createElement("button");
+            collapseBtn.type = "button";
+            collapseBtn.className = "code-collapse-toggle";
+            collapseBtn.setAttribute("aria-expanded", "false");
+            const syncLabel = (collapsed) => {
+                collapseBtn.innerHTML = collapsed
+                    ? `<i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>Развернуть код (${lineCount} строк)</span>`
+                    : `<i class="fa-solid fa-chevron-up" aria-hidden="true"></i><span>Свернуть</span>`;
+            };
+            syncLabel(true);
+            collapseBtn.addEventListener("click", () => {
+                const nextCollapsed = !card.classList.contains("is-collapsed");
+                card.classList.toggle("is-collapsed", nextCollapsed);
+                collapseBtn.setAttribute("aria-expanded", String(!nextCollapsed));
+                syncLabel(nextCollapsed);
+            });
+            card.appendChild(collapseBtn);
+        }
     });
 
     const citationContext = extraContext?.citationContext || { seenUrls: new Set(), count: 0, maxInlineCitations: 3 };
@@ -1326,7 +1389,7 @@ function createGeneratedFileCard(rawName, content) {
     return card;
 }
 
-function renderMarkdown(target, text, { preservedFigures = null, sources = [], images = [], drawerArticle = "", drawerExtras = null, replyText = "" } = {}) {
+function renderMarkdown(target, text, { preservedFigures = null, sources = [], images = [], drawerArticle = "", drawerExtras = null, replyText = "", collapseLongCode = false } = {}) {
     const extracted = extractMathSegments(text);
     const staging = document.createElement("div");
     staging.innerHTML = DOMPurify.sanitize(marked.parse(extracted.text));
@@ -1382,7 +1445,7 @@ function renderMarkdown(target, text, { preservedFigures = null, sources = [], i
     }
 
     for (let i = matchedPrefix; i < nextBlocks.length; i++) {
-        const upgraded = upgradeMarkdownBlock(nextBlocks[i], reusableFigures, sources, extracted.segments, images, { drawerArticle, drawerExtras, replyText, citationContext });
+        const upgraded = upgradeMarkdownBlock(nextBlocks[i], reusableFigures, sources, extracted.segments, images, { drawerArticle, drawerExtras, replyText, citationContext, collapseLongCode });
         upgraded.dataset.rawBlockHtml = nextHtmls[i];
         if (i < existingChildren.length) {
             target.replaceChild(upgraded, existingChildren[i]);
@@ -1998,7 +2061,8 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
             images: unifiedGallery,
             drawerArticle: searchResults?.drawerArticle || "",
             drawerExtras: searchResults?.drawerExtras || null,
-            replyText: text
+            replyText: text,
+            collapseLongCode: Boolean(settled && !isLastMessage)
         });
     }
     else if (role === "assistant") {
@@ -2956,9 +3020,34 @@ async function deleteChat(id) {
     }
     const chat = chats.find((item) => item.id === id);
     if (!chat) return;
-    deleteDialog.dataset.chatId = id;
-    deleteCopy.textContent = "“" + chat.title + "” будет удалён навсегда вместе с его сообщениями.";
-    deleteDialog.showModal();
+    const owner = window.formaUser?.id;
+    const row = historyList.querySelector(`.chat-row:has([data-id="${CSS.escape(id)}"])`);
+    const wasActive = activeId === id;
+    if (row) row.classList.add("is-pending-delete");
+    if (wasActive) {
+        const nextChat = [...chats].filter((c) => c.id !== id).sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0];
+        if (nextChat) openChat(nextChat.id, false);
+        else showWelcome();
+    }
+    const confirmed = await (window.studio71?.confirmRemoval ? window.studio71.confirmRemoval(id) : Promise.resolve(true));
+    if (owner !== window.formaUser?.id) return;
+    if (!confirmed) {
+        if (row) row.classList.remove("is-pending-delete");
+        if (wasActive && chats.some((c) => c.id === id)) openChat(id, false);
+        return;
+    }
+    try {
+        await api("/api/chats/" + encodeURIComponent(id), { method: "DELETE" });
+        if (owner !== window.formaUser?.id) return;
+        drafts.set(id, "");
+        window.studioRevisions?.clear(id);
+        chats = chats.filter((item) => item.id !== id);
+        cacheChats();
+        renderHistory();
+    } catch (error) {
+        if (row) row.classList.remove("is-pending-delete");
+        showToast("Не удалось удалить диалог: " + error.message);
+    }
 }
 
 async function confirmDeleteChat() {
@@ -4035,6 +4124,28 @@ function buildDrawerTrackAndThumbs() {
             playBadge.className = "ag-drawer-thumb-play";
             playBadge.setAttribute("aria-hidden", "true");
             playBadge.innerHTML = '<i class="fa-solid fa-play"></i>';
+            if (slide.videoUrl) {
+                const probe = document.createElement("video");
+                probe.preload = "metadata";
+                probe.muted = true;
+                probe.src = slide.videoUrl;
+                probe.addEventListener("loadedmetadata", () => {
+                    const sec = Math.round(Number(probe.duration || 0));
+                    if (Number.isFinite(sec) && sec > 0 && sec < 7200) {
+                        const mins = Math.floor(sec / 60);
+                        const rem = String(sec % 60).padStart(2, "0");
+                        const dur = document.createElement("span");
+                        dur.className = "ag-drawer-thumb-dur";
+                        dur.textContent = `${mins}:${rem}`;
+                        playBadge.appendChild(dur);
+                    }
+                    probe.removeAttribute("src");
+                    probe.load();
+                }, { once: true });
+                probe.addEventListener("error", () => {
+                    probe.removeAttribute("src");
+                }, { once: true });
+            }
             btn.appendChild(playBadge);
         }
         btn.addEventListener("click", () => selectDrawerSlide(idx));
@@ -5345,6 +5456,11 @@ window.addEventListener("message", (event) => {
     const findBtn = document.getElementById("agCanvasFindBtn");
     const findBar = document.getElementById("agCanvasFindBar");
     const findInput = document.getElementById("agCanvasFindInput");
+    const replaceInput = document.getElementById("agCanvasReplaceInput");
+    const replaceBtn = document.getElementById("agCanvasReplaceBtn");
+    const replaceAllBtn = document.getElementById("agCanvasReplaceAllBtn");
+    const colorStrip = document.getElementById("agCanvasColorStrip");
+    const popoutBtn = document.getElementById("agCanvasPopoutBtn");
     const findCount = document.getElementById("agCanvasFindCount");
     const findPrevBtn = document.getElementById("agCanvasFindPrevBtn");
     const findNextBtn = document.getElementById("agCanvasFindNextBtn");
@@ -5407,6 +5523,85 @@ window.addEventListener("message", (event) => {
             gutter.children[curLine - 1]?.classList.add("is-active");
             gutter.scrollTop = canvasEditor.scrollTop;
         }
+        renderColorSwatches();
+    }
+
+    let colorPreviewTimer = 0;
+    let lastColorSignature = "";
+    function toHex6(raw) {
+        const s = String(raw || "").trim();
+        if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+        if (/^#[0-9a-f]{3}$/i.test(s)) {
+            return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toLowerCase();
+        }
+        const rgb = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i.exec(s);
+        if (rgb) {
+            const hex = [rgb[1], rgb[2], rgb[3]]
+                .map((n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0"))
+                .join("");
+            return `#${hex}`;
+        }
+        return "";
+    }
+
+    function renderColorSwatches() {
+        if (!colorStrip) return;
+        const val = canvasEditor.value || "";
+        const matches = [...val.matchAll(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*[\d.]+)?\s*\)/g)]
+            .map((m) => m[0]);
+        const unique = [...new Set(matches)].slice(0, 12);
+        const sig = unique.join("|");
+        if (sig === lastColorSignature) return;
+        lastColorSignature = sig;
+        colorStrip.replaceChildren();
+        if (!unique.length) {
+            colorStrip.hidden = true;
+            return;
+        }
+        const label = document.createElement("span");
+        label.className = "ag-color-strip-label";
+        label.textContent = tr("Цвета:");
+        colorStrip.appendChild(label);
+        unique.forEach((token) => {
+            const hex6 = toHex6(token);
+            if (!hex6) return;
+            const chip = document.createElement("label");
+            chip.className = "ag-color-chip";
+            chip.title = `${token} — ${tr("нажмите, чтобы изменить цвет")}`;
+            const dot = document.createElement("span");
+            dot.className = "ag-color-chip-dot";
+            dot.style.background = token;
+            const picker = document.createElement("input");
+            picker.type = "color";
+            picker.value = hex6;
+            picker.setAttribute("aria-label", token);
+            const codeEl = document.createElement("code");
+            codeEl.textContent = token;
+            let activeToken = token;
+            picker.addEventListener("input", () => {
+                const nextHex = picker.value;
+                dot.style.background = nextHex;
+                codeEl.textContent = nextHex;
+                const current = canvasEditor.value || "";
+                if (!current.includes(activeToken)) return;
+                const replaced = current.split(activeToken).join(nextHex);
+                activeToken = nextHex;
+                canvasEditor.value = replaced;
+                canvasState.source = replaced;
+                if (canvasSaveLabel && canvasState.target) canvasSaveLabel.textContent = tr("Не сохранено");
+                lastRenderedCode = "";
+                syncHighlightAndGutter();
+                clearTimeout(colorPreviewTimer);
+                colorPreviewTimer = setTimeout(() => {
+                    if (CANVAS_WEB_LANGS.has((canvasState.language || "").toLowerCase())) {
+                        runCanvasCode();
+                    }
+                }, 260);
+            });
+            chip.append(dot, picker, codeEl);
+            colorStrip.appendChild(chip);
+        });
+        colorStrip.hidden = false;
     }
 
     window.formaSyncCanvasCodeHighlight = syncHighlightAndGutter;
@@ -5450,12 +5645,17 @@ window.addEventListener("message", (event) => {
             runCanvasCode();
             return;
         }
-        if (mod && e.key.toLowerCase() === "f") {
+        if (mod && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "h")) {
             e.preventDefault();
             if (findBar) {
                 findBar.hidden = false;
-                findInput?.focus();
-                findInput?.select();
+                if (e.key.toLowerCase() === "h") {
+                    replaceInput?.focus();
+                    replaceInput?.select();
+                } else {
+                    findInput?.focus();
+                    findInput?.select();
+                }
             }
             return;
         }
@@ -5594,6 +5794,66 @@ window.addEventListener("message", (event) => {
     findNextBtn?.addEventListener("click", () => runCodeSearch(1));
     findPrevBtn?.addEventListener("click", () => runCodeSearch(-1));
 
+    const replaceCurrent = () => {
+        const q = findInput?.value || "";
+        const rep = replaceInput?.value ?? "";
+        if (!q) return;
+        const start = canvasEditor.selectionStart;
+        const end = canvasEditor.selectionEnd;
+        const selected = (canvasEditor.value || "").slice(start, end);
+        if (selected.toLowerCase() === q.toLowerCase()) {
+            canvasEditor.setRangeText(rep, start, end, "select");
+            canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        runCodeSearch(1);
+    };
+    const replaceAll = () => {
+        const q = findInput?.value || "";
+        const rep = replaceInput?.value ?? "";
+        if (!q) return;
+        const val = canvasEditor.value || "";
+        const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+        const count = (val.match(re) || []).length;
+        if (!count) return;
+        canvasEditor.value = val.replace(re, () => rep);
+        canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+        runCodeSearch(0);
+        showToast(`${tr("Заменено совпадений")}: ${count}`);
+    };
+    replaceBtn?.addEventListener("click", replaceCurrent);
+    replaceAllBtn?.addEventListener("click", replaceAll);
+    replaceInput?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            if (e.ctrlKey || e.metaKey || e.altKey) replaceAll();
+            else replaceCurrent();
+        } else if (e.key === "Escape") {
+            if (findBar) findBar.hidden = true;
+            canvasEditor.focus();
+        }
+    });
+
+    popoutBtn?.addEventListener("click", async () => {
+        try {
+            const lang = canvasState?.language || "html";
+            const src = canvasEditor.value || canvasState?.source || "";
+            if (!CANVAS_WEB_LANGS.has(lang.toLowerCase())) {
+                return showToast(tr("Отдельная вкладка доступна для HTML, CSS и JS."));
+            }
+            const docHtml = buildRunnerDocument(lang, src);
+            const resp = await fetch("/api/code/preview", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ html: docHtml })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data?.url) throw new Error(data?.error || tr("Не удалось открыть предпросмотр."));
+            window.open(data.url, "_blank", "noopener,noreferrer");
+        } catch (err) {
+            showToast(err?.message || tr("Не удалось открыть предпросмотр."));
+        }
+    });
+
     wrapBtn?.addEventListener("click", () => {
         const nextWrap = canvasEditor.getAttribute("wrap") === "off";
         canvasEditor.setAttribute("wrap", nextWrap ? "soft" : "off");
@@ -5651,6 +5911,127 @@ window.addEventListener("message", (event) => {
     try {
         if (localStorage.getItem(ZEN_KEY) === "1") setZenMode(true, { save: false });
     } catch {}
+})();
+
+// 5. Fullscreen Block Zoom & Search (Tables & Code) + Ctrl+/ Shortcuts Cheatsheet
+(() => {
+    const zoomDlg = document.getElementById("agBlockZoomDialog");
+    const zoomTitle = document.getElementById("agBlockZoomTitle");
+    const zoomSearch = document.getElementById("agBlockZoomSearch");
+    const zoomCount = document.getElementById("agBlockZoomCount");
+    const zoomBody = document.getElementById("agBlockZoomBody");
+    const zoomCopy = document.getElementById("agBlockZoomCopy");
+    const zoomClose = document.getElementById("agBlockZoomClose");
+    const shortcutsDlg = document.getElementById("agShortcutsDialog");
+    const shortcutsClose = document.getElementById("agShortcutsClose");
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+
+    let zoomPayload = null;
+
+    function renderZoomFilter() {
+        if (!zoomPayload || !zoomBody) return;
+        const q = (zoomSearch?.value || "").trim().toLowerCase();
+        if (zoomPayload.kind === "table") {
+            const table = zoomBody.querySelector("table");
+            if (!table) return;
+            const rows = [...table.querySelectorAll("tbody tr")];
+            let visible = 0;
+            rows.forEach((trEl) => {
+                const match = !q || trEl.textContent.toLowerCase().includes(q);
+                trEl.hidden = !match;
+                if (match) visible += 1;
+            });
+            if (zoomCount) zoomCount.textContent = q ? `${visible}/${rows.length}` : `${rows.length}`;
+        } else {
+            const lines = zoomBody.querySelectorAll(".ag-zoom-code-line");
+            let hits = 0;
+            let firstHit = null;
+            lines.forEach((lnEl) => {
+                const match = Boolean(q) && lnEl.textContent.toLowerCase().includes(q);
+                lnEl.classList.toggle("is-match", match);
+                if (match) {
+                    hits += 1;
+                    if (!firstHit) firstHit = lnEl;
+                }
+            });
+            if (zoomCount) zoomCount.textContent = q ? `${hits}` : `${lines.length}`;
+            firstHit?.scrollIntoView({ block: "nearest" });
+        }
+    }
+
+    window.formaOpenBlockZoom = (payload) => {
+        if (!zoomDlg || !zoomBody) return;
+        zoomPayload = payload;
+        if (zoomSearch) zoomSearch.value = "";
+        zoomBody.replaceChildren();
+        if (payload.kind === "table" && payload.tableEl) {
+            if (zoomTitle) zoomTitle.textContent = tr("Таблица");
+            const clone = payload.tableEl.cloneNode(true);
+            clone.querySelectorAll(".table-csv-btn, .table-sort-arrow").forEach((el) => el.remove());
+            zoomBody.appendChild(clone);
+        } else if (payload.kind === "code") {
+            const langLabel = String(payload.language || "code").toUpperCase();
+            if (zoomTitle) zoomTitle.textContent = `${tr("Код")} · ${langLabel}`;
+            const raw = String(payload.source || "");
+            const pre = document.createElement("pre");
+            pre.className = "ag-zoom-code-pre";
+            const rawLines = raw.split(/\r?\n/);
+            rawLines.forEach((lnText, idx) => {
+                const row = document.createElement("div");
+                row.className = "ag-zoom-code-line";
+                const num = document.createElement("span");
+                num.className = "ag-zoom-code-num";
+                num.textContent = String(idx + 1);
+                const codeSpan = document.createElement("code");
+                try {
+                    const hlLang = (payload.language || "").toLowerCase();
+                    if (typeof hljs !== "undefined" && hlLang && hljs.getLanguage(hlLang)) {
+                        codeSpan.innerHTML = hljs.highlight(lnText || " ", { language: hlLang, ignoreIllegals: true }).value;
+                    } else {
+                        codeSpan.textContent = lnText || " ";
+                    }
+                } catch {
+                    codeSpan.textContent = lnText || " ";
+                }
+                row.append(num, codeSpan);
+                pre.appendChild(row);
+            });
+            zoomBody.appendChild(pre);
+        }
+        renderZoomFilter();
+        zoomDlg.showModal();
+        zoomSearch?.focus();
+    };
+
+    zoomSearch?.addEventListener("input", renderZoomFilter);
+    zoomClose?.addEventListener("click", () => zoomDlg?.close());
+    zoomDlg?.addEventListener("click", (e) => { if (e.target === zoomDlg) zoomDlg.close(); });
+    zoomCopy?.addEventListener("click", async () => {
+        if (!zoomPayload) return;
+        try {
+            const copyText = zoomPayload.kind === "code"
+                ? String(zoomPayload.source || "")
+                : (window.FormaDiagrams?.serializeTableToCsv ? window.FormaDiagrams.serializeTableToCsv(zoomBody.querySelector("table")) : zoomBody.textContent || "");
+            await navigator.clipboard.writeText(copyText);
+            showToast(tr("Скопировано"));
+        } catch {
+            showToast(tr("Браузер не разрешил копирование."));
+        }
+    });
+
+    shortcutsClose?.addEventListener("click", () => shortcutsDlg?.close());
+    shortcutsDlg?.addEventListener("click", (e) => { if (e.target === shortcutsDlg) shortcutsDlg.close(); });
+    document.addEventListener("keydown", (e) => {
+        const modSlash = (e.ctrlKey || e.metaKey) && (e.key === "/" || e.code === "Slash");
+        const activeTag = document.activeElement?.tagName;
+        const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || document.activeElement?.isContentEditable;
+        const questionKey = !e.ctrlKey && !e.metaKey && !e.altKey && e.key === "?" && !isTyping;
+        if (modSlash || questionKey) {
+            e.preventDefault();
+            if (shortcutsDlg?.open) shortcutsDlg.close();
+            else shortcutsDlg?.showModal();
+        }
+    });
 })();
 
 initialize();

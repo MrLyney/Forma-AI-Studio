@@ -2187,3 +2187,31 @@ test("51. Cross-chat recall routing & #forma-chat links, side-panel passport/cop
     assert.match(v2Src, /drawer-passport-grid/);
     assert.match(cssSrc, /forma-zen-mode/);
 });
+
+test("52. Collapsible older code blocks, table/code fullscreen zoom & search, temporal chat buckets, Canvas color swatches & replace, popout tab, MP4 duration badge, queue edit, and Ctrl+/ shortcuts", async () => {
+    const [appSrc, clientSrc, studioSrc, uiCtrlSrc, cssSrc, i18nSrc] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("public/scripts/gemini-client.js"), "utf8"),
+        readFile(resolvePath("public/scripts/studio.js"), "utf8"),
+        readFile(resolvePath("public/scripts/ui-controls.js"), "utf8"),
+        readFile(resolvePath("public/styles/theme-polish.css"), "utf8"),
+        readFile(resolvePath("public/scripts/i18n.js"), "utf8")
+    ]);
+    assert.match(appSrc, /agBlockZoomDialog/);
+    assert.match(appSrc, /agShortcutsDialog/);
+    assert.match(appSrc, /agCanvasColorStrip/);
+    assert.match(appSrc, /agCanvasPopoutBtn/);
+    assert.match(appSrc, /agCanvasReplaceInput/);
+    assert.match(clientSrc, /code-collapse-toggle/);
+    assert.match(clientSrc, /collapseLongCode/);
+    assert.match(clientSrc, /formaOpenBlockZoom/);
+    assert.match(clientSrc, /На этой неделе/);
+    assert.match(clientSrc, /is-pending-delete/);
+    assert.match(clientSrc, /renderColorSwatches/);
+    assert.match(clientSrc, /ag-drawer-thumb-dur/);
+    assert.match(studioSrc, /s71-queue-edit/);
+    assert.match(uiCtrlSrc, /history-section-label/);
+    assert.match(uiCtrlSrc, /snip\.append\(mark\)/);
+    assert.match(cssSrc, /\.code-card\.is-collapsed pre/);
+    assert.match(i18nSrc, /Горячие клавиши/);
+});

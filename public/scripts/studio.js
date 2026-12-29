@@ -96,10 +96,13 @@ function sync(){
     pending.replaceChildren();
     const id=qkey(),value=queue.get(id);
     if(value){
-        pending.append(el("span","",t("В очереди")+" · "+value),button("Вернуть в поле ввода","rotate-left",()=>{
+        const restore = () => {
             if(input.value.length+value.length+1>input.maxLength)return showToast("Недостаточно места в поле ввода");
             queue.delete(id);input.value=value+(input.value?"\n"+input.value:"");input.dispatchEvent(new Event("input"));input.focus();
-        }));
+        };
+        const label = el("button","s71-queue-edit",t("В очереди")+" · "+value);
+        label.type="button";label.title=t("Нажмите, чтобы редактировать");label.onclick=restore;
+        pending.append(label,button("Вернуть в поле ввода","rotate-left",restore));
     }else if(isChatGenerating()&&input.value.trim()&&!pendingAttachments.length){
         pending.append(button("В очередь",null,enqueue));
     }
