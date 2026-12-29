@@ -260,13 +260,13 @@
 
     diffAcceptBtn?.addEventListener("click", () => {
         if (!pendingAfterCode) return;
-        window.formaCanvasBridge?.setCode(pendingAfterCode, { runPreview: true, syncOrigin: true });
+        window.formaCanvasBridge?.setCode(pendingAfterCode, { runPreview: true });
         if (tabDiff) tabDiff.hidden = true;
         hideDiffTabAndShow("preview");
     });
 
     diffRevertBtn?.addEventListener("click", () => {
-        window.formaCanvasBridge?.setCode(pendingBeforeCode, { runPreview: true, syncOrigin: true });
+        window.formaCanvasBridge?.setCode(pendingBeforeCode, { runPreview: true });
         if (tabDiff) tabDiff.hidden = true;
         hideDiffTabAndShow("preview");
     });
@@ -360,7 +360,7 @@
             canvasHistory.push({ role: "assistant", text: replyText });
             if (data.updatedCode && data.updatedCode.trim() && data.updatedCode.trim() !== currentCode.trim()) {
                 showDiffView(currentCode, data.updatedCode);
-                bridge?.setCode(data.updatedCode, { runPreview: true, syncOrigin: true });
+                bridge?.setCode(data.updatedCode, { runPreview: true });
             }
         } catch (err) {
             pendingEl?.remove();

@@ -2066,57 +2066,7 @@ test("48. Canvas AI free-form tagged patches, recovery retry on missed SEARCH, a
     assert.equal(codeRoute.model, "gemini-3.8-flash");
 });
 
-test("49. Canvas edits sync back into original Gemini message code block on client and server", async () => {
-    const { replaceMarkdownCodeBlock } = await import("../src/server/app.js");
-
-    const markdown = [
-        "Вот схема и два блока кода:",
-        "",
-        "```mermaid",
-        "graph TD; A-->B;",
-        "```",
-        "",
-        "```html",
-        "<div>Initial Card</div>",
-        "```",
-        "",
-        "```css",
-        ".card { color: red; }",
-        "```"
-    ].join("\n");
-
-    const firstPass = replaceMarkdownCodeBlock(markdown, {
-        previousCode: "<div>Initial Card</div>",
-        nextCode: "<div>Updated By Canvas AI</div>\n<button>Go</button>",
-        language: "html",
-        blockOrdinal: 0
-    });
-    assert.equal(firstPass.replaced, true);
-    assert.match(firstPass.text, /<div>Updated By Canvas AI<\/div>/);
-    assert.match(firstPass.text, /graph TD; A-->B;/);
-    assert.match(firstPass.text, /\.card \{ color: red; \}/);
-
-    const secondPass = replaceMarkdownCodeBlock(firstPass.text, {
-        previousCode: "<div>Updated By Canvas AI</div>\n<button>Go</button>",
-        nextCode: "<div>Round 2</div>\n```\nfence safe\n```",
-        language: "html",
-        blockOrdinal: 0
-    });
-    assert.equal(secondPass.replaced, true);
-    assert.match(secondPass.text, /````html/);
-    assert.match(secondPass.text, /<div>Round 2<\/div>/);
-
-    const clientSrc = await readFile(resolvePath("public/scripts/gemini-client.js"), "utf8");
-    const canvasAiSrc = await readFile(resolvePath("public/scripts/canvas-ai.js"), "utf8");
-    const appSrc = await readFile(resolvePath("src/server/app.js"), "utf8");
-    assert.match(clientSrc, /function syncOriginCodeBlock/);
-    assert.match(clientSrc, /panel\.setSource =/);
-    assert.match(clientSrc, /\/code`\s*,/);
-    assert.match(canvasAiSrc, /syncOrigin:\s*true/);
-    assert.match(appSrc, /app\.patch\("\/api\/chats\/:id\/code"/);
-});
-
-test("50. Follow-up game contextualization, gaming priority over coding, irrelevant YouTube/prune blocking, and non-Steam rescue", async () => {
+test("49. Follow-up game contextualization, gaming priority over coding, irrelevant YouTube/prune blocking, and non-Steam rescue", async () => {
     const { detectForumCategory } = await import("../src/utils/web-search.js");
     const hist = [
         { role: "user", text: "Расскажи мне про оксайд подробнее. О разработчиках дате выпуска" },

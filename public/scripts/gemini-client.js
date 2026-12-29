@@ -1090,26 +1090,10 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         canvasBtn.setAttribute("aria-label", "Открыть в Canvas");
         canvasBtn.innerHTML = '<i class="fa-solid fa-table-columns"></i> Canvas';
         canvasBtn.addEventListener("click", () => {
-            const msgEl = code.closest(".message");
-            const rawIdx = msgEl ? Number(msgEl.dataset.messageIndex) : NaN;
-            const domIdx = msgEl ? [...messages.querySelectorAll(".message")].indexOf(msgEl) : -1;
-            const msgIdx = Number.isInteger(rawIdx) ? rawIdx : domIdx;
-            const msgCodeNodes = msgEl ? [...msgEl.querySelectorAll(".code-card pre code")] : [];
-            const blockOrdinal = msgCodeNodes.indexOf(code);
             openCodeCanvas({
                 language,
                 source: code.textContent,
-                title: `Canvas · ${language.toUpperCase()}`,
-                origin: {
-                    codeEl: code,
-                    card,
-                    runner,
-                    language,
-                    chatId: msgEl?.dataset.chatId || activeId || "",
-                    messageIndex: msgIdx,
-                    blockOrdinal,
-                    syncedCode: code.textContent
-                }
+                title: `Canvas · ${language.toUpperCase()}`
             });
         });
         actions.append(canvasBtn, copy);
@@ -1352,8 +1336,7 @@ function renderMarkdown(target, text, { preservedFigures = null, sources = [], i
     }
 }
 
-function createRunnerElements(language, initialSource) {
-    let source = String(initialSource || "");
+function createRunnerElements(language, source) {
     const panel = document.createElement("section");
     panel.className = "code-runner";
     panel.hidden = true;
@@ -1431,9 +1414,6 @@ function createRunnerElements(language, initialSource) {
         panel.dispatchEvent(new CustomEvent("runnerstatechange", { detail: { active } }));
     };
     panel.setActive = setActive;
-    panel.setSource = (nextSource) => {
-        source = String(nextSource ?? "");
-    };
     expand.addEventListener("click", async () => {
         if (document.fullscreenElement === panel) {
             try {
@@ -2134,15 +2114,7 @@ function buildMessageActionsBar({ role, text, chatId, messageIndex, variants, ac
     copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать</span>';
     copyBtn.addEventListener("click", async () => {
         try {
-            let latestText = text;
-            if (chatId && Number.isInteger(messageIndex) && messageIndex >= 0) {
-                const targetChat = chatId === "incognito" ? incognitoChat : chats.find((c) => c.id === chatId);
-                const latestMsg = targetChat?.messages?.[messageIndex];
-                if (latestMsg && typeof latestMsg.text === "string" && latestMsg.role === role) {
-                    latestText = latestMsg.text;
-                }
-            }
-            await navigator.clipboard.writeText(latestText);
+            await navigator.clipboard.writeText(text);
             copyBtn.innerHTML = '<i class="fa-solid fa-check"></i><span>Скопировано</span>';
             setTimeout(() => {
                 copyBtn.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать</span>';
@@ -3492,7 +3464,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         syncSendState();
         if (activeId === "incognito") {
             messages.replaceChildren();
-            incognitoChat.messages.forEach((item, msgIdx) => {
+            for (const item of incognitoChat.messages) {
                 renderMessage(item.role, item.text, {
                     chatId: "incognito",
                     isLastMessage:messageIndex===incognitoChat.messages.length-1,
@@ -3501,10 +3473,9 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                     offers: item.offers || [],
                     routedModel: item.routedModel || "",
                     routedStrength: item.routedStrength || "",
-                    messageIndex: msgIdx,
                     voiceInput: item.voiceInput === true
                 });
-            });
+            }
             setMode(responseData.mode, responseData.model);
         }
         window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { text: responseData.reply || "", chatId: "incognito", incognito: true } }));
@@ -4111,151 +4082,10 @@ const canvasFrame = document.getElementById("agCanvasFrame");
 const canvasConsole = document.getElementById("agCanvasConsole");
 const canvasEditor = document.getElementById("agCanvasEditor");
 const canvasDrawerClose = document.getElementById("agCanvasDrawerClose");
-let canvasState = { language: "html", source: "", title: "Canvas", origin: null };
+let canvasState = { language: "html", source: "", title: "Canvas" };
 let canvasEventSource = null;
 let canvasSessionId = null;
-let canvasOriginSyncChain = Promise.resolve();
 const CANVAS_WEB_LANGS = new Set(["html", "htm", "css", "javascript", "js", "svg"]);
-
-function replaceClientMarkdownCodeBlock(markdown, { previousCode = "", nextCode = "", language = "", blockOrdinal = -1 } = {}) {
-    const src = String(markdown || "");
-    if (!src || typeof nextCode !== "string") return { text: src, replaced: false };
-    const eol = src.includes("\r\n") ? "\r\n" : "\n";
-    const normSrc = src.replace(/\r\n/g, "\n");
-    const lines = normSrc.split("\n");
-    const blocks = [];
-    let i = 0;
-    while (i < lines.length) {
-        const openMatch = lines[i].match(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/);
-        if (!openMatch) { i++; continue; }
-        const fenceChar = openMatch[1][0];
-        const fenceLen = openMatch[1].length;
-        const info = openMatch[2] || "";
-        const langTag = info.trim().split(/\s+/)[0].toLowerCase();
-        const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
-        let endIdx = lines.length;
-        let closed = false;
-        for (let j = i + 1; j < lines.length; j++) {
-            if (closeRe.test(lines[j])) { endIdx = j; closed = true; break; }
-        }
-        blocks.push({
-            startLine: i,
-            closeLine: closed ? endIdx : lines.length - 1,
-            fenceChar,
-            fenceLen,
-            info,
-            langTag,
-            body: lines.slice(i + 1, closed ? endIdx : lines.length).join("\n")
-        });
-        i = closed ? endIdx + 1 : lines.length;
-    }
-    if (!blocks.length) return { text: src, replaced: false };
-    const cardBlocks = blocks.filter((b) => b.body.trim() && !b.langTag.startsWith("file:") && !["mermaid", "chart", "steps", "timeline", "metric"].includes(b.langTag));
-    const prevNorm = String(previousCode || "").replace(/\r\n/g, "\n");
-    const prevTrim = prevNorm.trim();
-    let chosen = null;
-    if (prevTrim) {
-        const exact = blocks.filter((b) => b.body === prevNorm || b.body.trim() === prevTrim);
-        if (exact.length === 1) chosen = exact[0];
-        else if (exact.length > 1) {
-            chosen = (Number.isInteger(blockOrdinal) && blockOrdinal >= 0 && cardBlocks[blockOrdinal] && exact.includes(cardBlocks[blockOrdinal]))
-                ? cardBlocks[blockOrdinal]
-                : exact[0];
-        }
-    }
-    if (!chosen && Number.isInteger(blockOrdinal) && blockOrdinal >= 0 && cardBlocks[blockOrdinal]) {
-        const tLang = String(language || "").toLowerCase();
-        if (!tLang || !cardBlocks[blockOrdinal].langTag || cardBlocks[blockOrdinal].langTag === tLang) chosen = cardBlocks[blockOrdinal];
-    }
-    if (!chosen) {
-        const tLang = String(language || "").toLowerCase();
-        const byLang = tLang ? cardBlocks.filter((b) => b.langTag === tLang) : [];
-        if (byLang.length === 1) chosen = byLang[0];
-        else if (cardBlocks.length === 1) chosen = cardBlocks[0];
-    }
-    if (!chosen) return { text: src, replaced: false };
-    const cleanNext = nextCode.replace(/\r\n/g, "\n").replace(/\n+$/, "");
-    let neededFenceLen = Math.max(3, chosen.fenceLen);
-    const innerMatches = cleanNext.match(new RegExp(`^ {0,3}${chosen.fenceChar}{${neededFenceLen},}`, "gm"));
-    if (innerMatches) {
-        neededFenceLen = Math.max(neededFenceLen, Math.max(...innerMatches.map((m) => m.trim().length)) + 1);
-    }
-    const fenceStr = chosen.fenceChar.repeat(neededFenceLen);
-    const nextLines = [...lines.slice(0, chosen.startLine), `${fenceStr}${chosen.info}`, cleanNext, fenceStr, ...lines.slice(chosen.closeLine + 1)];
-    return { text: nextLines.join(eol), replaced: true };
-}
-
-function syncOriginCodeBlock(nextCode, { persist = true } = {}) {
-    const origin = canvasState.origin;
-    if (!origin || !origin.codeEl) return;
-    const nextStr = String(nextCode ?? "");
-    const previousCode = origin.syncedCode ?? origin.codeEl.textContent ?? "";
-    if (nextStr === previousCode) return;
-
-    origin.codeEl.textContent = nextStr;
-    delete origin.codeEl.dataset.highlighted;
-    origin.codeEl.removeAttribute("data-highlighted");
-    const lang = (origin.language || "").toLowerCase();
-    try {
-        if (!lang || hljs.getLanguage(lang)) hljs.highlightElement(origin.codeEl);
-    } catch {}
-    origin.runner?.setSource?.(nextStr);
-    origin.syncedCode = nextStr;
-
-    const targetChat = origin.chatId === "incognito" ? incognitoChat : chats.find((c) => c.id === origin.chatId);
-    const targetMsg = targetChat && Number.isInteger(origin.messageIndex) ? targetChat.messages?.[origin.messageIndex] : null;
-    if (targetMsg && typeof targetMsg.text === "string") {
-        const patched = replaceClientMarkdownCodeBlock(targetMsg.text, {
-            previousCode,
-            nextCode: nextStr,
-            language: origin.language,
-            blockOrdinal: origin.blockOrdinal
-        });
-        if (patched.replaced) {
-            targetMsg.text = patched.text;
-            if (Array.isArray(targetMsg.variants) && targetMsg.variants.length) {
-                const vIdx = Number.isInteger(targetMsg.activeVariant) ? targetMsg.activeVariant : 0;
-                if (targetMsg.variants[vIdx]?.text) {
-                    const pVar = replaceClientMarkdownCodeBlock(targetMsg.variants[vIdx].text, {
-                        previousCode,
-                        nextCode: nextStr,
-                        language: origin.language,
-                        blockOrdinal: origin.blockOrdinal
-                    });
-                    if (pVar.replaced) targetMsg.variants[vIdx].text = pVar.text;
-                }
-            }
-            if (origin.chatId !== "incognito") cacheChats();
-        }
-    }
-
-    if (persist && origin.chatId && origin.chatId !== "incognito" && !window.formaUser?.isGuest && Number.isInteger(origin.messageIndex) && origin.messageIndex >= 0) {
-        const payload = {
-            messageIndex: origin.messageIndex,
-            previousCode,
-            nextCode: nextStr,
-            language: origin.language || "",
-            blockOrdinal: Number.isInteger(origin.blockOrdinal) ? origin.blockOrdinal : -1
-        };
-        const chatIdToSync = origin.chatId;
-        canvasOriginSyncChain = canvasOriginSyncChain.then(async () => {
-            try {
-                const resp = await fetch(`/api/chats/${encodeURIComponent(chatIdToSync)}/code`, {
-                    method: "PATCH",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                });
-                if (!resp.ok) return;
-                const data = await resp.json().catch(() => null);
-                if (data?.chat && data.updated) {
-                    const idx = chats.findIndex((c) => c.id === chatIdToSync);
-                    if (idx >= 0) chats[idx] = data.chat;
-                    cacheChats();
-                }
-            } catch {}
-        });
-    }
-}
 
 function setCanvasTab(mode) {
     const showPreview = mode === "preview";
@@ -4283,9 +4113,6 @@ async function runCanvasCode() {
     const lang = (canvasState.language || "html").toLowerCase();
     const source = canvasEditor ? canvasEditor.value : canvasState.source;
     canvasState.source = source;
-    if (canvasState.origin && source !== canvasState.origin.syncedCode) {
-        syncOriginCodeBlock(source, { persist: true });
-    }
     await stopCanvasSession();
     if (!canvasFrame || !canvasConsole || !canvasPreviewStatus) return;
 
@@ -4344,11 +4171,11 @@ async function runCanvasCode() {
     }
 }
 
-function openCodeCanvas({ language = "html", source = "", title = "Canvas", origin = null } = {}) {
+function openCodeCanvas({ language = "html", source = "", title = "Canvas" } = {}) {
     if (!canvasDrawer) return;
     closeImageSidePanel();
     const lang = String(language || "text").toLowerCase();
-    canvasState = { language: lang, source: String(source || ""), title: title || "Canvas", origin: origin || null };
+    canvasState = { language: lang, source: String(source || ""), title: title || "Canvas" };
     if (canvasDrawerTitle) canvasDrawerTitle.textContent = canvasState.title;
     if (canvasLangBadge) canvasLangBadge.textContent = lang.toUpperCase();
     if (canvasEditor) canvasEditor.value = canvasState.source;
@@ -4363,24 +4190,11 @@ function openCodeCanvas({ language = "html", source = "", title = "Canvas", orig
 
 function closeCanvasDrawer() {
     if (!canvasDrawer) return;
-    const editorSource = canvasEditor ? canvasEditor.value : canvasState.source;
-    if (canvasState.origin && editorSource !== canvasState.origin.syncedCode) {
-        canvasState.source = editorSource;
-        syncOriginCodeBlock(editorSource, { persist: true });
-    }
     document.body.classList.remove("canvas-drawer-open");
     canvasDrawer.setAttribute("aria-hidden", "true");
     stopCanvasSession();
     if (canvasFrame) canvasFrame.src = "about:blank";
 }
-
-canvasEditor?.addEventListener("blur", () => {
-    const editorSource = canvasEditor.value;
-    if (canvasState.origin && editorSource !== canvasState.origin.syncedCode) {
-        canvasState.source = editorSource;
-        syncOriginCodeBlock(editorSource, { persist: true });
-    }
-});
 
 canvasDrawerClose?.addEventListener("click", closeCanvasDrawer);
 canvasTabPreview?.addEventListener("click", () => {
@@ -4778,12 +4592,9 @@ window.formaReplacePendingAttachment = (idx, nextFile) => {
 window.formaRefreshChatsFromServer = () => loadChats();
 window.formaCanvasBridge = {
     getState: () => ({ ...canvasState, editorValue: canvasEditor?.value ?? canvasState.source }),
-    setCode: (nextCode, { runPreview = true, syncOrigin = true } = {}) => {
+    setCode: (nextCode, { runPreview = true } = {}) => {
         canvasState.source = String(nextCode ?? "");
         if (canvasEditor) canvasEditor.value = canvasState.source;
-        if (syncOrigin) {
-            syncOriginCodeBlock(canvasState.source, { persist: true });
-        }
         if (runPreview && CANVAS_WEB_LANGS.has((canvasState.language || "").toLowerCase())) {
             runCanvasCode();
         }
