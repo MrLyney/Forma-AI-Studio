@@ -1544,11 +1544,27 @@ html[data-theme="dark"] .message-text {
     background: color-mix(in srgb, var(--white) 88%, transparent) !important;
 }
 
+.message.user .message-content {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-end !important;
+}
+
+.message.user .message-meta {
+    align-self: flex-end !important;
+    text-align: right !important;
+}
+
 .message.user .message-text {
+    width: fit-content !important;
+    max-width: 100% !important;
+    padding: 10px 15px !important;
+    line-height: 1.48 !important;
     border-radius: 16px 4px 16px 16px !important;
     background: color-mix(in srgb, var(--lime) 14%, var(--white)) !important;
     color: var(--ink) !important;
     border-color: color-mix(in srgb, var(--lime) 28%, var(--line)) !important;
+    box-sizing: border-box !important;
 }
 
 html[data-theme="dark"] .message.user .message-text {

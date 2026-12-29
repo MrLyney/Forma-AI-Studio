@@ -4167,7 +4167,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/styles/accounts.css?v=8">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=7">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=85">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=86">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=62">
 </head>
 <body>
@@ -4912,7 +4912,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/accounts.js?v=70" defer></script>
 <script src="/static/scripts/diagrams.js?v=4" defer></script>
 <script src="/static/scripts/writing-style.js?v=1" defer></script>
-<script src="/static/scripts/gemini-client.js?v=88" defer></script>
+<script src="/static/scripts/gemini-client.js?v=89" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=62" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=4" defer></script>
 <script src="/static/scripts/ui-controls.js?v=86" defer></script>

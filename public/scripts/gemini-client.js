@@ -2072,7 +2072,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
         }
     }
     else {
-        body.textContent = text;
+        body.textContent = String(text || "").replace(/^\s*\n+|\n+\s*$/g, "");
         if (attachments.length) {
             const list = document.createElement("div");
             list.className = "message-attachments";
