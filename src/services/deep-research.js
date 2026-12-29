@@ -100,7 +100,7 @@ export function buildHeuristicFollowUpQueries(query, currentSources = [], cycleI
         if (base[1] && base[1].toLowerCase() !== root.toLowerCase()) variants.push(base[1]);
         if (isGameTopic) {
             variants.push(`${root} game developer release date gameplay`);
-            variants.push(`${root} steam OR itch.io OR wiki`);
+            variants.push(`${root} google play OR app store OR steam OR wiki`);
         } else {
             variants.push(`${root} official statistics facts`);
             variants.push(`${root} отзывы форум обзор`);
@@ -108,7 +108,7 @@ export function buildHeuristicFollowUpQueries(query, currentSources = [], cycleI
     } else if (cycleIndex === 1) {
         if (isGameTopic) {
             variants.push(`${root} game review features platforms`);
-            variants.push(`${root} gameplay trailer wiki`);
+            variants.push(`${root} wikipedia OR fandom OR catsbit OR facepunch`);
         } else {
             variants.push(`${root} primary source documentation`);
             variants.push(`${root} release date update 2026`);
@@ -374,7 +374,7 @@ export async function runDeepResearch(query, {
             if (Date.now() - startedAt > cfg.maxDurationMs) return;
             pagesOpenedCount++;
             const page = await browserEngine.openUrl(source.url, {
-                query: cleanQuery,
+                query: effectiveQuery,
                 maxExcerptChars: cfg.maxExcerptChars
             });
             if (!page?.ok) return;
@@ -403,13 +403,13 @@ export async function runDeepResearch(query, {
                 citations.addImage({ ...vid, domain: page.domain, sourceUrl: vid.sourceUrl || pageUrl });
             }
             const noisyUgcHost = /(?:discord\.com|discordapp\.com|helpshift\.com|reddit\.com|redd\.it|t\.me|vk\.com|steamcommunity\.com|youtube\.com|youtu\.be)/i.test(page.domain || "");
-            const alreadyHasRichAssets = citations.images.filter((x) => /steamstatic\.com|wikimedia\.org/i.test(x?.url || "")).length >= 2;
-            const queryTokens = (plannedQueries[0] || cleanQuery).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+            const alreadyHasRichAssets = citations.images.filter((x) => /steamstatic\.com|wikimedia\.org|play-lh\.googleusercontent\.com/i.test(x?.url || "")).length >= 3;
+            const queryTokens = (plannedQueries[0] || effectiveQuery).toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
             if (!noisyUgcHost && !alreadyHasRichAssets) {
                 for (const img of (page.images || []).slice(0, 4)) {
                     if (img?.category === "icon" || img?.category === "logo") continue;
                     const candidate = { ...img, domain: page.domain, sourceUrl: pageUrl };
-                    if (queryTokens.length && scoreImageRelevance(candidate, queryTokens, "any") <= 0) continue;
+                    if (queryTokens.length && scoreImageRelevance(candidate, queryTokens, "any", `${page.title || source.title || ""} ${page.domain || ""}`) <= 0) continue;
                     citations.addImage(candidate);
                 }
             }
@@ -427,8 +427,8 @@ export async function runDeepResearch(query, {
         }
         if (!unenrichedIds.length) return;
         const detailsList = (await Promise.all(unenrichedIds.map((id) => fetchSteamAppDetailsById(id).catch(() => null)))).filter(Boolean);
-        const isMultiEntityQuery = /(?:топ\b|чарт|лучшие|подборк|список|\d+\s+(?:игр|блюд|вариант|модел)|похож\p{L}*|аналог|альтернатив|сравни\b|vs\b|против)/iu.test(cleanQuery);
-        const targetTerms = [extractSteamTargetTitle(cleanQuery), ...(plannedQueries || []).map(extractSteamTargetTitle)].filter((t) => t.length >= 2);
+        const isMultiEntityQuery = /(?:топ\b|чарт|лучшие|подборк|список|\d+\s+(?:игр|блюд|вариант|модел)|похож\p{L}*|аналог|альтернатив|сравни\b|vs\b|против)/iu.test(effectiveQuery);
+        const targetTerms = [extractSteamTargetTitle(effectiveQuery), ...(plannedQueries || []).map(extractSteamTargetTitle)].filter((t) => t.length >= 2);
         const scoredDetails = detailsList.map((details) => ({
             details,
             score: targetTerms.length
@@ -471,7 +471,7 @@ export async function runDeepResearch(query, {
             apiCallsUsed++;
             try {
                 const gapResult = await llmService.identifyResearchGaps(
-                    cleanQuery,
+                    effectiveQuery,
                     citations.entries.slice(0, 8).map((s) => ({
                         title: s.title,
                         domain: s.domain,
@@ -489,7 +489,7 @@ export async function runDeepResearch(query, {
         }
 
         if (!followUpQueries.length && (sparseEvidence || cfg.mode === "deep")) {
-            followUpQueries = buildHeuristicFollowUpQueries(cleanQuery, citations.entries, cycle);
+            followUpQueries = buildHeuristicFollowUpQueries(effectiveQuery, citations.entries, cycle);
         }
         if (!followUpQueries.length) break;
 
@@ -502,7 +502,7 @@ export async function runDeepResearch(query, {
         });
 
         const cyclePasses = await Promise.all(
-            followUpQueries.map((fq) => searchRunner(fq, { originalMessage: cleanQuery, shoppingSearch, limitPerProvider: 5 }))
+            followUpQueries.map((fq) => searchRunner(fq, { originalMessage: effectiveQuery, shoppingSearch, limitPerProvider: 5 }))
         );
         const newEntries = [];
         for (const p of cyclePasses) {
@@ -532,34 +532,36 @@ export async function runDeepResearch(query, {
         researchMode: cfg.mode
     });
 
-    const primaryVerification = verifyResearchSubject(cleanQuery, plannedQueries, citations.entries);
-    citations.bindClaimToSources(cleanQuery, primaryVerification);
+    const primaryVerification = verifyResearchSubject(effectiveQuery, plannedQueries, citations.entries);
+    citations.bindClaimToSources(effectiveQuery, primaryVerification);
 
+    const isGameTopic = detectForumCategory(effectiveQuery).category === "gaming"
+        || /\b(?:игр[аеуыо]?|game|steam|itch\.io|google\s*play|app\s*store|catsbit|facepunch)\b/iu.test(effectiveQuery);
     const isVisualSubjectQuery = visualSearch
-        || wantsVisualImages(cleanQuery)
-        || detectForumCategory(cleanQuery).category === "gaming"
-        || /(?:игр[аеуыо]?|товар|устройств|смартфон|телефон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(cleanQuery);
+        || wantsVisualImages(effectiveQuery)
+        || isGameTopic
+        || /(?:игр[аеуыо]?|товар|устройств|смартфон|телефон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(effectiveQuery);
     if ((isVisualSubjectQuery || citations.images.length > 0) && citations.images.length < 3) {
-        const imgs = await searchImagesUniversal(plannedQueries[0] || cleanQuery, {
+        const subjectForImg = extractSteamTargetTitle(effectiveQuery) || plannedQueries[0] || effectiveQuery;
+        const imgs = await searchImagesUniversal(plannedQueries[0] || subjectForImg, {
             limit: 8,
             existingImages: citations.images,
-            isGame: detectForumCategory(cleanQuery).category === "gaming" || /\b(?:игр[аеуыо]?|game|steam|itch\.io)\b/iu.test(cleanQuery)
+            isGame: isGameTopic
         });
         for (const img of imgs) citations.addImage(img);
         if (citations.images.length < 3) {
-            const altQuery = extractSteamTargetTitle(cleanQuery) || cleanQuery;
-            if (altQuery && altQuery.toLowerCase() !== String(plannedQueries[0] || "").toLowerCase()) {
-                const moreImgs = await searchImagesUniversal(altQuery, {
+            if (subjectForImg && subjectForImg.toLowerCase() !== String(plannedQueries[0] || "").toLowerCase()) {
+                const moreImgs = await searchImagesUniversal(subjectForImg, {
                     limit: 8,
                     existingImages: citations.images,
-                    isGame: detectForumCategory(cleanQuery).category === "gaming" || /\b(?:игр[аеуыо]?|game|steam|itch\.io)\b/iu.test(cleanQuery)
+                    isGame: isGameTopic
                 });
                 for (const img of moreImgs) citations.addImage(img);
             }
         }
     }
 
-    const sourceIntent = detectPrimarySourceIntent(cleanQuery);
+    const sourceIntent = detectPrimarySourceIntent(effectiveQuery);
     if (sourceIntent.wantsPrimarySource && citations.entries.length > 1) {
         const cleanEntries = citations.entries.filter((e) => !isAggregatorOrSeoCloneDomain(e.domain));
         if (cleanEntries.length > 0) {
@@ -584,7 +586,7 @@ export async function runDeepResearch(query, {
     const maxContextSources = cfg.mode === "deep" ? 12 : 8;
     const dossierBlocks = exported.sources.slice(0, maxContextSources).map((s, idx) => {
         const rawBody = s.pageExcerpt || s.snippet || "";
-        const conciseBody = extractRelevantExcerpts(rawBody, cleanQuery, cfg.mode === "deep" ? 2800 : 2200);
+        const conciseBody = extractRelevantExcerpts(rawBody, effectiveQuery, cfg.mode === "deep" ? 2800 : 2200);
         const dateLine = s.modifiedAt || s.publishedAt
             ? `Дата публикации/обновления: ${(s.modifiedAt || s.publishedAt).slice(0, 10)} (${s.freshnessStatus || "UNKNOWN"})`
             : "Дата публикации: не указана на странице";

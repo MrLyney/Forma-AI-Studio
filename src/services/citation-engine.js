@@ -432,8 +432,11 @@ const CITATION_STOP_WORDS = new Set([
     "save", "off", "on", "the", "and", "for", "with", "from", "game", "games", "free", "online",
     "play", "steam", "community", "store", "itch", "youtube", "wikipedia", "app", "wiki", "guide",
     "review", "reviews", "list", "official", "edition", "demo", "trailer", "gameplay", "news",
-    "игра", "игры", "игру", "обзор", "гайд", "отзывы", "купить", "скачать", "бесплатно", "онлайн",
-    "стим", "официальный", "список"
+    "photo", "photos", "image", "images", "screenshot", "screenshots", "conflict",
+    "игра", "игры", "игру", "игре", "играми", "обзор", "гайд", "отзывы", "купить", "скачать", "бесплатно", "онлайн",
+    "стим", "официальный", "список", "фото", "фотки", "фотографии", "картинки", "скриншоты", "скрины",
+    "прикрепи", "прикрепить", "боковой", "панели", "почитал", "почитать", "конфликт", "суть", "история",
+    "подробнее", "разработчик", "разработчики", "разработчиках", "выпуска", "выхода", "чтобы"
 ]);
 
 function extractDistinctEntityTokens(text) {
@@ -529,7 +532,7 @@ export function pruneExportToCitedAndSubject(replyText, exported, userQuery = ""
                     keptOldIndices.add(idx + 1);
                 }
             });
-            if (!keptOldIndices.size) {
+            if (!keptOldIndices.size && !queryTokens.length) {
                 sources.forEach((s, idx) => {
                     if (!isOpaqueRedirectWrapperUrl(s.url) || s.opened) keptOldIndices.add(idx + 1);
                 });
@@ -572,18 +575,20 @@ export function pruneExportToCitedAndSubject(replyText, exported, userQuery = ""
     });
     const prunedImages = filterExportedGalleryImages(candidateImages);
     if (prunedImages.length < 3) {
-        const subjectTokens = [...new Set(
-            prunedSources.flatMap((s) => extractDistinctEntityTokens(s.title || ""))
-        )];
+        const subjectTokens = [...new Set([
+            ...prunedSources.flatMap((s) => extractDistinctEntityTokens(s.title || "")),
+            ...extractDistinctEntityTokens(userQuery)
+        ])];
         for (const extraImg of filterExportedGalleryImages(images)) {
             if (prunedImages.length >= 6) break;
             if (!extraImg?.url || prunedImages.some((p) => p.url === extraImg.url)) continue;
             const imgAppId = extractSteamAppIdFromAnyUrl(extraImg.sourceUrl || extraImg.url);
             if (citedSteamAppIds.size >= 1 && imgAppId && !citedSteamAppIds.has(imgAppId)) continue;
             if (subjectTokens.length) {
-                const hay = `${extraImg.title || ""} ${extraImg.url || ""}`.toLowerCase();
+                const hay = `${extraImg.title || ""} ${extraImg.url || ""} ${extraImg.sourceUrl || ""}`.toLowerCase();
                 const hits = subjectTokens.filter((t) => matchesEntityTokenWithBoundary(hay, t)).length;
-                if (hits < Math.min(2, subjectTokens.length)) continue;
+                const need = subjectTokens.length >= 3 ? 2 : 1;
+                if (hits < need && (extraImg.confidence ?? 0) < 0.75) continue;
             } else if ((extraImg.confidence ?? 0) < 0.7) {
                 continue;
             }

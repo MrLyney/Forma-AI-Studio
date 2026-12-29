@@ -35,6 +35,7 @@ import {
 import { CitationRegistry, assessSourceFreshness, buildNumberedSourceChunks, normalizeAssistantOutputText, pruneExportToCitedAndSubject, runPostGenerationVerificationPass, validateClaims } from "../services/citation-engine.js";
 import { extractRelevantExcerpts } from "../services/browser-engine.js";
 import { RESEARCH_MODE_CONFIG, runDeepResearch } from "../services/deep-research.js";
+import { extractSteamTargetTitle, searchImagesUniversal } from "../services/image-search-engine.js";
 import { createResearchToolExecutor, RESEARCH_FUNCTION_DECLARATIONS } from "../services/research-tools.js";
 import {
     extractAttachmentContent,
@@ -2584,6 +2585,145 @@ app.post("/api/chats/:id/truncate", async (req, res) => {
     res.json({ chat: updatedChat });
 });
 
+function replaceMarkdownCodeBlock(markdown, { previousCode = "", nextCode = "", language = "", blockOrdinal = -1 } = {}) {
+    const src = String(markdown || "");
+    if (!src || typeof nextCode !== "string") return { text: src, replaced: false };
+    const eol = src.includes("\r\n") ? "\r\n" : "\n";
+    const normSrc = src.replace(/\r\n/g, "\n");
+    const lines = normSrc.split("\n");
+    const blocks = [];
+    let i = 0;
+    while (i < lines.length) {
+        const openMatch = lines[i].match(/^ {0,3}(`{3,}|~{3,})([^\n]*)$/);
+        if (!openMatch) {
+            i++;
+            continue;
+        }
+        const fenceChar = openMatch[1][0];
+        const fenceLen = openMatch[1].length;
+        const info = openMatch[2] || "";
+        const langTag = info.trim().split(/\s+/)[0].toLowerCase();
+        const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}\\s*$`);
+        let endIdx = lines.length;
+        let closed = false;
+        for (let j = i + 1; j < lines.length; j++) {
+            if (closeRe.test(lines[j])) {
+                endIdx = j;
+                closed = true;
+                break;
+            }
+        }
+        blocks.push({
+            startLine: i,
+            closeLine: closed ? endIdx : lines.length - 1,
+            fenceChar,
+            fenceLen,
+            info,
+            langTag,
+            body: lines.slice(i + 1, closed ? endIdx : lines.length).join("\n"),
+            closed
+        });
+        i = closed ? endIdx + 1 : lines.length;
+    }
+    if (!blocks.length) return { text: src, replaced: false };
+
+    const isCodeCardBlock = (b) => {
+        if (!b.body.trim()) return false;
+        if (b.langTag.startsWith("file:")) return false;
+        return !["mermaid", "chart", "steps", "timeline", "metric"].includes(b.langTag);
+    };
+    const cardBlocks = blocks.filter(isCodeCardBlock);
+    const prevNorm = String(previousCode || "").replace(/\r\n/g, "\n");
+    const prevTrim = prevNorm.trim();
+    let chosen = null;
+
+    if (prevTrim) {
+        const exactMatches = blocks.filter((b) => b.body === prevNorm || b.body.trim() === prevTrim);
+        if (exactMatches.length === 1) {
+            chosen = exactMatches[0];
+        } else if (exactMatches.length > 1) {
+            if (Number.isInteger(blockOrdinal) && blockOrdinal >= 0 && cardBlocks[blockOrdinal] && exactMatches.includes(cardBlocks[blockOrdinal])) {
+                chosen = cardBlocks[blockOrdinal];
+            } else {
+                chosen = exactMatches[0];
+            }
+        }
+    }
+    if (!chosen && Number.isInteger(blockOrdinal) && blockOrdinal >= 0 && cardBlocks[blockOrdinal]) {
+        const targetLang = String(language || "").toLowerCase();
+        const cand = cardBlocks[blockOrdinal];
+        if (!targetLang || !cand.langTag || cand.langTag === targetLang) {
+            chosen = cand;
+        }
+    }
+    if (!chosen) {
+        const targetLang = String(language || "").toLowerCase();
+        const langCards = targetLang ? cardBlocks.filter((b) => b.langTag === targetLang) : [];
+        if (langCards.length === 1) chosen = langCards[0];
+        else if (cardBlocks.length === 1) chosen = cardBlocks[0];
+    }
+    if (!chosen) return { text: src, replaced: false };
+
+    const cleanNext = nextCode.replace(/\r\n/g, "\n").replace(/\n+$/, "");
+    let neededFenceLen = Math.max(3, chosen.fenceLen);
+    const innerTicksRe = new RegExp(`^ {0,3}${chosen.fenceChar}{${neededFenceLen},}`, "gm");
+    const innerMatches = cleanNext.match(innerTicksRe);
+    if (innerMatches) {
+        const maxInner = Math.max(...innerMatches.map((m) => m.trim().length));
+        neededFenceLen = Math.max(neededFenceLen, maxInner + 1);
+    }
+    const fenceStr = chosen.fenceChar.repeat(neededFenceLen);
+    const replacementLines = [`${fenceStr}${chosen.info}`, cleanNext, fenceStr];
+    const nextLines = [
+        ...lines.slice(0, chosen.startLine),
+        ...replacementLines,
+        ...lines.slice(chosen.closeLine + 1)
+    ];
+    const joined = nextLines.join(eol);
+    return { text: joined, replaced: true };
+}
+
+app.patch("/api/chats/:id/code", async (req, res) => {
+    if (req.user.isGuest) return res.status(403).json({ error: "Сохранение кода доступно после входа в аккаунт." });
+    const chatId = req.params.id;
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    const messageIndex = Number(req.body?.messageIndex);
+    const nextCode = typeof req.body?.nextCode === "string" ? req.body.nextCode : null;
+    const previousCode = typeof req.body?.previousCode === "string" ? req.body.previousCode : "";
+    const language = typeof req.body?.language === "string" ? req.body.language.trim().slice(0, 32) : "";
+    const blockOrdinal = Number.isInteger(req.body?.blockOrdinal) ? req.body.blockOrdinal : -1;
+    if (!Number.isInteger(messageIndex) || messageIndex < 0 || nextCode === null || nextCode.length > 250_000) {
+        return res.status(400).json({ error: "Некорректные данные для обновления кода." });
+    }
+    let replacedFlag = false;
+    const updatedChat = await updateChats(req.user.id, (chats) => {
+        const chat = chats.find((item) => item.id === chatId);
+        const msg = chat?.messages?.[messageIndex];
+        if (!msg || msg.role !== "assistant") return null;
+        const patched = replaceMarkdownCodeBlock(msg.text || "", { previousCode, nextCode, language, blockOrdinal });
+        if (patched.replaced) {
+            msg.text = patched.text;
+            replacedFlag = true;
+        }
+        if (Array.isArray(msg.variants) && msg.variants.length) {
+            const activeIdx = Number.isInteger(msg.activeVariant) ? msg.activeVariant : 0;
+            const activeVar = msg.variants[activeIdx];
+            if (activeVar && typeof activeVar.text === "string") {
+                const patchedVar = replaceMarkdownCodeBlock(activeVar.text, { previousCode, nextCode, language, blockOrdinal });
+                if (patchedVar.replaced) {
+                    activeVar.text = patchedVar.text;
+                    replacedFlag = true;
+                }
+            }
+        }
+        if (!replacedFlag) return chat;
+        chat.updatedAt = Date.now();
+        return chat;
+    });
+    if (!updatedChat) return res.status(404).json({ error: "Диалог или сообщение не найдены." });
+    res.json({ chat: updatedChat, updated: replacedFlag });
+});
+
 app.patch("/api/chats/:id/variant", async (req, res) => {
     const chatId = req.params.id;
     if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
@@ -2963,17 +3103,18 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 requestedModel === "auto" ? llmService.getCachedAvailableModels() : Promise.resolve([])
             ]);
 
-            const queryIntents = detectQueryIntents(originalUserMessage);
+            const contextualUserQuery = contextualizeSearchQuery(originalUserMessage, currentChat.messages);
+            const queryIntents = detectQueryIntents(contextualUserQuery);
             const searchRequest = !imageOnly && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
             const effectiveResearchMode = req.user.isGuest
                 ? "quick"
                 : (requestedResearchMode !== "auto"
                     ? requestedResearchMode
                     : (searchDecision.suggestedDepth || "auto"));
-            const shoppingSearch = searchRequest && isShoppingSearch(originalUserMessage);
+            const shoppingSearch = searchRequest && isShoppingSearch(contextualUserQuery);
             const visualSearch = searchRequest && wantsVisualImages(originalUserMessage);
             const effectiveRequested = requestedModel || (prefModel === "auto" ? "auto" : fallbackModel);
-            const routing = llmService.selectOptimalResources(originalUserMessage, attachments, availableModels, fallbackModel, effectiveRequested, requestedStrength, showThinking, { shoppingSearch });
+            const routing = llmService.selectOptimalResources(contextualUserQuery, attachments, availableModels, fallbackModel, effectiveRequested, requestedStrength, showThinking, { shoppingSearch, searchRequest });
             requestModel = routing.model;
             const thinkingStrength = routing.thinkingStrength;
 
@@ -3001,19 +3142,17 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 + (adaptiveRoleAddon ? `\n\n${adaptiveRoleAddon}` : "")
                 + languageLockInstruction;
             const searchInstructions = searchRequest && !isContinuation
-                ? `\n\nУНИВЕРСАЛЬНЫЙ ИССЛЕДОВАТЕЛЬСКИЙ ДВИЖОК FORMA (Web Search, Browser Engine, URL Context, Function Calling, Citation & Verification Engine):
-Для этого запроса запущено исследование открытого интернета (поиск по Steam, Itch.io, App Store, Speedrun.com, CheapShark, Wikipedia, Wikidata, YouTube, форумам, новостям, GitHub, PDF и другим сайтам, а также чтение страниц и проверка утверждений).
-- СТРОГИЙ ЗАПРЕТ НА ВЫДУМКИ И ИМПРОВИЗАЦИЮ: отвечай ИСКЛЮЧИТЕЛЬНО по подтверждённым фактам из ИССЛЕДОВАТЕЛЬСКОГО ДОСЬЕ и результатов инструментов. КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО придумывать или угадывать жанр, геймплей, механики, визуальный стиль, разработчика, дату выхода, цены, статусы или «похожесть» по созвучию названия! Никогда не импровизируй при отсутствии фактов.
-- КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО отвечать шаблонными отговорками («у меня нет доступа к интернету/GitHub/SteamDB», «прямой доступ ограничен»).
-- Если пользователь ищет игру или проект по описанию или неточному/русифицированному названию («где красишься как хамелеон», «Меха Хамелеон», «Время семьи»): найди реальное точное название и его страницу в досье, чётко назови его, приложи ссылку [1] и объясни совпадение по фактам из источника.
-- Если в досье ЕСТЬ подтверждённые источники о продукте, игре или объекте (даже если реальное название слегка отличается написанием/опечаткой, например Mecha Chameleon → MECCHA CHAMELEON): уточни точное название из источника и дай полноценный структурированный разбор ТОЛЬКО по данным из досье (суть, механики, разработчик, издатель, жанры, дата релиза, платформы, языки, одноимённые/похожие проекты). Если какого-то поля нет в досье — честно напиши, что в найденных источниках оно не указано.
-- Если в досье и инструментах НЕТ подтверждённой информации: НЕ выдумывай ничего о проекте! Прямо ответь пользователю, что не удалось найти подтверждённую информацию, и попроси прикрепить ссылку на страницу игры в Steam (или другом официальном источнике).
-- Привязывай конкретные факты и цифры к источникам через индексы [1], [2] (они кликабельны в интерфейсе). Не выдумывай URL, даты, разработчиков или статистику.
-- ЕСЛИ ПОЛЬЗОВАТЕЛЬ ЗАДАЛ СРАЗУ НЕСКОЛЬКО ВОПРОСОВ (список/опрос): разбери КАЖДЫЙ вопрос по пунктам отдельно. Не смешивай факты и ссылки разных пунктов; если по какому-то пункту в досье нет свежих или подтверждённых данных — честно отметь «Не верифицировано / данных недостаточно» именно для этого пункта, не заполняя пробел старыми числами и домыслами.`
+                ? `\n\nУНИВЕРСАЛЬНЫЙ ИССЛЕДОВАТЕЛЬСКИЙ ДВИЖОК FORMA (Web Search, Browser Engine, Google Play, App Store, Steam, Wikipedia, Fandom, YouTube, форумы и новостные сайты):
+Для этого запроса запущено исследование открытого интернета. Работай на уровне современного Google Gemini / ChatGPT Search:
+- СТРОГО ПО ФАКТАМ + ПОЛНОЦЕННАЯ СТАТЬЯ: давай не сухую отписку в пару строк, а глубокий, связный, хорошо структурированный разбор/статью по материалам ИССЛЕДОВАТЕЛЬСКОГО ДОСЬЕ (суть, разработчики и издатель, дата релиза и этапы развития, платформы, ключевые механики, конфликты/критика и актуальный статус). Не придумывай несуществующие факты, цифры или URL — если какой-то мелкой детали нет в досье, спокойно сосредоточься на том, что подтверждено источниками, а при явном отсутствии ключевой цифры коротко отметь это без шаблонных отговорок.
+- КАТЕГОРИЧЕСКИ ЗАПРЕЩЕНО отвечать шаблонными отговорками («я прочитал найденные страницы, но не смог проверить ответ», «у меня нет доступа к интернету/сайтам», «прямой доступ ограничен»).
+- ПОДДЕРЖКА ВСЕХ ПЛАТФОРМ И ИГР: игры бывают не только в Steam, но и мобильные (Google Play, App Store — например Oxide: Survival Island, Catsbit Games / Hyperhug), консольные, браузерные и инди (itch.io). НИКОГДА не требуй «ссылку на Steam», если речь о мобильной или консольной игре.
+- Если пользователь ищет игру по описанию, неточному названию, транслиту или контексту диалога («про оксайд», «фото из игры», «Меха Хамелеон»): сопоставь точное название по досье и контексту диалога, чётко назови его и дай полноценную статью со ссылками [1], [2].
+- Привязывай важные факты к источникам через точечные индексы [1], [2] (максимум 2–3 ссылки на ответ, без спама [1][2][3]). При многовопросном списке разбери каждый пункт отдельно.`
                     + (visualSearch && !req.user.isGuest
-                        ? `\n\nПОЛЬЗОВАТЕЛЬ ПРОСИТ ФОТОГРАФИИ: ОБЯЗАТЕЛЬНО вставь 2–3 реальные иллюстрации прямо в ответ с помощью проверенных URL из раздела ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ (синтаксис ![Описание](https://...)) или через ![Точное название](forma-img:точное название объекта)! Если пользователь спрашивает «Фотографии?» после списка, подставь конкретные названия из предыдущего сообщения.`
+                        ? `\n\nПОЛЬЗОВАТЕЛЬ ПРОСИТ ФОТОГРАФИИ: ОБЯЗАТЕЛЬНО вставь 2–3 реальные иллюстрации прямо в ответ с помощью проверенных URL из раздела ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ (синтаксис ![Описание](https://...)) или через ![Точное название](forma-img:точное название объекта)!`
                         : (!req.user.isGuest
-                            ? `\n\nИЛЛЮСТРАЦИИ В ОТВЕТЕ: Если в разделе ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ есть подходящие по теме обложки, скриншоты или фотографии (игры, товары, люди, места, техника, блюда, животные, проекты), ОБЯЗАТЕЛЬНО встрой 1–2 из них прямо в нужные места ответа в формате Markdown ![Короткое описание](точный_URL_из_ПРОВЕРЕННЫЕ_ИЗОБРАЖЕНИЯ) или ![Короткое описание](forma-img:точное название).`
+                            ? `\n\nИЛЛЮСТРАЦИИ В ОТВЕТЕ: Если речь об игре, устройстве, месте, фильме или продукте и в ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ (или через forma-img:точное название) есть подходящие обложки или скриншоты — ОБЯЗАТЕЛЬНО встрой 1–2 из них в ответ в формате ![Короткое описание](https://...) чтобы читатель сразу видел визуал и мог открыть боковую панель.`
                             : ""))
                     + (shoppingSearch && !req.user.isGuest
                         ? `\n\nПосле краткого вывода добавь ровно один fenced-блок offers с корректным JSON-массивом предложений (до 8): [{"title":"...","price":"...","location":"...","description":"...","url":"...","imageUrl":"..."}]. Используй для url только URL страниц товаров, полученные из досье/поиска, а для imageUrl — только проверенные URI изображений; если точное изображение не найдено, опусти imageUrl. Не создавай URL и не включай товар, если его страница не подтверждает предложение. Если подходящих предложений нет, не добавляй offers-блок и объясни это обычным текстом.`
@@ -3241,24 +3380,19 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && !hasImages
                 && !/https?:\/\//i.test(originalUserMessage)
                 && (
-                    detectForumCategory(originalUserMessage).category === "gaming"
-                    || /\b(?:игр[аеуыо]?|steam|itch\.io|roblox|app\s*store|google\s*play)\b/iu.test(originalUserMessage)
+                    detectForumCategory(contextualUserQuery).category === "gaming"
+                    || /\b(?:игр[аеуыо]?|играми|steam|itch\.io|roblox|app\s*store|google\s*play)\b/iu.test(contextualUserQuery)
                 );
             const buildUnfoundLookupReply = () => isSpecificGameLookup
-                ? "Мне не удалось найти подтверждённую информацию об этой игре в открытых источниках (проверены Steam, itch.io, игровые каталоги и веб-поиск). Чтобы не использовать вымышленные данные и не импровизировать, я не буду строить догадки.\n\nМожете прикрепить ссылку на страничку игры в Steam (или другом источнике)? Я сразу открою её и разберу всю точную информацию."
+                ? "Мне не удалось найти подтверждённую информацию об этой игре в открытых источниках (проверены Google Play, App Store, Steam, itch.io, Wikipedia и веб-поиск). Чтобы не выдумывать детали, я не стану строить догадки.\n\nМожете уточнить точное название игры или прикрепить ссылку на неё (официальный сайт, Google Play, App Store или Steam)? Я сразу изучу страницу и подробно всё разберу."
                 : "Мне не удалось найти подтверждённую информацию по этому запросу в открытых источниках. Чтобы не выдумывать факты, я не буду импровизировать — можете прикрепить прямую ссылку или уточнить название?";
-            const unverifiedGameResearch = isSpecificGameLookup && (
-                (groundedResults.sources.length === 0 && citationRegistry.entries.length === 0)
-                || (
-                    researchResult.verification?.status === "UNCONFIRMED"
-                    && (researchResult.verification?.independentSourceCount || 0) === 0
-                    && !(researchResult.verification?.supportingSources?.length)
-                )
-            );
+            const unverifiedGameResearch = isSpecificGameLookup
+                && groundedResults.sources.length === 0
+                && citationRegistry.entries.length === 0;
             const forceDeterministicNoSourceReply = unverifiedGameResearch && !llmService.isGoogleSearchAllowed();
 
             let continuationCount = 0;
-            // Step A (temp 0.0, responseSchema) -> 0ms JS validateClaims() -> Step B Writer (temp 0.45)
+            // Step A (temp 0.0, responseSchema) -> 0ms JS validateClaims() -> Step B Writer
             let twoStageWriterUsed = false;
             if (clientAborted || res.destroyed || res.writableEnded) {
                 return res.end();
@@ -3270,64 +3404,67 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && citationRegistry.entries.length > 0
                 && typeof llmService.extractGroundedClaims === "function"
             ) {
-                const subQCount = decomposeSearchQuestions(contextualizeSearchQuery(originalUserMessage, currentChat.messages), { maxQuestions: 14 }).length;
-                const chunkPack = buildNumberedSourceChunks(citationRegistry.entries, originalUserMessage, {
+                const subQCount = decomposeSearchQuestions(contextualUserQuery, { maxQuestions: 14 }).length;
+                const chunkPack = buildNumberedSourceChunks(citationRegistry.entries, contextualUserQuery, {
                     maxSources: subQCount >= 2 ? Math.min(24, subQCount * 2) : (researchResult.mode === "deep" ? 12 : 8),
-                    maxChunkChars: 1600,
+                    maxChunkChars: 1800,
                     extractExcerptFn: extractRelevantExcerpts
                 });
                 if (chunkPack.formattedContext) {
                     const freshnessReport = assessSourceFreshness(chunkPack.orderedSources, originalUserMessage);
                     sendEvent("status", { task: "search", stage: "verifying", label: "Проверяю факты по первоисточникам…" });
                     const extracted = await llmService.extractGroundedClaims({
-                        message: originalUserMessage,
+                        message: contextualUserQuery,
                         formattedSources: chunkPack.formattedContext,
                         model: fallbackModel
                     });
                     recordGeminiUsageCall(1);
                     if (extracted) {
                         const validatedClaims = validateClaims(extracted.claims, chunkPack.sourcesMap);
-                        const sourceLegend = chunkPack.orderedSources
-                            .map((s) => `[${s.id}] ${s.title} (${s.domain} | date: ${s.resolvedDate || s.modifiedAt?.slice(0, 10) || s.publishedAt?.slice(0, 10) || "unknown"} | trust: ${s.trust} | freshness: ${s.freshness || "UNKNOWN"})\nURL: ${s.url}`)
-                            .join("\n");
-                        const imageLines = (groundedResults.images || []).slice(0, 6)
-                            .map((img, idx) => `[IMG ${idx + 1}] [${img.category || "photo"}] ${img.title}: ${img.url}`)
-                            .join("\n");
-                        const freshnessDirective = (freshnessReport.strictFreshnessRequired && !freshnessReport.hasFreshDatedSource)
-                            ? [
+                        // Keep raw opened dossier whenever Step A verbatim quote validator drops everything (e.g., cross-lingual pages or conceptual comparisons)
+                        if (validatedClaims.length > 0) {
+                            const sourceLegend = chunkPack.orderedSources
+                                .map((s) => `[${s.id}] ${s.title} (${s.domain} | date: ${s.resolvedDate || s.modifiedAt?.slice(0, 10) || s.publishedAt?.slice(0, 10) || "unknown"} | trust: ${s.trust} | freshness: ${s.freshness || "UNKNOWN"})\nURL: ${s.url}`)
+                                .join("\n");
+                            const imageLines = (groundedResults.images || []).slice(0, 6)
+                                .map((img, idx) => `[IMG ${idx + 1}] [${img.category || "photo"}] ${img.title}: ${img.url}`)
+                                .join("\n");
+                            const freshnessDirective = (freshnessReport.strictFreshnessRequired && !freshnessReport.hasFreshDatedSource)
+                                ? [
+                                    "",
+                                    `КРИТИЧЕСКАЯ ПРОВЕРКА СВЕЖЕСТИ НЕ ПРОЙДЕНА (самая свежая дата в источниках: ${freshnessReport.newestSourceDate || "не указана"}):`,
+                                    "НИ ОДИН найденный фрагмент не подтверждён свежей датой за запрошенный период.",
+                                    "СТРОГО ЗАПРЕЩЕНО уверенным тоном выдавать старые ставки, курсы, цены, версии или должности как актуальные «на сегодня» или ставить приблизительные «~» числа из памяти.",
+                                    "Обязательно начни ответ с пометки «⚠️ Не верифицировано по актуальности:» и приведи только факты с их реальной датой или честно перечисли missing_info."
+                                ].join("\n")
+                                : "";
+                            const writerPayload = [
+                                "ПРОВЕРЕННЫЕ ФАКТЫ (Шаг А) + ОПОРНЫЕ ВЫДЕРЖКИ ИЗ ПРОЧИТАННЫХ ИСТОЧНИКОВ:",
+                                "Используй подтверждённые факты ниже как точный фундамент (НЕ придумывай новые числа, версии или URL), и синтезируй целостный, развёрнутый, живой ответ с отсылками [1], [2].",
                                 "",
-                                `КРИТИЧЕСКАЯ ПРОВЕРКА СВЕЖЕСТИ НЕ ПРОЙДЕНА (самая свежая дата в источниках: ${freshnessReport.newestSourceDate || "не указана"}):`,
-                                "НИ ОДИН найденный фрагмент не подтверждён свежей датой за запрошенный период.",
-                                "СТРОГО ЗАПРЕЩЕНО уверенным тоном выдавать старые ставки, курсы, цены, версии или должности как актуальные «на сегодня» или ставить приблизительные «~» числа из памяти.",
-                                "Обязательно начни ответ с пометки «⚠️ Не верифицировано по актуальности:» и приведи только факты с их реальной датой или честно перечисли missing_info."
-                            ].join("\n")
-                            : "";
-                        const writerPayload = [
-                            "ПРОВЕРЕННЫЕ ФАКТЫ ДЛЯ ШАГА Б (сырые сниппеты отрезаны; СТРОГО ЗАПРЕЩЕНО добавлять новые числа, модели, версии, перки или URL, которых нет в этом списке):",
-                            "",
-                            "ИСТОЧНИКИ (индексы для ссылок [1], [2]):",
-                            sourceLegend,
-                            "",
-                            validatedClaims.length
-                                ? `ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ (JSON):\n${JSON.stringify(validatedClaims.map((c) => ({ index: c.sourceIndex, fact: c.fact, quote: c.exact_quote })), null, 2)}`
-                                : "ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ: 0 подтверждённых фактов прошло программную проверку цитат. Честно сообщи пользователю, каких именно подтверждённых данных не хватает в открытых источниках, и не выдумывай ответы из старой памяти.",
-                            freshnessDirective,
-                            extracted.missing_info?.length
-                                ? `\nНЕПОДТВЕРЖДЁННЫЕ / ОТСУТСТВУЮЩИЕ АСПЕКТЫ:\n- ${extracted.missing_info.join("\n- ")}`
-                                : "",
-                            imageLines ? `\nПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ:\n${imageLines}` : ""
-                        ].filter(Boolean).join("\n");
+                                "ИСТОЧНИКИ (индексы для ссылок [1], [2]):",
+                                sourceLegend,
+                                "",
+                                `ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ (JSON):\n${JSON.stringify(validatedClaims.map((c) => ({ index: c.sourceIndex, fact: c.fact, quote: c.exact_quote })), null, 2)}`,
+                                "",
+                                `КЛЮЧЕВЫЕ ФРАГМЕНТЫ ИСТОЧНИКОВ:\n${chunkPack.formattedContext.slice(0, 6500)}`,
+                                freshnessDirective,
+                                extracted.missing_info?.length
+                                    ? `\nДОПОЛНИТЕЛЬНО ОТМЕТИТЬ ЕСЛИ СПРОШЕНО (не найдено напрямую в цитатах):\n- ${extracted.missing_info.join("\n- ")}`
+                                    : "",
+                                imageLines ? `\nПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ:\n${imageLines}` : ""
+                            ].filter(Boolean).join("\n");
 
-                        // Replace raw researchResult context part in generationContents[last].parts
-                        const lastTurnParts = generationContents[generationContents.length - 1]?.parts;
-                        if (Array.isArray(lastTurnParts)) {
-                            const ctxIdx = researchResult.contextText
-                                ? lastTurnParts.findIndex((p) => p?.text === researchResult.contextText)
-                                : -1;
-                            if (ctxIdx >= 0) lastTurnParts[ctxIdx] = { text: writerPayload };
-                            else lastTurnParts.push({ text: writerPayload });
+                            const lastTurnParts = generationContents[generationContents.length - 1]?.parts;
+                            if (Array.isArray(lastTurnParts)) {
+                                const ctxIdx = researchResult.contextText
+                                    ? lastTurnParts.findIndex((p) => p?.text === researchResult.contextText)
+                                    : -1;
+                                if (ctxIdx >= 0) lastTurnParts[ctxIdx] = { text: writerPayload };
+                                else lastTurnParts.push({ text: writerPayload });
+                            }
+                            twoStageWriterUsed = true;
                         }
-                        twoStageWriterUsed = true;
                     }
                 }
             }
@@ -3366,8 +3503,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     contents: generationContents,
                     systemInstruction: requestSystemPrompt + (autoTitle ? titleInstruction : ""),
                     thinkingConfig: resolveThinkingConfig(targetModel, thinkingMode),
-                    useGoogleSearch: Boolean(!twoStageWriterUsed && useGoogleSearch && tryGoogleSearch),
-                    useUrlContext: Boolean(!twoStageWriterUsed && useUrlContext && tryUrlContext),
+                    useGoogleSearch: Boolean(useGoogleSearch && tryGoogleSearch),
+                    useUrlContext: Boolean(useUrlContext && tryUrlContext),
                     temperature: searchRequest ? 0.45 : 0.72
                 });
                 };
@@ -3627,16 +3764,34 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     reply = citationRegistry.sanitizeUnverifiedMarkdownUrls(reply, userTypedUrls, allowedImgs);
                 }
                 if (!hasImages && searchRequest && !isContinuation && !/!\[[^\]]*\]\(https?:\/\//i.test(reply)) {
+                    const isUnfoundReply = /не удалось найти подтверждённую информацию|прикрепить ссылку|уточнить название/iu.test(reply);
+                    const isGameVisualTopic = detectForumCategory(contextualUserQuery).category === "gaming"
+                        || /\b(?:игр[аеуыо]?|играми|steam|itch\.io|google\s*play|app\s*store|catsbit|facepunch)\b/iu.test(contextualUserQuery);
                     const isVisualTopic = visualSearch
                         || shoppingSearch
-                        || /(?:игр[аеуыо]?|steam|itch\.io|товар|купить|смартфон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(originalUserMessage);
-                    if (isVisualTopic) {
-                        const visualCandidates = citationRegistry.images.filter((img) =>
+                        || isGameVisualTopic
+                        || /(?:товар|купить|смартфон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(contextualUserQuery);
+                    if (isVisualTopic && !isUnfoundReply) {
+                        const isVisualCandidateOk = (img) => Boolean(
                             img?.url
                             && img.category !== "icon"
                             && img.category !== "logo"
                             && !/(?:favicon|s2\/favicons|tiny_image|brand-logo|site-logo|placeholder)/i.test(`${img.url} ${img.title || ""}`)
                         );
+                        let visualCandidates = citationRegistry.images.filter(isVisualCandidateOk);
+                        if (!visualCandidates.length) {
+                            const rescueSubject = extractSteamTargetTitle(contextualUserQuery) || contextualUserQuery.slice(0, 80);
+                            const rescueImgs = await searchImagesUniversal(rescueSubject, {
+                                limit: 6,
+                                existingImages: groundedResults.images,
+                                isGame: isGameVisualTopic
+                            }).catch(() => []);
+                            for (const rImg of rescueImgs) {
+                                citationRegistry.addImage(rImg);
+                                if (!groundedResults.images.some((x) => x.url === rImg.url)) groundedResults.images.push(rImg);
+                            }
+                            visualCandidates = citationRegistry.images.filter(isVisualCandidateOk);
+                        }
                         const injectCount = visualSearch ? 2 : 1;
                         const toInject = visualCandidates.slice(0, injectCount);
                         if (toInject.length) {
@@ -3682,12 +3837,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 maxImages: 12
             });
             const prunedExport = (searchRequest && !req.user.isGuest && !isContinuation)
-                ? pruneExportToCitedAndSubject(reply, rawCitationExport, originalUserMessage)
+                ? pruneExportToCitedAndSubject(reply, rawCitationExport, contextualUserQuery)
                 : { reply, searchResults: rawCitationExport };
             const postVerified = !req.user.isGuest && !isContinuation
                 ? runPostGenerationVerificationPass(prunedExport.reply, {
                     sources: prunedExport.searchResults.sources,
-                    userQuery: originalUserMessage,
+                    userQuery: contextualUserQuery,
                     isSearch: searchRequest,
                     skipGlobalFreshnessBanner: subQCountForGate >= 2
                 })
@@ -3709,7 +3864,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 const [drawerText, drawerExtras] = await Promise.all([
                     Promise.race([
                         llmService.generateSidePanelArticle({
-                            userMessage: originalUserMessage,
+                            userMessage: contextualUserQuery,
                             assistantReply: reply,
                             sources: finalCitationExport.sources,
                             language: responseLanguage
@@ -4641,7 +4796,7 @@ app.use((err, req, res, _next) => {
     }
 });
 
-export { app, authDatabase, updateChats, applyStopToChatMessages };
+export { app, authDatabase, updateChats, applyStopToChatMessages, replaceMarkdownCodeBlock };
 
 const isMainModule = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMainModule) {

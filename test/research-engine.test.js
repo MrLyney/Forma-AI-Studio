@@ -1991,7 +1991,7 @@ test("47. Surgical Canvas search/replace patches preserve untouched lines and ex
     assert.match(canvasAiSrc, /diff-hunk-sep/);
     assert.match(canvasAiSrc, /formatSingleLineCode/);
     assert.match(canvasAiSrc, /chatContext/);
-    assert.match(llmSrc, /SMART IMPROVISATION/);
+    assert.match(llmSrc, /DEEP INTENT & (?:CONSTRAINTS|SMART IMPROVISATION)/);
     assert.match(llmSrc, /thinkingBudget:\s*resolvedBudget/);
 });
 
@@ -2064,4 +2064,86 @@ test("48. Canvas AI free-form tagged patches, recovery retry on missed SEARCH, a
     ];
     const codeRoute = svc.selectOptimalResources("Сделай интерактивный компонент таймера на HTML", [], available, "gemini-3.5-flash-lite", "auto", "auto", true);
     assert.equal(codeRoute.model, "gemini-3.8-flash");
+});
+
+test("49. Canvas edits sync back into original Gemini message code block on client and server", async () => {
+    const { replaceMarkdownCodeBlock } = await import("../src/server/app.js");
+
+    const markdown = [
+        "Вот схема и два блока кода:",
+        "",
+        "```mermaid",
+        "graph TD; A-->B;",
+        "```",
+        "",
+        "```html",
+        "<div>Initial Card</div>",
+        "```",
+        "",
+        "```css",
+        ".card { color: red; }",
+        "```"
+    ].join("\n");
+
+    const firstPass = replaceMarkdownCodeBlock(markdown, {
+        previousCode: "<div>Initial Card</div>",
+        nextCode: "<div>Updated By Canvas AI</div>\n<button>Go</button>",
+        language: "html",
+        blockOrdinal: 0
+    });
+    assert.equal(firstPass.replaced, true);
+    assert.match(firstPass.text, /<div>Updated By Canvas AI<\/div>/);
+    assert.match(firstPass.text, /graph TD; A-->B;/);
+    assert.match(firstPass.text, /\.card \{ color: red; \}/);
+
+    const secondPass = replaceMarkdownCodeBlock(firstPass.text, {
+        previousCode: "<div>Updated By Canvas AI</div>\n<button>Go</button>",
+        nextCode: "<div>Round 2</div>\n```\nfence safe\n```",
+        language: "html",
+        blockOrdinal: 0
+    });
+    assert.equal(secondPass.replaced, true);
+    assert.match(secondPass.text, /````html/);
+    assert.match(secondPass.text, /<div>Round 2<\/div>/);
+
+    const clientSrc = await readFile(resolvePath("public/scripts/gemini-client.js"), "utf8");
+    const canvasAiSrc = await readFile(resolvePath("public/scripts/canvas-ai.js"), "utf8");
+    const appSrc = await readFile(resolvePath("src/server/app.js"), "utf8");
+    assert.match(clientSrc, /function syncOriginCodeBlock/);
+    assert.match(clientSrc, /panel\.setSource =/);
+    assert.match(clientSrc, /\/code`\s*,/);
+    assert.match(canvasAiSrc, /syncOrigin:\s*true/);
+    assert.match(appSrc, /app\.patch\("\/api\/chats\/:id\/code"/);
+});
+
+test("50. Follow-up game contextualization, gaming priority over coding, irrelevant YouTube/prune blocking, and non-Steam rescue", async () => {
+    const { detectForumCategory } = await import("../src/utils/web-search.js");
+    const hist = [
+        { role: "user", text: "Расскажи мне про оксайд подробнее. О разработчиках дате выпуска" },
+        { role: "assistant", text: "Основные сведения: Oxide: Survival Island разработана Catsbit Games (Android, iOS)." },
+        { role: "user", text: "Удали стиль общения заданый тебе" },
+        { role: "assistant", text: "Вернулся к стандартным ответам. Персональные инструкции удалены." }
+    ];
+    const resolvedFollowUp = contextualizeSearchQuery("Фото из игры прикрепи чтобы я из боковой панели почитал", hist);
+    assert.match(resolvedFollowUp, /Oxide:\s*Survival\s*Island/i);
+
+    const forumCat = detectForumCategory("Найди инфу по конфликту игр Oxide и Rust");
+    assert.equal(forumCat.category, "gaming");
+
+    const pruned = pruneExportToCitedAndSubject(
+        "К сожалению, точных совпадений не найдено.",
+        {
+            sources: [{ id: 1, title: "Erica | Релизный трейлер | PS4", domain: "youtube.com", url: "https://www.youtube.com/watch?v=abc123def45" }],
+            images: [],
+            claims: []
+        },
+        "Oxide: Survival Island — Фото из игры прикрепи"
+    );
+    assert.equal(pruned.searchResults.sources.length, 0);
+
+    const appSrc = await readFile(resolvePath("src/server/app.js"), "utf8");
+    const wsSrc = await readFile(resolvePath("src/utils/web-search.js"), "utf8");
+    assert.match(wsSrc, /export async function searchGooglePlayApps/);
+    assert.match(appSrc, /if \(validatedClaims\.length > 0\)/);
+    assert.match(appSrc, /isGameVisualTopic/);
 });

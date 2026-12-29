@@ -1,6 +1,6 @@
 import { createBrowserEngine, decodeGoogleNewsUrlFast, decodeHtmlEntities, normalizeIsoDate } from "../services/browser-engine.js";
 import { assessFreshness, canonicalizeSourceUrl, CitationRegistry, classifySourceType, extractSourceDateIso, isOpaqueRedirectWrapperUrl, isStrictFreshnessQuery } from "../services/citation-engine.js";
-import { consonantSkeleton, extractSteamTargetTitle, isGenericOrIrrelevantImage, matchesTokenCrossScript, scoreImageRelevance, searchImagesUniversal, searchSteamAssets, searchWikimediaImages } from "../services/image-search-engine.js";
+import { computeTitleMatchScore, consonantSkeleton, extractSteamTargetTitle, isGenericOrIrrelevantImage, matchesTokenCrossScript, scoreImageRelevance, searchImagesUniversal, searchSteamAssets, searchWikimediaImages } from "../services/image-search-engine.js";
 import { isSafePublicHostname, safeGroundingUrl, safePublicUrl, sanitizeUntrustedWebText } from "../services/security-guard.js";
 
 export { isSafePublicHostname, safeGroundingUrl, safePublicUrl };
@@ -272,13 +272,19 @@ export async function searchWikipediaSnippets(query, limit = 3) {
     if (!clean) return { sources: [], images: [] };
     const sources = [];
     const images = [];
-    for (const lang of ["ru", "en"]) {
+    const cleanTokens = extractQueryTokens([clean]);
+    const searchVariants = [clean];
+    const compactTerm = cleanTokens.slice(0, 4).join(" ").trim();
+    if (compactTerm && compactTerm.toLowerCase() !== clean.toLowerCase()) {
+        searchVariants.push(compactTerm);
+    }
+    const fetchWikiTerm = async (term, lang) => {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3000);
         try {
-            const url = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(clean)}&gsrlimit=${limit}&prop=extracts|pageimages|info&inprop=url&explaintext=1&exchars=1800&piprop=thumbnail|original&pithumbsize=960&format=json&origin=*`;
+            const url = `https://${lang}.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(term)}&gsrlimit=${limit}&prop=extracts|pageimages|info&inprop=url&explaintext=1&exchars=1800&piprop=thumbnail|original&pithumbsize=960&format=json&origin=*`;
             const resp = await fetch(url, { signal: controller.signal });
-            if (!resp.ok) continue;
+            if (!resp.ok) return;
             const data = await resp.json().catch(() => null);
             const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
             for (const p of pages) {
@@ -297,7 +303,7 @@ export async function searchWikipediaSnippets(query, limit = 3) {
                 const imgUrl = safeGroundingUrl(p?.thumbnail?.source || p?.original?.source || "");
                 if (imgUrl && !/\.svg$/i.test(imgUrl) && !images.some((i) => i.url === imgUrl)) {
                     images.push({
-                        title: String(p.title || clean).slice(0, 180),
+                        title: String(p.title || term).slice(0, 180),
                         domain: "upload.wikimedia.org",
                         url: imgUrl,
                         category: "photo",
@@ -310,6 +316,10 @@ export async function searchWikipediaSnippets(query, limit = 3) {
         } finally {
             clearTimeout(timer);
         }
+    };
+    await Promise.all([fetchWikiTerm(searchVariants[0], "ru"), fetchWikiTerm(searchVariants[0], "en")]);
+    if (!sources.length && searchVariants[1]) {
+        await Promise.all([fetchWikiTerm(searchVariants[1], "ru"), fetchWikiTerm(searchVariants[1], "en")]);
     }
     return { sources, images };
 }
@@ -594,15 +604,19 @@ export function getConfiguredOptionalProviders() {
 }
 
 const SEARCH_STOP_WORDS = new Set([
-    "как", "что", "где", "кто", "чем", "или", "для", "про", "при", "без", "над", "под", "об", "по",
-    "это", "этот", "эта", "эти", "мой", "моя", "моё", "твой", "наш", "ваш", "все", "всё", "вся",
-    "найди", "найти", "поищи", "поиск", "покажи", "дай", "скажи", "расскажи", "объясни", "подробнее",
-    "игра", "игре", "игры", "игру", "игрой", "обзор", "гайд", "сравни",
+    "как", "что", "где", "кто", "чем", "или", "для", "про", "при", "без", "над", "под", "об", "по", "из", "игр", "между",
+    "это", "этот", "эта", "эти", "мой", "моя", "моё", "твой", "наш", "ваш", "все", "всё", "вся", "такое", "такой", "такая",
+    "найди", "найти", "поищи", "поиск", "покажи", "дай", "скажи", "расскажи", "объясни", "подробнее", "опиши", "прикрепи", "прикрепить",
+    "почитал", "почитать", "чтобы", "боковой", "панели", "панель", "фото", "фотка", "фотки", "фотографии", "фотографию",
+    "скриншот", "скриншоты", "скрины", "картинка", "картинки", "картинку", "превью", "обложка", "обложку",
+    "игра", "игре", "игры", "игру", "игрой", "играми", "обзор", "гайд", "сравни", "конфликт", "суть", "история",
+    "разработчик", "разработчики", "разработчиках", "разработчике", "дата", "дате", "выхода", "выпуска", "релиз", "релиза",
     "интернет", "интернете", "интернету", "сети", "онлайн", "сайт", "сайтах", "ссылка",
     "ссылки", "источник", "источники", "инфа", "инфу", "информация", "информацию",
     "актуальные", "актуальная", "актуальную", "пожалуйста", "правда", "честно", "сам", "используя",
-    "the", "and", "for", "with", "from", "about", "what", "how", "find", "search", "look", "game",
-    "info", "information", "overview", "wiki", "links", "sources", "online", "internet", "price", "specs", "цена", "цены"
+    "the", "and", "for", "with", "from", "about", "what", "how", "find", "search", "look", "game", "games",
+    "info", "information", "overview", "wiki", "links", "sources", "online", "internet", "price", "specs", "цена", "цены",
+    "photos", "photo", "images", "image", "screenshots", "screenshot", "conflict"
 ]);
 
 const GENERIC_PLATFORM_ROOTS = new Set([
@@ -614,7 +628,7 @@ const GENERIC_PLATFORM_ROOTS = new Set([
 export function buildCleanSearchQueries(rawQuery) {
     const cleaned = String(rawQuery || "")
         .replace(/https?:\/\/\S+/gi, " ")
-        .replace(/(?:\bне+не+\b|\bинфу\b|\bинфа\b|\bпожалуйста\b|\bподскажи\b|\bрасскажи\b|\bобъясни\b|\bпомоги\b|\bсделай\b|\bможешь\b|\bты\s+знаешь\b|\bзнаешь\b|\bподробнее\b|\bвообще\b|\bнайди\b|\bнайти\b|\bпоищи\b|\bпоиски\b|\bпоиск\b|в\s+интернете|по\s+интернету|в\s+сети|\bонлайн\b|покажи\s+источники|дай\s+ссылки|дай\s+источники|\bисточники\b|\bссылки\b|\bактуальные\b|\bактуальную\b|\bинформацию\b|\bкакие\s+бывают\b|\bчто\s+такое\b|\bчто\s+(?:ты\s+)?(?:знаешь|можешь)\b|\bкак\s+выбрать\b|(?:^|\s)(?:о|об|по|про)\s+(?:игр[еуы]|ней|н[её]м)(?=\s|$|[?!.,])|\b(?:игр[аеуыо]?|такой|такая)\b)/giu, " ")
+        .replace(/(?:в\s+боков\p{L}*\s+панел\p{L}*|из\s+боков\p{L}*\s+панел\p{L}*|чтобы\s+я\s+(?:почитал|посмотрел)|вс[её]\s+вс[её]\s+вс[её]|и\s+т\.?\s*д\.?|\bне+не+\b|\bинфу\b|\bинфа\b|\bпожалуйста\b|\bподскажи\b|\bрасскажи\b|\bопиши\b|\bобъясни\b|\bпомоги\b|\bсделай\b|\bможешь\b|\bприкреп\p{L}*\b|\bпочита\p{L}*\b|\bты\s+знаешь\b|\bзнаешь\b|\bподробнее\b|\bвообще\b|\bнайди\b|\bнайти\b|\bпоищи\b|\bпоиски\b|\bпоиск\b|в\s+интернете|по\s+интернету|в\s+сети|\bонлайн\b|покажи\s+источники|дай\s+ссылки|дай\s+источники|\bисточники\b|\bссылки\b|\bактуальные\b|\bактуальную\b|\bинформацию\b|\bкакие\s+бывают\b|\bчто\s+такое\b|\bчто\s+(?:ты\s+)?(?:знаешь|можешь)\b|\bкак\s+выбрать\b|(?:^|\s)(?:о|об|по|про|из|между)\s+(?:игр[еуыа]|играми|ней|н[её]м)(?=\s|$|[?!.,])|\b(?:игр[аеуыо]?|играми|такой|такая|фото\p{L}*|скриншот\p{L}*|скрины|картинк\p{L}*)\b)/giu, " ")
         .replace(/[?!.,;:()«»"']+/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -902,6 +916,10 @@ export function isForumDomain(domainOrUrl) {
 
 export function detectForumCategory(message) {
     const clean = String(message || "");
+    const hasProgrammingSignal = /(?:\b(?:cargo|crate|compiler|syntax|traceback|stack\s*trace|npm|pip|webpack|vite|express|react|sql|docker|kubernetes)\b|компилятор|синтаксис|функци[яюи]\s+в\s+коде|ошибк\p{L}*\s+компиляц)/iu.test(clean);
+    if (!hasProgrammingSignal && FORUM_DIRECTORY.gaming.pattern.test(clean)) {
+        return { category: "gaming", ...FORUM_DIRECTORY.gaming };
+    }
     for (const [category, entry] of Object.entries(FORUM_DIRECTORY)) {
         if (category === "general") continue;
         if (entry.pattern.test(clean)) {
@@ -1066,11 +1084,12 @@ export async function searchDuckDuckGoLite(query, limit = 8) {
 
 export async function searchItchIo(query, limit = 5) {
     const clean = String(query || "")
-        .replace(/\b(?:игра|игры|игру|игре|обзор|гайд|game|steam|review)\b/giu, "")
+        .replace(/\b(?:игра|игры|игру|игре|играми|обзор|гайд|конфликт|история|фото|фотки|скриншоты|подробнее|суть|разработчик|выпуска|выхода|прикрепи|почитал|game|steam|review|conflict)\b/giu, "")
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 100);
     if (clean.length < 2) return [];
+    const subjTokens = extractQueryTokens([clean]);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3800);
     try {
@@ -1098,6 +1117,13 @@ export async function searchItchIo(query, limit = 5) {
             const altTitle = !rawInner ? (/\balt="([^"]+)"/i.exec(linkMatch[2] || "")?.[1] || /\balt="([^"]+)"/i.exec(block)?.[1] || "") : "";
             const title = decodeHtmlEntities(rawInner || altTitle).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
             if (!url || !title || items.some((i) => i.url === url)) continue;
+            if (subjTokens.length) {
+                const hay = title.toLowerCase();
+                const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
+                const tokenMatched = subjTokens.some((t) => matchesTokenCrossScript(t, hay, haySkels));
+                const titleScore = computeTitleMatchScore(clean, title);
+                if (!tokenMatched && titleScore < 0.45) continue;
+            }
             const desc = decodeHtmlEntities((/class="[^"]*game_text[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block)?.[1] || "").replace(/<[^>]+>/g, " ")).trim();
             const author = decodeHtmlEntities((/class="[^"]*game_author[^"]*"[^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i.exec(block)?.[1] || "").replace(/<[^>]+>/g, " ")).trim();
             const genre = decodeHtmlEntities((/class="[^"]*game_genre[^"]*"[^>]*>([\s\S]*?)<\/div>/i.exec(block)?.[1] || "").replace(/<[^>]+>/g, " ")).trim();
@@ -1123,37 +1149,154 @@ export async function searchItchIo(query, limit = 5) {
     }
 }
 
+function upgradeAppStoreImageUrl(raw = "") {
+    const clean = safeGroundingUrl(raw);
+    if (!clean) return "";
+    return clean.replace(/\/\d{2,4}x\d{2,4}bb\.(jpg|png|webp)$/i, "/1280x720bb.$1");
+}
+
 export async function searchAppleAppStore(query, limit = 3) {
-    const clean = String(query || "").replace(/\b(?:игра|игру|скачать|обзор|game|mobile|ios|android)\b/giu, "").trim().slice(0, 90);
+    const clean = String(query || "").replace(/\b(?:игра|игру|игры|игре|скачать|обзор|фото|скриншоты|конфликт|подробнее|game|mobile|ios|android)\b/giu, "").replace(/\s+/g, " ").trim().slice(0, 90);
     if (clean.length < 2) return [];
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
     try {
-        const resp = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&entity=software&limit=${limit}`, { signal: controller.signal });
+        const resp = await fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(clean)}&entity=software&limit=${Math.max(limit, 5)}`, { signal: controller.signal });
         if (!resp.ok) return [];
         const data = await resp.json().catch(() => null);
-        return (data?.results || []).slice(0, limit).map((app) => {
+        const subjTokens = extractQueryTokens([clean]);
+        const mapped = (data?.results || []).map((app) => {
             const url = canonicalizeSourceUrl(app.trackViewUrl);
             if (!url) return null;
+            const matchScore = computeTitleMatchScore(clean, app.trackName || "");
+            const hay = `${app.trackName || ""} ${app.artistName || ""}`.toLowerCase();
+            const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
+            const hasSubjectToken = !subjTokens.length || subjTokens.some((t) => matchesTokenCrossScript(t, hay, haySkels));
+            if (!hasSubjectToken && matchScore < 0.45) return null;
+            const hiResScreens = [
+                ...(Array.isArray(app.screenshotUrls) ? app.screenshotUrls : []),
+                ...(Array.isArray(app.ipadScreenshotUrls) ? app.ipadScreenshotUrls : [])
+            ].slice(0, 4).map((u, idx) => ({
+                url: upgradeAppStoreImageUrl(u),
+                title: `${app.trackName} — скриншот App Store #${idx + 1}`,
+                domain: "apps.apple.com",
+                sourceUrl: url,
+                category: "screenshot",
+                confidence: Number(Math.max(0.75, matchScore).toFixed(2))
+            })).filter((x) => x.url);
+            const primaryImg = hiResScreens[0]?.url || upgradeAppStoreImageUrl(app.artworkUrl512 || app.artworkUrl100 || "");
             const excerpt = sanitizeUntrustedWebText([
                 `App Store: ${app.trackName} | Разработчик: ${app.artistName || "?"}`,
                 `Жанр: ${app.primaryGenreName || ""} | Цена: ${app.formattedPrice || "Бесплатно"}`,
                 typeof app.averageUserRating === "number" ? `Рейтинг: ${app.averageUserRating.toFixed(1)}/5 (${app.userRatingCount || 0} оценок)` : "",
                 app.releaseDate ? `Дата выхода: ${String(app.releaseDate).slice(0, 10)}` : "",
-                app.description ? `Описание: ${app.description.slice(0, 1200)}` : ""
-            ].filter(Boolean).join("\n"), 1800);
+                app.description ? `Описание: ${app.description.slice(0, 1400)}` : ""
+            ].filter(Boolean).join("\n"), 2200);
             return {
-                title: `${app.trackName} — App Store`,
-                domain: "apps.apple.com",
-                url,
-                sourceType: "gaming",
-                publishedAt: normalizeIsoDate(app.currentVersionReleaseDate || app.releaseDate || ""),
-                opened: false,
-                imageUrl: safeGroundingUrl(app.screenshotUrls?.[0] || app.artworkUrl512 || app.artworkUrl100 || ""),
-                snippet: excerpt.slice(0, 400),
-                pageExcerpt: excerpt
+                score: matchScore,
+                record: {
+                    title: `${app.trackName} — App Store`,
+                    domain: "apps.apple.com",
+                    url,
+                    sourceType: "gaming",
+                    publishedAt: normalizeIsoDate(app.currentVersionReleaseDate || app.releaseDate || ""),
+                    opened: true,
+                    imageUrl: primaryImg,
+                    extraImages: hiResScreens,
+                    snippet: excerpt.slice(0, 420),
+                    pageExcerpt: excerpt
+                }
             };
-        }).filter(Boolean);
+        }).filter(Boolean).sort((a, b) => b.score - a.score);
+        if (!mapped.length) return [];
+        const topScore = mapped[0].score;
+        return mapped
+            .filter((x, idx) => idx === 0 || (topScore < 0.7 && x.score >= 0.45) || x.score >= 0.68)
+            .slice(0, limit)
+            .map((x) => x.record);
+    } catch {
+        return [];
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+export async function searchGooglePlayApps(query, limit = 2) {
+    const clean = String(query || "").replace(/\b(?:игра|игру|игры|игре|скачать|обзор|фото|скриншоты|конфликт|подробнее|game|mobile|ios|android)\b/giu, "").replace(/\s+/g, " ").trim().slice(0, 90);
+    if (clean.length < 2) return [];
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+        const resp = await fetch(`https://play.google.com/store/search?q=${encodeURIComponent(clean)}&c=apps&hl=ru&gl=US`, {
+            signal: controller.signal,
+            headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                "Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"
+            }
+        });
+        if (!resp.ok) return [];
+        const html = await resp.text();
+        const pkgIds = [];
+        for (const m of html.matchAll(/\/store\/apps\/details\?id=([a-zA-Z0-9_.-]{4,90})/g)) {
+            const pkg = m[1];
+            if (!pkgIds.includes(pkg)) pkgIds.push(pkg);
+            if (pkgIds.length >= 4) break;
+        }
+        if (!pkgIds.length) return [];
+        const subjTokens = extractQueryTokens([clean]);
+        const openedCards = await Promise.all(pkgIds.slice(0, 2).map(async (pkgId) => {
+            const appUrl = `https://play.google.com/store/apps/details?id=${encodeURIComponent(pkgId)}&hl=ru`;
+            const page = await defaultBrowserEngine.openUrl(appUrl, { query: clean, maxExcerptChars: 3400 }).catch(() => null);
+            if (!page?.ok) return null;
+            const titleClean = String(page.title || "").replace(/^Приложения в Google Play\s*[–-]\s*/i, "").trim();
+            const hay = `${titleClean} ${pkgId}`.toLowerCase();
+            const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
+            const hits = subjTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
+            const titleScore = computeTitleMatchScore(clean, titleClean);
+            if (subjTokens.length && hits === 0 && titleScore < 0.45) return null;
+            const seenBasePlay = new Set();
+            const cleanPlayImgs = [];
+            for (let idx = 0; idx < (page.images || []).length; idx++) {
+                const rawUrl = String(page.images[idx]?.url || "");
+                if (!rawUrl || /=s0-br30\b/i.test(rawUrl)) continue;
+                const baseKey = rawUrl.split("=")[0];
+                if (!baseKey || seenBasePlay.has(baseKey)) continue;
+                seenBasePlay.add(baseKey);
+                const hdUrl = rawUrl.includes("play-lh.googleusercontent.com")
+                    ? `${baseKey}=w1280-h720`
+                    : rawUrl;
+                const safeUrl = safeGroundingUrl(hdUrl);
+                if (!safeUrl) continue;
+                cleanPlayImgs.push({
+                    url: safeUrl,
+                    title: `${titleClean || clean} — скриншот Google Play #${cleanPlayImgs.length + 1}`,
+                    domain: "play.google.com",
+                    sourceUrl: appUrl,
+                    category: cleanPlayImgs.length === 0 ? "cover" : "screenshot",
+                    confidence: 0.9
+                });
+                if (cleanPlayImgs.length >= 4) break;
+            }
+            return {
+                score: Math.max(titleScore, hits > 0 ? 0.6 : 0),
+                record: {
+                    title: `${titleClean || pkgId} — Google Play`,
+                    domain: "play.google.com",
+                    url: appUrl,
+                    sourceType: "gaming",
+                    opened: true,
+                    imageUrl: cleanPlayImgs[0]?.url || "",
+                    extraImages: cleanPlayImgs,
+                    snippet: String(page.excerpt || "").slice(0, 420),
+                    pageExcerpt: page.excerpt || page.text || ""
+                }
+            };
+        }));
+        return openedCards
+            .filter(Boolean)
+            .sort((a, b) => b.score - a.score)
+            .slice(0, limit)
+            .map((x) => x.record);
     } catch {
         return [];
     } finally {
@@ -1297,12 +1440,15 @@ export async function searchDuckDuckGoHtml(query, limit = 6) {
 
 export async function searchYouTubeVideos(query, limit = 5, originalMessage = "") {
     const clean = String(query || "")
-        .replace(/\b(?:поищи|найди|инфу|информацию|о|об|последнем|последний|недавно|вышел|выпуск|видео|ролик|кратко|перескажи|на\s+youtube|на\s+ютуб[е]?|декабр\p{L}*|январ\p{L}*|феврал\p{L}*|март\p{L}*|апрел\p{L}*|ма[йя]|июн\p{L}*|июл\p{L}*|август\p{L}*|сентябр\p{L}*|октябр\p{L}*|ноябр\p{L}*|202\d)\b/giu, " ")
+        .replace(/(?:в\s+боков\p{L}*\s+панел\p{L}*|из\s+боков\p{L}*\s+панел\p{L}*|чтобы\s+я\s+почита\p{L}*|из\s+игры|по\s+игре|про\s+игру)/giu, " ")
+        .replace(/\b(?:поищи|найди|инфу|информацию|о|об|последнем|последний|недавно|вышел|выпуск|видео|ролик|кратко|перескажи|прикрепи|прикрепить|почитал|почитать|фото|фотки|скриншоты|подробнее|суть|история|конфликт|разработчик|разработчики|разработчиках|выпуска|выхода|на\s+youtube|на\s+ютуб[е]?|игр[аеуы]?|game|games|review|info|декабр\p{L}*|январ\p{L}*|феврал\p{L}*|март\p{L}*|апрел\p{L}*|ма[йя]|июн\p{L}*|июл\p{L}*|август\p{L}*|сентябр\p{L}*|октябр\p{L}*|ноябр\p{L}*|202\d)\b/giu, " ")
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 140);
     const searchTerm = clean.length >= 2 ? clean : String(query || "").trim().slice(0, 140);
     if (!searchTerm) return [];
+    const subjTokens = extractQueryTokens([searchTerm]);
+    if (!subjTokens.length) return [];
     const sortByDate = /(?:последн|недавн|свеж|нов\w*\s+(?:видео|выпуск|ролик))/iu.test(`${query || ""} ${originalMessage || ""}`);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
@@ -1327,7 +1473,19 @@ export async function searchYouTubeVideos(query, limit = 5, originalMessage = ""
         const renderers = [];
         for (const sec of sections) {
             for (const c of sec?.itemSectionRenderer?.contents || []) {
-                if (c?.videoRenderer?.videoId) renderers.push(c.videoRenderer);
+                const v = c?.videoRenderer;
+                if (!v?.videoId) continue;
+                const vTitle = v.title?.runs?.map((r) => r.text).join("") || "";
+                const vSnip = v.detailedMetadataSnippets?.[0]?.snippetText?.runs?.map((r) => r.text).join("") || "";
+                const hay = `${vTitle} ${vSnip}`.toLowerCase();
+                const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
+                const hits = subjTokens.filter((t) => {
+                    const stem = t.length >= 6 ? t.slice(0, -1) : t;
+                    return hay.includes(stem) || matchesTokenCrossScript(t, hay, haySkels);
+                }).length;
+                const minReq = subjTokens.length >= 3 ? 2 : 1;
+                if (hits < minReq) continue;
+                renderers.push(v);
             }
         }
         results = renderers.slice(0, limit).map((v) => {
@@ -1760,30 +1918,64 @@ function setCachedSearchPass(cacheKey, value, ttlMs) {
 /**
  * Attaches the primary topic/entity from recent conversation history when the user sends a short or anaphoric follow-up.
  */
+const ENTITY_IGNORE_TITLES = new Set([
+    "ai", "gpt", "chatgpt", "claude", "gemini", "forma", "rust", "unity", "android", "ios", "steam", "youtube", "wikipedia",
+    "pc", "ps4", "ps5", "xbox", "mobile", "mmo", "rpg", "action", "survival", "app store", "google play", "itch.io",
+    "основные сведения", "игровой процесс", "технические и общие данные", "особенности проекта", "примечание",
+    "суть конфликта", "сходства и претензии", "социальный аспект", "техническое состояние", "система серверов"
+]);
+
+/**
+ * Attaches the primary topic/entity from recent conversation history when the user sends a short or anaphoric follow-up.
+ */
 export function contextualizeSearchQuery(query = "", recentHistory = []) {
     const clean = String(query || "").trim();
     if (!clean || !Array.isArray(recentHistory) || !recentHistory.length) return clean;
     if (/https?:\/\//i.test(clean) || extractGitHubRepoSlugs(clean).length > 0) return clean;
 
-    const hasPronounOrFollowUp = /(?:^|\s)(?:он|она|оно|они|его|её|ее|их|ней|нём|нем|нему|туда|там|оттуда|этой|этот|этого|предыдущ\p{L}*|а\s+(?:сколько|когда|где|как|что|поч[её]м|на\s+202\d)|фото+граф\p{L}*[?!]*|it|its|that\s+(?:game|app|model|phone|one)|how\s+much\s+is\s+it)(?:\s|$|[?!.,])/iu.test(clean);
+    const hasLatinTitleNow = /\b[A-Z][a-zA-Z0-9:_-]{2,}/.test(clean);
+    const hasPronounOrFollowUp = /(?:^|\s)(?:он|она|оно|они|его|её|ее|их|ней|нём|нем|нему|туда|там|оттуда|этой|этот|этого|предыдущ\p{L}*|а\s+(?:сколько|когда|где|как|что|поч[её]м|на\s+202\d)|фото+граф\p{L}*|фотк\p{L}*|скриншот\p{L}*|скрины|картинк\p{L}*|из\s+игр\p{L}*|по\s+игр\p{L}*|про\s+игр\p{L}*|между\s+игр\p{L}*|этой\s+игр\p{L}*|конфликт\p{L}*|разработчик\p{L}*|дата\s+выхода|дате\s+выпуска|сюжет|боков\p{L}*\s+панел\p{L}*|подробне[ей]?|it|its|that\s+(?:game|app|model|phone|one)|the\s+game|how\s+much\s+is\s+it)(?:\s|$|[?!.,])/iu.test(clean);
     const wordCount = clean.split(/\s+/).filter(Boolean).length;
     if (!hasPronounOrFollowUp && wordCount >= 5) return clean;
+    if (hasLatinTitleNow && wordCount >= 4 && !/(?:^|\s)(?:его|её|их|ней|этой|this|that)(?:\s|$|[?!.,])/iu.test(clean)) return clean;
 
-    const recentSlice = recentHistory.slice(-4).reverse();
+    const isStyleMetaPrompt = (txt) => /(?:удали\s+стиль|убери\s+стиль|смени\s+стиль|вернись\s+к\s+стандарт|персональн\p{L}*\s+инструкц\p{L}*\s+удален|пиши\s+(?:короче|проще|подробнее))/iu.test(txt);
+
+    const recentSlice = recentHistory.slice(-10).reverse();
+    let fallbackUserTopic = "";
     for (const msg of recentSlice) {
         const txt = String(msg?.text || "").trim();
-        if (!txt || txt === clean) continue;
-        // Look for quoted title, bold markdown title, GitHub slug, or capitalized multi-word entity
-        const boldOrQuoted = /\*\*([^*\n]{2,55})\*\*|[«"“]([^»"”\n]{2,55})[»"”]/.exec(txt);
+        if (!txt || txt === clean || isStyleMetaPrompt(txt)) continue;
+
         const slug = extractGitHubRepoSlugs(txt)[0];
-        const capEntity = /\b([A-Z][a-zA-Z0-9_-]{2,}(?:\s+[A-Z0-9][a-zA-Z0-9_-]{1,}){0,3})\b/.exec(txt);
-        const candidate = slug || (boldOrQuoted?.[1] || boldOrQuoted?.[2] || "").trim() || (capEntity?.[1] || "").trim();
+        if (slug) return `${slug} — ${clean}`.slice(0, 220);
+
+        // Prefer clear game/product titles with optional subtitle (`Oxide: Survival Island`), then bold/quoted titles
+        const colonTitleMatch = /\b([A-Z][a-zA-Z0-9_-]{1,}(?:\s+[A-Z0-9][a-zA-Z0-9_-]*)*\s*:\s*[A-Z0-9][a-zA-Z0-9_-]*(?:\s+[A-Z0-9][a-zA-Z0-9_-]*){0,4})\b/.exec(txt);
+        const capMatches = [...txt.matchAll(/\b([A-Z][a-zA-Z0-9_-]{2,}(?:\s+[A-Z0-9][a-zA-Z0-9_-]{1,}){0,3})\b/g)]
+            .map((m) => m[1].trim())
+            .filter((c) => !ENTITY_IGNORE_TITLES.has(c.toLowerCase()));
+        const boldOrQuotedAll = [...txt.matchAll(/\*\*([^*\n]{2,55})\*\*|[«"“]([^»"”\n]{2,55})[»"”]/g)]
+            .map((m) => (m[1] || m[2] || "").trim())
+            .filter((c) => c.length >= 3 && !ENTITY_IGNORE_TITLES.has(c.toLowerCase()));
+
+        const candidate = (colonTitleMatch?.[1] && !ENTITY_IGNORE_TITLES.has(colonTitleMatch[1].toLowerCase()) ? colonTitleMatch[1].trim() : "")
+            || capMatches[0]
+            || boldOrQuotedAll.find((b) => /[A-Za-z]/.test(b))
+            || "";
+
         if (candidate && candidate.length >= 3 && !clean.toLowerCase().includes(candidate.toLowerCase())) {
             return `${candidate} — ${clean}`.slice(0, 220);
         }
-        if (msg.role === "user" && txt.length >= 6 && txt.length <= 120) {
-            return `${txt} | ${clean}`.slice(0, 220);
+        if (!fallbackUserTopic && msg.role === "user" && txt.length >= 4 && txt.length <= 140) {
+            const cleanedTopic = buildCleanSearchQueries(txt)[0];
+            if (cleanedTopic && cleanedTopic.length >= 3 && !clean.toLowerCase().includes(cleanedTopic.toLowerCase())) {
+                fallbackUserTopic = cleanedTopic;
+            }
         }
+    }
+    if (fallbackUserTopic) {
+        return `${fallbackUserTopic} — ${clean}`.slice(0, 220);
     }
     return clean;
 }
@@ -1905,7 +2097,7 @@ export async function runUniversalSearchPass(query, {
     const isTimeSensitive = /(?:новост|сегодня|недавн|последн|сейчас|текущ|актуальн|новинк|202[56]|цена|курс|погода|топ|чарт|верси|рейтинг|ставк|бюджет|зарплат|минимум|тренер)/iu.test(combinedContext);
     const isGitHubQuery = repoSlugs.length > 0 || /\b(?:github|repo|репозитор|библиотек|sdk|npm|open\s*source)\b/iu.test(combinedContext);
     const isNodeLtsQuery = /\bnode\.?js\b/i.test(combinedContext) && /(?:lts|eol|верси|релиз|поддержк)/iu.test(combinedContext);
-    const isGameQuery = /\b(?:игр[аеуы]?|steam|стим\p{L}*|steamdb|патч|dlc|cs2|dota|gta|minecraft|game)\b/iu.test(combinedContext);
+    const isGameQuery = /\b(?:игр[аеуы]?|играми|гейм\p{L}*|steam|стим\p{L}*|steamdb|патч|dlc|cs2|dota|gta|minecraft|oxide|catsbit|facepunch|game|gaming|google\s*play|app\s*store|itch\.io|mobile\s*survival)\b/iu.test(combinedContext);
     const isSteamChartsQuery = /(?:steam|стим\p{L}*|steamdb)/iu.test(combinedContext) && /(?:чарт|топ|онлайн|популярн|лидер|новинк|свеж|релиз|игр|chart|most\s*played|new\s*releases)/iu.test(combinedContext);
     const isYouTubeQuery = /(?:youtube|ютуб|видео|выпуск|ролик|блогер|канал|стрим|трейлер|подкаст|топлес)/iu.test(combinedContext);
     const isCryptoQuery = /(?:биткоин|btc|эфир|eth|solana|sol|крипт|coinmarketcap|coingecko)/iu.test(combinedContext);
@@ -1920,7 +2112,7 @@ export async function runUniversalSearchPass(query, {
     const selfHostedProviders = optionalProviders.filter((p) => p.id === "searxng");
     const quotaOptionalProviders = optionalProviders.filter((p) => p.id !== "searxng");
     const queriedDomains = ["duckduckgo.com"];
-    const looksLikeIndieOrSteam = isGameQuery || /steam|itch\.io|sgthale|roblox|gameplay|wiki/i.test(queries.join(" ")) || /игр|steam|обзор|релиз/iu.test(queries.join(" "));
+    const looksLikeIndieOrSteam = isGameQuery || /steam|itch\.io|sgthale|roblox|gameplay|wiki|google\s*play|app\s*store|survival/i.test(queries.join(" ")) || /игр|steam|обзор|релиз/iu.test(queries.join(" "));
     const ddgPrimaryQuery = selfHostedProviders.length ? primary : (/[a-z]/i.test(secondary) ? secondary : primary);
     const wikiQuery = secondary && /[a-z]/i.test(secondary) ? secondary : primary;
     const cleanSubject = extractSteamTargetTitle(originalMessage || primary) || primary;
@@ -1930,7 +2122,7 @@ export async function runUniversalSearchPass(query, {
     const primaryTasks = [
         searchDuckDuckGoLite(ddgPrimaryQuery, shoppingSearch ? 10 : limitPerProvider),
         searchBingRss(primary, limitPerProvider, { news: false }),
-        searchWikipediaSnippets(primary, 3),
+        searchWikipediaSnippets(cleanSubject || primary, 3),
         searchWikidataEntities(catalogSubject, 3),
         ...selfHostedProviders.slice(0, 1).map((p) => {
             queriedDomains.push("searxng");
@@ -1940,7 +2132,7 @@ export async function runUniversalSearchPass(query, {
         isNewsQuery ? searchGoogleNewsRss(wikiQuery, 5) : Promise.resolve([]),
         isScienceQuery ? searchAcademicPapers(wikiQuery, 4) : Promise.resolve([]),
         (isYouTubeQuery || looksLikeIndieOrSteam) ? searchYouTubeVideos(catalogSubject, 3, originalMessage || clean) : Promise.resolve([]),
-        isGitHubQuery ? searchGitHubRepos(wikiQuery, 4) : Promise.resolve([]),
+        (isGitHubQuery && !isGameQuery) ? searchGitHubRepos(wikiQuery, 4) : Promise.resolve([]),
         ...repoSlugs.slice(0, 2).map((slug) => fetchGitHubRepoReleaseBundle(slug)),
         isNodeLtsQuery ? fetchNodeJsLtsSchedule() : Promise.resolve(null),
         ...inferredHosts.slice(0, 2).map((h) => searchDuckDuckGoLite(`${primary} site:${h}`, 4)),
@@ -1948,6 +2140,7 @@ export async function runUniversalSearchPass(query, {
         looksLikeIndieOrSteam ? searchItchIo(catalogSubject, 4) : Promise.resolve([]),
         looksLikeIndieOrSteam ? searchSpeedrunGames(catalogSubject, 3) : Promise.resolve([]),
         looksLikeIndieOrSteam ? searchAppleAppStore(catalogSubject, 2) : Promise.resolve([]),
+        looksLikeIndieOrSteam ? searchGooglePlayApps(catalogSubject, 2) : Promise.resolve([]),
         looksLikeIndieOrSteam ? searchCheapSharkGames(catalogSubject, 2) : Promise.resolve([]),
         isSteamChartsQuery ? fetchSteamLiveCharts() : Promise.resolve(null),
         isCryptoQuery ? fetchCryptoLiveMarkets() : Promise.resolve(null),
@@ -1956,9 +2149,14 @@ export async function runUniversalSearchPass(query, {
 
     if (wantsForumOpinions || forumProfile.category !== "general") {
         const seQuery = secondary && /[a-z]/i.test(secondary) ? secondary : primary;
-        primaryTasks.push(searchStackExchange(seQuery, forumProfile.seSite, 4));
+        const allowTechForums = !isGameQuery || ["coding", "hardware"].includes(forumProfile.category);
+        if (allowTechForums && (!isGameQuery || forumProfile.seSite === "gaming")) {
+            primaryTasks.push(searchStackExchange(seQuery, forumProfile.seSite, 4));
+        } else {
+            primaryTasks.push(Promise.resolve([]));
+        }
         primaryTasks.push(searchRedditJson(seQuery, 4));
-        if (["coding", "hardware"].includes(forumProfile.category)) {
+        if (["coding", "hardware"].includes(forumProfile.category) && !isGameQuery) {
             primaryTasks.push(searchHackerNews(seQuery, 4));
         }
     }
@@ -1986,7 +2184,7 @@ export async function runUniversalSearchPass(query, {
     const nodeLtsLive = afterGh[ghSlugCount];
     const authorityHits = afterGh.slice(ghSlugCount + 1, ghSlugCount + 1 + authorityCount).flat();
     const afterAuthority = afterGh.slice(ghSlugCount + 1 + authorityCount);
-    const [steamResults, itchResults, speedrunHits, appStoreHits, cheapSharkHits, steamChartsLive, cryptoLive, fxLive, ...forumArrays] = afterAuthority;
+    const [steamResults, itchResults, speedrunHits, appStoreHits, googlePlayHits, cheapSharkHits, steamChartsLive, cryptoLive, fxLive, ...forumArrays] = afterAuthority;
     const forumHits = forumArrays.flat();
 
     // Resolve top 2 Google News RSS wrapper links via Playwright/HTTP redirect into genuine opened articles when news is requested
@@ -2015,7 +2213,7 @@ export async function runUniversalSearchPass(query, {
 
     // 2. Fallback / Scoped Forum Threads + Local Playwright Chrome SERP + Quota-saving Optional Providers
     let secondaryHits = [];
-    const initialPool = [...ddgPrimary, ...bingPrimary, ...optionalHits, ...authorityHits, ...bingNews, ...googleNews, ...resolvedGoogleNews, ...academicHits, ...itchResults, ...speedrunHits, ...appStoreHits, ...cheapSharkHits, ...forumHits, ...wikiResults.sources, ...wikidataResults, ...ghResults, ...ghSlugBundles];
+    const initialPool = [...ddgPrimary, ...bingPrimary, ...optionalHits, ...authorityHits, ...bingNews, ...googleNews, ...resolvedGoogleNews, ...academicHits, ...itchResults, ...speedrunHits, ...appStoreHits, ...googlePlayHits, ...cheapSharkHits, ...forumHits, ...wikiResults.sources, ...wikidataResults, ...ghResults, ...ghSlugBundles];
     const strongInitialHits = initialPool.filter((item) => scoreSearchResult(item, tokens, { isTimeSensitive, queryContext: combinedContext }) > 0);
     if (strongInitialHits.length < 3) {
         const extraTasks = [];
@@ -2054,7 +2252,17 @@ export async function runUniversalSearchPass(query, {
         const added = registry.addSource(item);
         if (added) scored.push({ item: added, score: 100 });
     }
-    for (const item of [...authorityHits, ...optionalHits, ...appStoreHits, ...ytResults, ...ddgPrimary, ...secondaryHits, ...itchResults, ...speedrunHits, ...cheapSharkHits, ...wikidataResults, ...academicHits, ...bingNews, ...googleNews, ...forumHits, ...bingPrimary, ...wikiResults.sources, ...ghResults]) {
+    const isSurvivalGameContext = /(?:survival\s+island|catsbit|hyperhug|playoxide|оксайд|конфликт\s+игр|mobile\s+survival|app\s*store|google\s*play)/iu.test(combinedContext);
+    for (const item of [...authorityHits, ...optionalHits, ...googlePlayHits, ...appStoreHits, ...ytResults, ...ddgPrimary, ...secondaryHits, ...itchResults, ...speedrunHits, ...cheapSharkHits, ...wikidataResults, ...academicHits, ...bingNews, ...googleNews, ...forumHits, ...bingPrimary, ...wikiResults.sources, ...ghResults]) {
+        // When user asks about mobile/console game vs Rust conflict (not Rust server plugin mods), skip modding framework pages & unrelated itch.io noise
+        const itemHay = `${item.title || ""} ${item.url || ""} ${item.snippet || ""}`.toLowerCase();
+        if (isSurvivalGameContext && /(?:oxidemod\.org|umod\.org|rust\s+game\s+extension|modding\s+framework)/i.test(itemHay)) {
+            continue;
+        }
+        if (item.domain?.endsWith("itch.io") && cleanTokens.length >= 2) {
+            const titleHitCount = cleanTokens.filter((t) => item.title?.toLowerCase().includes(t.length >= 6 ? t.slice(0, -1) : t)).length;
+            if (titleHitCount < 1 && computeTitleMatchScore(cleanSubject, item.title || "") < 0.5) continue;
+        }
         const primaryScore = scoreSearchResult(item, activeTokens, { isTimeSensitive, queryContext: combinedContext });
         const plannedScore = (isDescriptiveSearch && tokens.length)
             ? scoreSearchResult(item, tokens, { isTimeSensitive, queryContext: combinedContext })
@@ -2065,7 +2273,8 @@ export async function runUniversalSearchPass(query, {
         if (added) {
             const isForum = added.sourceType === "forum" || isForumDomain(added.url);
             const isCatalog = ["gaming", "encyclopedia", "video", "repository", "official"].includes(added.sourceType);
-            scored.push({ item: added, score: s + (isCatalog ? 4 : 0) + (isForum && wantsForumOpinions ? 4 : 0) });
+            const survivalBoost = (isSurvivalGameContext && /(?:survival\s+island|catsbit|hyperhug|playoxide|facepunch)/i.test(itemHay)) ? 8 : 0;
+            scored.push({ item: added, score: s + survivalBoost + (isCatalog ? 4 : 0) + (isForum && wantsForumOpinions ? 4 : 0) });
         }
     }
 
@@ -2074,8 +2283,12 @@ export async function runUniversalSearchPass(query, {
 
     const wikiRelevantImages = (wikiResults?.images || []).filter((img) => {
         const hay = `${img.title || ""} ${img.url || ""}`.toLowerCase();
-        return tokens.some((t) => t.length >= 3 && hay.includes(t));
+        return activeTokens.some((t) => t.length >= 3 && hay.includes(t));
     });
+    const storeScreenshots = [
+        ...googlePlayHits.flatMap((g) => g?.extraImages || []),
+        ...appStoreHits.flatMap((a) => a?.extraImages || [])
+    ].filter((im) => im?.url);
     const ytTrailerAssets = rankedSources
         .filter((s) => s?.sourceType === "video" && s?.embedUrl && s?.imageUrl)
         .slice(0, 2)
@@ -2091,7 +2304,7 @@ export async function runUniversalSearchPass(query, {
 
     const finalPassResult = {
         sources: rankedSources,
-        images: [...(steamResults?.images || []), ...ytTrailerAssets, ...wikiRelevantImages],
+        images: [...(steamResults?.images || []), ...storeScreenshots, ...ytTrailerAssets, ...wikiRelevantImages],
         queriedDomains: [...new Set([
             ...queriedDomains,
             ...rankedSources.slice(0, 6).map((s) => s.domain).filter(Boolean)
@@ -2194,7 +2407,7 @@ export async function enrichGroundingWithPagePreviews(groundedResults, limit = 8
                 });
             }
         }
-        const ctxTokens = String(queryContext || "").toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+        const ctxTokens = String(queryContext || "").toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2 && !SEARCH_STOP_WORDS.has(t));
         const isNoisyHost = /(?:discord\.com|discordapp\.com|helpshift\.com|reddit\.com|redd\.it|t\.me|vk\.com|steamcommunity\.com|youtube\.com|youtu\.be)/i.test(source.domain || "");
         const hasSteamRich = groundedResults.images.filter((x) => /steamstatic\.com|wikimedia\.org/i.test(x?.url || "")).length >= 2;
         if (!isNoisyHost && !hasSteamRich) {
@@ -2205,7 +2418,7 @@ export async function enrichGroundingWithPagePreviews(groundedResults, limit = 8
                     domain: source.domain,
                     sourceUrl: source.url
                 };
-                if (ctxTokens.length && scoreImageRelevance(candidate, ctxTokens, "any") <= 0) continue;
+                if (ctxTokens.length && scoreImageRelevance(candidate, ctxTokens, "any", `${source.title || ""} ${source.domain || ""}`) <= 0) continue;
                 if (groundedResults.images.length < 16 && !groundedResults.images.some((x) => x.url === img.url)) {
                     groundedResults.images.push(candidate);
                 }

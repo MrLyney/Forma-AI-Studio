@@ -464,14 +464,14 @@ export function createLlmService({
         requestedModel,
         requestedStrength,
         showThinking = false,
-        { shoppingSearch = false } = {}
+        { shoppingSearch = false, searchRequest = false } = {}
     ) {
         const text = String(message || "").trim();
         const hasFiles = Array.isArray(attachments) && attachments.length > 0;
         const hasRichOrMultiFiles = hasFiles && (attachments.length > 1 || attachments.some((a) => a.kind === "pdf" || a.kind === "image" || (a.text && a.text.length > 3500)));
         const isComplexEngineering = /(?:\b(?:architect|architecture|algorithm|optimize|refactor|benchmark|security|concurrency|async|sql|regex|compiler|proof|theorem|debug|stack\s*trace)\b|архитектур|оптимиз|рефактор|алгоритм|доказательств|уязвимост|многопоточ|база\s+данных|спроектируй|подробн\p{L}*\s+разб|пошагов\p{L}*\s+план)/iu.test(text);
         const isCodeTask = /```|<[a-z][\s\S]*>|(?:\b(?:function|class|const|let|import|def|SELECT|CREATE|public|int\s+main|html|css|canvas|svg|component|modal|animation|responsive|widget)\b|код|скрипт|программ|в[её]рст|анимац|канвас|интерфейс|кнопк|форм|таблиц|график|api\b|express|react|python|c\+\+|rust|java|typescript|sql)/iu.test(text);
-        const isSimple = !hasFiles && text.length <= 55 && !isComplexEngineering && !isCodeTask && !shoppingSearch;
+        const isSimple = !hasFiles && !searchRequest && text.length <= 55 && !isComplexEngineering && !isCodeTask && !shoppingSearch;
 
         let tier = "medium";
         let reason = "Сбалансированный режим";
@@ -484,9 +484,9 @@ export function createLlmService({
         } else if (hasRichOrMultiFiles || isComplexEngineering || text.length > 480) {
             tier = hasRichOrMultiFiles || text.length > 900 ? "extra_high" : "high";
             reason = "Сложная техническая задача — усиленный анализ";
-        } else if (isCodeTask || shoppingSearch || text.length > 160) {
-            tier = "medium";
-            reason = "Код / исследование — оптимальный баланс";
+        } else if (searchRequest || isCodeTask || shoppingSearch || text.length > 160) {
+            tier = (searchRequest && /(?:подробн|вс[её]\s+вс[её]|конфликт|сравни|история|детальн|анализ|explain\s+in\s+detail)/iu.test(text)) ? "high" : "medium";
+            reason = searchRequest ? "Веб-исследование и синтез источников" : "Код / исследование — оптимальный баланс";
         }
 
         const finalStrength = requestedStrength === "auto" ? tier : (requestedStrength || "medium");
@@ -628,7 +628,7 @@ ${historySnippet ? `Контекст:\n${historySnippet}\n` : ""}Запрос: "
             const now = new Date();
             const enMonthYear = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
             const historySnippet = Array.isArray(recentHistory) && recentHistory.length
-                ? recentHistory.slice(-4).map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").slice(0, 160)}`).join("\n")
+                ? recentHistory.slice(-8).map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").slice(0, 180)}`).join("\n")
                 : "";
             const response = await runWithKeyPool((c) => c.models.generateContent({
                 model: defaultModel,
@@ -637,12 +637,12 @@ ${historySnippet ? `Контекст:\n${historySnippet}\n` : ""}Запрос: "
 - directions: 1-3 ключевых направления проверки фактов
 - queries: ${mode === "deep" ? "3-4" : "2-3"} точных поисковых запроса.
 ВАЖНЫЕ ПРАВИЛА ДЛЯ ЗАПРОСОВ:
-1. Если пользователь написал название на русском, с опечаткой, смысловым переводом или транслитом ("Фемили тайм", "Время семьи", "Меха Хамелеон", "Роб ран", "Дбд", "Пик") — ОБЯЗАТЕЛЬНО сгенерируй 1) ОРИГИНАЛЬНОЕ английское/латинское название + "Steam" (например: "Family Time Steam", "Meccha Chameleon Steam", "ROB RUN Steam") И 2) при необходимости смысловой перевод / транслит. Не оставляй только кириллицу.
-2. Если пользователь ИЩЕТ ИГРУ ПО ОПИСАНИЮ (без точного названия: "игра где красишь тело и прячешься", "игра про волчью семью и волчат") — сгенерируй:
-   - англоязычные поисковые запросы из ключевых механик + "game Steam" (например: "hide and seek paint body camouflage game Steam", "wolf family colony survival game Steam"),
-   - а если уверен в подходящей реальной игре — также запрос с её точным названием + "Steam".
-3. Если пользователь уточняет про НОВЫЙ объект (например, после вопроса про ROB RUN спрашивает "Фемили тайм?") — учитывай лишь тип объекта (игра), но НЕ смешивай старое и новое название в одном запросе!
-4. Убирай лишние вводные слова ("ненене", "расскажи", "инфу", "что ты знаешь").
+1. Если пользователь написал неполный запрос («фото из игры», «поподробнее о ней», «кто разработчик», «суть конфликта») — ОБЯЗАТЕЛЬНО возьми конкретное название игры/объекта из контекста диалога и включи его в каждый запрос!
+2. Если пользователь написал название на русском, с опечаткой или транслитом («оксайд», «Фемили тайм», «Меха Хамелеон», «Роб ран») — ОБЯЗАТЕЛЬНО сгенерируй:
+   - точное оригинальное английское название + контекст (для ПК-игр можно «game Steam», а для мобильных/мультиплатформенных игр как Oxide: Survival Island — пиши «Oxide Survival Island game», «Oxide Survival Island Catsbit», «Oxide Survival Island google play OR wiki» без навязывания Steam!),
+   - при необходимости запрос про разработчика/дату выхода/конфликт/историю на английском и русском.
+3. Если пользователь ИЩЕТ ИГРУ ПО ОПИСАНИЮ (без точного названия): сгенерируй англоязычные запросы по ключевым механикам + "game" и предполагаемое название.
+4. Убирай лишние вводные слова ("ненене", "расскажи", "инфу", "прикрепи", "боковой панели", "почитал", "что ты знаешь").
 ${historySnippet ? `Контекст:\n${historySnippet}\n` : ""}Запрос: "${String(message || "").slice(0, 360)}"
 Ответь строго JSON: {"directions":["..."],"queries":["..."]}`,
                 config: { temperature: 0.1, maxOutputTokens: 260, responseMimeType: "application/json" }
@@ -960,14 +960,24 @@ ${digest.slice(0, 7200)}
 5. Не загромождай текст ссылками: ставь суммарно не более 2–3 инлайновых ссылок ([1], [2], [3]) на ВСЮ статью (никогда не ставь [1] в конце каждого пункта списка и не лепи несколько ссылок подряд [1][2]). Не вставляй Markdown-картинки (![...]) внутрь текста — галерея уже показана сверху над статьёй.
 6. Жёсткий гейт на цитаты и дубли: запрещено выдумывать прямые цитаты в кавычках, \`\`\`text-блоки «под документацию» или цифры, которых нет в источниках; не дублируй абзацы и не смешивай разные проекты.`;
 
-            const response = await runWithKeyPool((c) => c.models.generateContent({
-                model: defaultModel,
-                contents: promptText,
-                config: {
-                    temperature: 0.38,
-                    maxOutputTokens: 1800
+            const panelModels = [defaultModel, ...getFallbackModels(defaultModel)]
+                .filter((m, idx, arr) => m && arr.indexOf(m) === idx && !unavailableModels.has(m));
+            let response = null;
+            for (const pModel of panelModels) {
+                try {
+                    response = await runWithKeyPool((c) => c.models.generateContent({
+                        model: pModel,
+                        contents: promptText,
+                        config: {
+                            temperature: 0.38,
+                            maxOutputTokens: 1800
+                        }
+                    }));
+                    if (String(response?.text || "").trim()) break;
+                } catch (mErr) {
+                    markModelFailure(pModel, String(mErr?.message || ""));
                 }
-            }));
+            }
             const out = String(response?.text || "").replace(/!\[[^\]]*\]\([^)]+\)/g, "").trim();
             return out.slice(0, 9000);
         } catch (err) {

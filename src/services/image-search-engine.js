@@ -113,13 +113,16 @@ export function computeTitleMatchScore(queryTitle, candidateTitle) {
 const STEAM_FILLER_WORDS = new Set([
     "дай", "покажи", "найди", "поищи", "инфу", "информацию", "есть", "ли", "существует",
     "какой", "какая", "какое", "appid", "app", "id", "картинка", "картинку", "картинки",
-    "превью", "обложка", "обложку", "баннер", "иконка", "иконку", "логотип", "фото",
-    "скрины", "скриншот", "скриншоты", "новинка", "новинки", "игра", "игры", "игру", "игре",
-    "расскажи", "можешь", "ненене", "не", "ней", "этой", "обзор", "пожалуйста", "что",
+    "превью", "обложка", "обложку", "баннер", "иконка", "иконку", "логотип", "фото", "фотка", "фотки", "фотографии", "фотографию",
+    "скрины", "скриншот", "скриншоты", "новинка", "новинки", "игра", "игры", "игру", "игре", "играми",
+    "расскажи", "опиши", "можешь", "ненене", "не", "ней", "этой", "обзор", "пожалуйста", "что", "чтобы", "я",
+    "боковой", "боковую", "панель", "панели", "почитал", "почитать", "прикрепи", "прикрепить",
+    "конфликт", "суть", "история", "подробнее", "разработчик", "разработчики", "разработчиках", "дате", "выпуска", "выхода",
     "ты", "знаешь", "может", "быть", "вышла", "выйдет", "дата", "релиза", "релиз",
-    "интернет", "интернете", "сети", "стим", "стиме", "steam", "game", "preview",
-    "cover", "banner", "icon", "screenshot", "image", "release", "date", "review",
-    "и", "у", "в", "на", "о", "об", "про", "для", "неё", "нее", "него", "её", "ее", "его", "к", "по", "из"
+    "интернет", "интернете", "сети", "стим", "стиме", "steam", "game", "games", "preview",
+    "cover", "banner", "icon", "screenshot", "screenshots", "image", "images", "photo", "photos",
+    "release", "date", "review", "conflict", "history", "between", "about",
+    "и", "у", "в", "на", "о", "об", "про", "для", "неё", "нее", "него", "её", "ее", "его", "к", "по", "из", "между", "всё", "все"
 ]);
 
 export function extractSteamTargetTitle(rawQuery) {
@@ -494,76 +497,94 @@ export function matchesTokenCrossScript(token, haystack, haySkeletonTokens = nul
 
 export async function searchBingImages(query, { limit = 6, fetchImpl = fetch } = {}) {
     const clean = String(query || "")
-        .replace(/\b(?:фотографи\p{L}*|фото|картинк\p{L}*|изображен\p{L}*|покажи|найди|дай|превью)\b/giu, " ")
+        .replace(/(?:боков\p{L}*\s+панел\p{L}*|чтобы\s+я\s+.*|из\s+игры|по\s+игре|про\s+игру)/giu, " ")
+        .replace(/\b(?:фотографи\p{L}*|фото|фотки|фотка|картинк\p{L}*|изображен\p{L}*|скриншот\p{L}*|скрины|покажи|найди|дай|прикрепи|прикрепить|почитал|почитать|превью|пожалуйста)\b/giu, " ")
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 120);
     if (clean.length < 2) return [];
-    const queryTokens = clean.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
-    try {
-        const resp = await fetchImpl(
-            `https://www.bing.com/images/search?q=${encodeURIComponent(clean)}&qft=+filterui:imagesize-large&FORM=IRFLTR`,
-            {
-                signal: controller.signal,
-                headers: {
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                    "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"
+    const IMAGE_NOISE_TOKENS = new Set(["game", "игра", "игры", "игру", "игре", "конфликт", "история", "обзор", "суть", "подробнее", "разработчик", "разработчики", "дата", "выхода", "выпуска"]);
+    const rawTokens = clean.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+    const subjectTokens = rawTokens.filter((t) => !IMAGE_NOISE_TOKENS.has(t));
+    const queryTokens = subjectTokens.length ? subjectTokens : rawTokens;
+
+    const runBingImageFetch = async (useLargeFilter) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        try {
+            const qft = useLargeFilter ? "&qft=+filterui:imagesize-large" : "";
+            const resp = await fetchImpl(
+                `https://www.bing.com/images/search?q=${encodeURIComponent(clean)}${qft}&FORM=IRFLTR`,
+                {
+                    signal: controller.signal,
+                    headers: {
+                        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                        "Accept-Language": "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7"
+                    }
                 }
-            }
-        );
-        if (!resp?.ok) return [];
-        const html = await resp.text();
-        const blocks = [...html.matchAll(/class="iusc"[^>]*m="([^"]+)"/g)];
-        const out = [];
-        for (const match of blocks) {
-            let meta;
-            try {
-                meta = JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
-            } catch {
-                continue;
-            }
-            const imgUrl = safeGroundingUrl(meta?.murl || "");
-            const srcUrl = safeGroundingUrl(meta?.purl || "") || imgUrl;
-            const title = String(meta?.t || clean).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
-            if (!imgUrl || out.some((x) => x.url === imgUrl)) continue;
-            if (isGenericOrIrrelevantImage(imgUrl, title, false)) continue;
+            );
+            if (!resp?.ok) return [];
+            const html = await resp.text();
+            const blocks = [...html.matchAll(/class="iusc"[^>]*m="([^"]+)"/g)];
+            const out = [];
+            for (const match of blocks) {
+                let meta;
+                try {
+                    meta = JSON.parse(match[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+                } catch {
+                    continue;
+                }
+                const imgUrl = safeGroundingUrl(meta?.murl || "");
+                const srcUrl = safeGroundingUrl(meta?.purl || "") || imgUrl;
+                const title = String(meta?.t || clean).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+                if (!imgUrl || out.some((x) => x.url === imgUrl)) continue;
+                if (isGenericOrIrrelevantImage(imgUrl, title, false)) continue;
 
-            const hay = `${title} ${imgUrl} ${srcUrl}`.toLowerCase();
-            const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
-            const hits = queryTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
-            const minRequiredHits = queryTokens.length >= 3 ? 2 : 1;
-            if (hits < minRequiredHits) continue;
+                const hay = `${title} ${imgUrl} ${srcUrl}`.toLowerCase();
+                const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
+                const hits = queryTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
+                const minRequiredHits = queryTokens.length >= 3 ? 2 : 1;
+                if (hits < minRequiredHits) continue;
 
-            const ytMatch = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/i.exec(srcUrl)
-                || /i\.ytimg\.com\/vi\/([A-Za-z0-9_-]{11})\//i.exec(imgUrl);
-            const embedUrl = ytMatch?.[1]
-                ? safeGroundingUrl(`https://www.youtube-nocookie.com/embed/${ytMatch[1]}?rel=0&playsinline=1`)
-                : "";
-            out.push({
-                url: imgUrl,
-                title: title || clean,
-                domain: (() => { try { return new URL(srcUrl).hostname.replace(/^www\./, ""); } catch { return ""; } })(),
-                sourceUrl: srcUrl,
-                category: embedUrl ? "trailer" : inferImageCategory(imgUrl, title, "photo"),
-                ...(embedUrl ? { mediaType: "video", embedUrl } : {}),
-                confidence: Number(Math.min(0.95, 0.55 + (hits / Math.max(1, queryTokens.length)) * 0.4).toFixed(2))
-            });
-            if (out.length >= limit) break;
+                const ytMatch = /(?:youtube\.com\/watch\?v=|youtu\.be\/)([A-Za-z0-9_-]{11})/i.exec(srcUrl)
+                    || /i\.ytimg\.com\/vi\/([A-Za-z0-9_-]{11})\//i.exec(imgUrl);
+                const embedUrl = ytMatch?.[1]
+                    ? safeGroundingUrl(`https://www.youtube-nocookie.com/embed/${ytMatch[1]}?rel=0&playsinline=1`)
+                    : "";
+                out.push({
+                    url: imgUrl,
+                    title: title || clean,
+                    domain: (() => { try { return new URL(srcUrl).hostname.replace(/^www\./, ""); } catch { return ""; } })(),
+                    sourceUrl: srcUrl,
+                    category: embedUrl ? "trailer" : inferImageCategory(imgUrl, title, "photo"),
+                    ...(embedUrl ? { mediaType: "video", embedUrl } : {}),
+                    confidence: Number(Math.min(0.95, 0.55 + (hits / Math.max(1, queryTokens.length)) * 0.4).toFixed(2))
+                });
+                if (out.length >= limit) break;
+            }
+            return out;
+        } catch {
+            return [];
+        } finally {
+            clearTimeout(timer);
         }
-        return out;
-    } catch {
-        return [];
-    } finally {
-        clearTimeout(timer);
+    };
+
+    const largeOut = await runBingImageFetch(true);
+    if (largeOut.length >= Math.min(2, limit)) return largeOut;
+    const anySizeOut = await runBingImageFetch(false);
+    const merged = [...largeOut];
+    for (const item of anySizeOut) {
+        if (!merged.some((x) => x.url === item.url)) merged.push(item);
+        if (merged.length >= limit) break;
     }
+    return merged;
 }
 
-export function scoreImageRelevance(img, queryTokens, preferredCategory = "any") {
+export function scoreImageRelevance(img, queryTokens, preferredCategory = "any", contextHint = "") {
     const allowIconOrLogo = preferredCategory === "icon" || preferredCategory === "logo";
     if (!img?.url || isGenericOrIrrelevantImage(img.url, img.title || "", allowIconOrLogo)) return -1;
-    const haystack = `${img.title || ""} ${img.url || ""} ${img.sourceUrl || ""}`.toLowerCase();
+    const haystack = `${img.title || ""} ${img.url || ""} ${img.sourceUrl || ""} ${contextHint || ""}`.toLowerCase();
     const haySkeletonTokens = haystack.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
     let hits = 0;
     for (const token of queryTokens) {
@@ -572,19 +593,23 @@ export function scoreImageRelevance(img, queryTokens, preferredCategory = "any")
     if (hits === 0) return -1;
     let score = hits * 10;
     if (preferredCategory !== "any" && img.category === preferredCategory) score += 5;
-    if (/1920x1080|maxresdefault|wikimedia\.org|steamstatic\.com|opengraph\.githubassets\.com/i.test(img.url)) score += 3;
+    if (/1920x1080|maxresdefault|wikimedia\.org|steamstatic\.com|play-lh\.googleusercontent\.com|mzstatic\.com|opengraph\.githubassets\.com/i.test(img.url)) score += 3;
     return score;
 }
 
 export async function searchYouTubeTrailers(query, { limit = 2, fetchImpl = fetch } = {}) {
     const clean = String(query || "")
-        .replace(/\b(?:фотографи\p{L}*|фото|картинк\p{L}*|обложк\p{L}*|скриншот\p{L}*|покажи|найди|дай|расскажи\s+(?:о|об|про))\b/giu, " ")
+        .replace(/(?:боков\p{L}*\s+панел\p{L}*|чтобы\s+я\s+.*|из\s+игры|по\s+игре|про\s+игру)/giu, " ")
+        .replace(/\b(?:фотографи\p{L}*|фото|фотки|картинк\p{L}*|обложк\p{L}*|скриншот\p{L}*|скрины|покажи|найди|дай|прикрепи|прикрепить|почитал|почитать|расскажи\s+(?:о|об|про))\b/giu, " ")
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 100);
     if (clean.length < 2) return [];
     const searchQuery = /(?:trailer|трейлер|gameplay|геймплей)/iu.test(clean) ? clean : `${clean} trailer`;
-    const queryTokens = clean.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+    const TRAILER_STOP = new Set(["game", "игра", "игры", "игру", "игре", "trailer", "трейлер", "gameplay", "геймплей", "конфликт", "история", "обзор"]);
+    const rawTokens = clean.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+    const subjectTokens = rawTokens.filter((t) => !TRAILER_STOP.has(t));
+    const queryTokens = subjectTokens.length ? subjectTokens : rawTokens;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3800);
     try {
@@ -617,7 +642,7 @@ export async function searchYouTubeTrailers(query, { limit = 2, fetchImpl = fetc
                 const hay = title.toLowerCase();
                 const haySkels = hay.split(/[^a-z0-9]+/).filter((w) => w.length >= 2).map(consonantSkeleton).filter((s) => s.length >= 2);
                 const hits = queryTokens.filter((t) => matchesTokenCrossScript(t, hay, haySkels)).length;
-                if (queryTokens.length >= 2 ? hits < 1 : hits < 1) continue;
+                if (hits < 1) continue;
                 const posterUrl = safeGroundingUrl(`https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`);
                 const embedUrl = safeGroundingUrl(`https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1`);
                 const sourceUrl = safeGroundingUrl(`https://www.youtube.com/watch?v=${videoId}`);
@@ -644,22 +669,36 @@ export async function searchYouTubeTrailers(query, { limit = 2, fetchImpl = fetc
 }
 
 export async function searchImagesUniversal(query, { category = "any", limit = 8, existingImages = [], isGame = false } = {}) {
-    const clean = String(query || "").trim();
+    const clean = String(query || "")
+        .replace(/(?:боков\p{L}*\s+панел\p{L}*|чтобы\s+я\s+почитал\p{L}*|прикрепи\p{L}*)/giu, " ")
+        .replace(/\s+/g, " ")
+        .trim();
     if (!clean) return [];
-    const tokens = clean.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+    const IMG_STOP = new Set(["фото", "фотки", "фотографии", "картинки", "скриншоты", "скрины", "игры", "игра", "игру", "игре", "game", "images", "photos", "screenshots", "прикрепи", "боковой", "панели", "почитал", "конфликт", "подробнее", "обзор", "история"]);
+    const allTokens = clean.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
+    const subjTokens = allTokens.filter((t) => !IMG_STOP.has(t));
+    const tokens = subjTokens.length ? subjTokens : allTokens;
     const pool = [...(existingImages || [])];
+    const existingUrlSet = new Set(pool.map((x) => x?.url).filter(Boolean));
 
     const looksLikeGame = isGame || /(?:steam|game|игр|обложк|скрины|скриншот|cover|play\s*market|google\s*play|app\s*store|трейлер|trailer)/iu.test(clean);
     const wantsTrailers = looksLikeGame || /(?:видео|трейлер|trailer|gameplay|геймплей|обзор|youtube|ютуб)/iu.test(clean);
+    const bingQuery = subjTokens.length
+        ? (looksLikeGame ? `${subjTokens.slice(0, 5).join(" ")} game screenshot` : subjTokens.slice(0, 6).join(" "))
+        : clean;
     const tasks = [
-        searchWikimediaImages(clean, { limit }),
-        searchBingImages(clean, { limit: Math.max(6, limit) })
+        searchWikimediaImages(subjTokens.slice(0, 5).join(" ") || clean, { limit }),
+        searchBingImages(bingQuery, { limit: Math.max(6, limit) })
     ];
-    if (looksLikeGame) {
-        tasks.push(searchSteamAssets(clean).then((res) => res.images || []));
+    if (looksLikeGame && subjTokens.length) {
+        const subjectPhrase = subjTokens.slice(0, 5).join(" ");
+        tasks.push(searchSteamAssets(subjectPhrase).then((res) => res.images || []));
+        if (bingQuery !== `${subjectPhrase} game`) {
+            tasks.push(searchBingImages(`${subjectPhrase} gameplay`, { limit: 4 }));
+        }
     }
     if (wantsTrailers) {
-        tasks.push(searchYouTubeTrailers(clean, { limit: 2 }));
+        tasks.push(searchYouTubeTrailers(subjTokens.slice(0, 5).join(" ") || clean, { limit: 2 }));
     }
     const fetched = await Promise.all(tasks);
     for (const batch of fetched) {
@@ -669,13 +708,16 @@ export async function searchImagesUniversal(query, { category = "any", limit = 8
     }
 
     return pool
-        .map((img) => ({
-            img: {
-                ...img,
-                category: img.category || inferImageCategory(img.url, img.title, "photo")
-            },
-            score: scoreImageRelevance(img, tokens, category)
-        }))
+        .map((img) => {
+            const baseScore = scoreImageRelevance(img, tokens, category);
+            return {
+                img: {
+                    ...img,
+                    category: img.category || inferImageCategory(img.url, img.title, "photo")
+                },
+                score: baseScore > 0 ? baseScore + (existingUrlSet.has(img.url) ? 6 : 0) : -1
+            };
+        })
         .filter((entry) => entry.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, limit)
