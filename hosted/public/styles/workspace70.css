@@ -1,0 +1,14 @@
+#miniChat{display:grid;place-items:center;border:0;background:none;color:inherit;opacity:.65;width:34px;height:34px;cursor:pointer;border-radius:10px}
+#miniChat:is(:hover,[aria-pressed=true]){opacity:1;background:color-mix(in srgb,currentColor 10%,transparent)}
+.chat-item.has-draft .chat-title:before{content:"Черновик · ";color:#dc985b;font-weight:550}
+html[lang^=en] .chat-item.has-draft .chat-title:before{content:"Draft · "}
+html[lang^=uk] .chat-item.has-draft .chat-title:before{content:"Чернетка · "}
+#photoRow .account-avatar{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;overflow:hidden}
+#photoRow>div{display:flex;gap:4px;flex-wrap:wrap}
+#photoRow [hidden],#socialButtons[hidden]{display:none!important}
+.account-avatar.has-photo,.avatar.has-photo{padding:0!important;overflow:hidden}
+img.forma-photo{display:block;width:100%!important;height:100%!important;object-fit:cover;border-radius:inherit}
+#socialButtons{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+#socialButtons button{flex:1;background:transparent;color:inherit;font:500 13px system-ui;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;padding:11px;cursor:pointer;white-space:nowrap}
+#socialButtons button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
+#socialButtons i{margin-right:6px}

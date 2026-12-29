@@ -275,6 +275,12 @@
                 selectModel(m.id, m.name, true);
                 closeAllDropdowns();
             });
+            const sub=btn.querySelector("small");
+            if(m.id!=="auto"){
+                btn.querySelector("strong").textContent=m.id.replace(/^gemini-/i,"Gemini ").replace(/-flash-lite/i," Flash Lite").replace(/-flash/i," Flash").replace(/-pro/i," Pro");
+                sub.textContent=/lite/i.test(m.id)?"Короткие вопросы и повседневные задачи":/flash/i.test(m.id)?"Анализ, код и работа с файлами":"Сложные задачи и подробный разбор";
+                btn.title=m.id;
+            }
             modelList.appendChild(btn);
         });
         const active = withAuto.find((m) => m.id === composerState.model) || withAuto[0];
@@ -541,10 +547,20 @@
                     row.style.display = "";
                     if (matchedMsgIdx >= 0) {
                         row.dataset.matchMsgIdx = String(matchedMsgIdx);
-                        if (!titleMatched && snippetText) {
+                        if (snippetText) {
                             const snip = document.createElement("span");
                             snip.className = "chat-match-snippet";
-                            snip.textContent = snippetText;
+                            const idxHit = normQ ? snippetText.toLowerCase().indexOf(normQ) : -1;
+                            if (idxHit >= 0) {
+                                if (idxHit > 0) snip.append(document.createTextNode(snippetText.slice(0, idxHit)));
+                                const mark = document.createElement("mark");
+                                mark.textContent = snippetText.slice(idxHit, idxHit + normQ.length);
+                                snip.append(mark);
+                                const restTxt = snippetText.slice(idxHit + normQ.length);
+                                if (restTxt) snip.append(document.createTextNode(restTxt));
+                            } else {
+                                snip.textContent = snippetText;
+                            }
                             row.querySelector(".chat-item")?.appendChild(snip);
                         }
                     }
@@ -552,6 +568,25 @@
                     row.style.display = "none";
                 }
             });
+            // Hide empty section headers/dividers during search filtering
+            const children = [...historyEl.children];
+            for (let i = 0; i < children.length; i++) {
+                const node = children[i];
+                if (!node.classList.contains("history-section-label")) continue;
+                let hasVisibleRow = false;
+                for (let j = i + 1; j < children.length; j++) {
+                    if (children[j].classList.contains("history-section-label")) break;
+                    if (children[j].classList.contains("chat-row") && children[j].style.display !== "none") {
+                        hasVisibleRow = true;
+                        break;
+                    }
+                }
+                node.style.display = hasVisibleRow ? "" : "none";
+                const prev = node.previousElementSibling;
+                if (prev?.classList.contains("history-section-divider")) {
+                    prev.style.display = hasVisibleRow ? "" : "none";
+                }
+            }
         } else if (activeSidebarTab === "files") {
             renderSidebarFiles();
         }

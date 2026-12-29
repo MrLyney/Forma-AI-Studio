@@ -1,0 +1,20 @@
+name: Publish Forma AI Studio v2.5.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-v2.5.0.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'MrLyney/Forma-AI-Studio' && github.event.head_commit.message == 'Release Forma AI Studio v2.5.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish the changelog at this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_SHA" > "$RUNNER_TEMP/notes.md"
+          gh release create v2.5.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Forma AI Studio v2.5.0" --notes-file "$RUNNER_TEMP/notes.md"

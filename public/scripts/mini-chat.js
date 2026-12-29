@@ -30,7 +30,7 @@ function miniChat({input,messages,send}){
             doc.title="Forma";
             doc.documentElement.lang=document.documentElement.lang;
             doc.body.innerHTML='<header class="mini-head"><span class="ag-heading-pill"></span></header><main aria-live="polite"></main><form><textarea rows="1" maxlength="12000"></textarea><button type="submit"></button></form>';
-            for(const href of ["/vendor/fontawesome/css/all.min.css","/static/styles/studio.css?v=72","/static/styles/mini.css?v=4"]){
+            for(const href of ["/vendor/fontawesome/css/all.min.css","/static/styles/studio.css?v=250","/static/styles/mini.css?v=250"]){
                 const link=doc.createElement("link");
                 link.rel="stylesheet";link.href=new URL(href,location.href).href;
                 doc.head.append(link);

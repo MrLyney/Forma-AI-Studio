@@ -58,7 +58,7 @@ export function assessFreshness(publishedAt, modifiedAt, now = new Date()) {
     const ts = Date.parse(refDateStr);
     if (Number.isNaN(ts)) return "UNKNOWN";
     const ageDays = (now.getTime() - ts) / (24 * 60 * 60 * 1000);
-    if (ageDays < 0) return "RECENT";
+    if (ageDays < 0) return "UNKNOWN";
     if (ageDays <= 45) return "RECENT";
     if (ageDays <= 365) return "OLDER";
     return "OUTDATED";

@@ -5,7 +5,9 @@ import { titleInstruction, titleStream, subjectTitle } from "../services/chat-ti
 import { styleInstruction, changeStyle } from "../services/writing-style.js";
 import "dotenv/config";
 import express from "express";
-import { createLlmService, detectSupportedVoiceLang, fallbackTitle } from "../services/llm-service.js";
+import { GoogleGenAI } from "@google/genai";
+import { synthesize } from "../services/voice.js";
+import { collectGeminiApiKeys, createLlmService, detectSupportedVoiceLang, fallbackTitle } from "../services/llm-service.js";
 import { parseExternalConversationsPayload } from "../services/chat-importer.js";
 import {
     buildAdaptiveRoleInstruction,
@@ -2592,6 +2594,31 @@ app.post("/api/canvas/save", async (req, res) => {
     res.json(result);
 });
 
+// The Web Response adapter keeps the six voice profiles identical to the hosted Worker.
+app.post("/api/voice/speak", requireChatAccess, aiRateLimit, async (req, res) => {
+    const keys = collectGeminiApiKeys({apiKey});
+    if (!keys.length) return res.status(503).json({error:"speech_unavailable"});
+    const stop = new AbortController();
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(25000)]);
+    res.once("close", () => stop.abort());
+    const invoke = async options => {
+        for (const key of keys) {
+            if (signal.aborted) break;
+            try {
+                const client = new GoogleGenAI({apiKey:key});
+                return await client.models.generateContent(options);
+            } catch (error) {
+                if (![401,403,429,503].includes(Number(error?.status??error?.code))) break;
+            }
+        }
+        throw new Error("speech_unavailable");
+    };
+    const response = await synthesize(req.body || {}, invoke, signal, keys);
+    if (res.destroyed || res.writableEnded) return;
+    response.headers.forEach((value, name) => res.setHeader(name, value));
+    res.status(response.status).end(Buffer.from(await response.arrayBuffer()));
+});
+
 app.post("/api/voice/transcribe", async (req, res) => {
     const audioBase64 = typeof req.body?.audioBase64 === "string" ? req.body.audioBase64.trim() : "";
     const mimeType = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim() : "audio/webm";
@@ -2948,7 +2975,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             : [];
         const rankedOtherChats = otherChats
             .map((chat) => {
-                const bodyHay = `${chat.title || ""}\n${chat.messages.map((m) => m.text || "").join("\n")}`.toLowerCase();
+                const bodyHay = `${chat.title || ""}\n${chat.messages.filter(m=>!m.styleControl).map((m) => m.text || "").join("\n")}`.toLowerCase();
                 let relevance = 0;
                 for (const tok of recallTokens) {
                     const stem = tok.length >= 6 ? tok.slice(0, -1) : tok;
@@ -2966,10 +2993,11 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     const dateLabel = chat.updatedAt ? new Date(chat.updatedAt).toISOString().slice(0, 10) : "";
                     const excerptMsgs = isRecallQuery
                         ? chat.messages.filter((item) => {
+                            if(item.styleControl)return false;
                             const txt = (item.text || "").toLowerCase();
                             return !recallTokens.length || recallTokens.some((tok) => txt.includes(tok.length >= 6 ? tok.slice(0, -1) : tok));
-                        }).slice(0, 4).concat(chat.messages.slice(-2))
-                        : chat.messages.slice(-6);
+                        }).slice(0, 4).concat(chat.messages.filter(m=>!m.styleControl).slice(-2))
+                        : chat.messages.filter(m=>!m.styleControl).slice(-6);
                     const uniqueMsgs = [...new Set(excerptMsgs)];
                     return `Диалог «${chat.title || "Без названия"}» (CHAT_ID=${chat.id}${dateLabel ? `, обновлён ${dateLabel}` : ""}, ссылка: [Открыть «${chat.title || "чат"}»](#forma-chat=${chat.id})):\n${uniqueMsgs.map((item) => `${item.role === "assistant" ? "Forma" : "Пользователь"}: ${String(item.text || "").slice(0, isRecallQuery ? 700 : 500)}`).join("\n")}`;
                 })
@@ -3095,7 +3123,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
             const contextualUserQuery = contextualizeSearchQuery(originalUserMessage, currentChat.messages);
             const queryIntents = detectQueryIntents(contextualUserQuery);
-            const searchRequest = !imageOnly && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
+            const searchRequest = !isRecallQuery && !imageOnly && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
             const effectiveResearchMode = req.user.isGuest
                 ? "quick"
                 : (requestedResearchMode !== "auto"
@@ -4134,15 +4162,15 @@ const page = `<!doctype html>
 <link rel="stylesheet" href="/static/styles/app.css">
 <link rel="stylesheet" href="/static/styles/premium.css">
 <link rel="stylesheet" href="/static/styles/premium2.css">
-<link rel="stylesheet" href="/static/styles/rich-response.css?v=2">
-<link rel="stylesheet" href="/static/styles/rename.css?v=2">
-<link rel="stylesheet" href="/static/styles/intelligence.css?v=2">
-<link rel="stylesheet" href="/static/styles/pinned.css?v=3">
-<link rel="stylesheet" href="/static/styles/caret.css?v=3">
-<link rel="stylesheet" href="/static/styles/layout.css?v=8">
-<link rel="stylesheet" href="/static/styles/live-generation.css?v=1">
-<link rel="stylesheet" href="/static/styles/code-tools.css?v=12">
-<link rel="stylesheet" href="/static/styles/attachments.css?v=11">
+<link rel="stylesheet" href="/static/styles/rich-response.css?v=250">
+<link rel="stylesheet" href="/static/styles/rename.css?v=250">
+<link rel="stylesheet" href="/static/styles/intelligence.css?v=250">
+<link rel="stylesheet" href="/static/styles/pinned.css?v=250">
+<link rel="stylesheet" href="/static/styles/caret.css?v=250">
+<link rel="stylesheet" href="/static/styles/layout.css?v=250">
+<link rel="stylesheet" href="/static/styles/live-generation.css?v=250">
+<link rel="stylesheet" href="/static/styles/code-tools.css?v=250">
+<link rel="stylesheet" href="/static/styles/attachments.css?v=250">
 <style>
 :root{color-scheme:light;--forest:#18211d;--forest2:#26352d;--paper:#eff1e8;--white:#fafaf5;--ink:#1d2821;--muted:#758078;--line:#d7ddd2;--lime:#d7fa67;--coral:#f27455;--shadow:0 18px 55px #1b262018;font-family:"Trebuchet MS","Segoe UI",sans-serif}*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh;background:var(--paper);color:var(--ink)}button,textarea{font:inherit}button{color:inherit}.app{min-height:100vh;display:grid;grid-template-columns:255px minmax(0,1fr);animation:fade-in .65s ease both}.sidebar{min-height:100vh;display:flex;flex-direction:column;padding:25px 18px 17px;background:var(--forest);color:#e9eee7;animation:slide-in .55s ease both}.brand{display:flex;align-items:center;gap:11px;color:inherit;text-decoration:none}.brand-icon{width:39px;height:39px;display:grid;place-items:center;border-radius:12px 12px 12px 4px;background:var(--lime);color:var(--forest);font-size:17px;transform:rotate(-4deg)}.brand-name{font:24px Georgia,serif}.brand-name b{color:var(--lime);font-weight:400}.workspace{margin:30px 0 8px;color:#95a197;font:10px Consolas,monospace;text-transform:uppercase}.new-chat{display:flex;align-items:center;gap:10px;margin:17px 0 25px;padding:12px;border:0;border-radius:7px;background:var(--lime);color:var(--forest);font-weight:700;text-align:left;cursor:pointer;transition:transform .18s}.new-chat:hover{transform:translateY(-2px)}.history-head{display:flex;justify-content:space-between;color:#91a096;font:10px Consolas,monospace;text-transform:uppercase}.history-count{color:#718075}.history{display:flex;flex-direction:column;gap:4px;max-height:42vh;overflow:auto;margin-top:10px;scrollbar-color:#506052 transparent;scrollbar-width:thin}.history-empty{margin:5px 4px;color:#91a096;font-size:11px;line-height:1.55}.chat-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 10px;overflow:hidden;border:0;border-radius:6px;background:transparent;color:#c6d0c7;text-align:left;font-size:11px;cursor:pointer}.chat-item:hover{background:#29382f;color:white}.chat-item.active{background:#34443a;color:var(--lime)}.chat-item i{color:#8f9c91}.chat-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.side-foot{margin-top:auto;padding-top:20px;color:#879389;font:10px Consolas,monospace}.side-foot span{color:var(--lime)}.main{min-width:0;min-height:100vh;display:flex;flex-direction:column;background-image:linear-gradient(#1b262108 1px,transparent 1px),linear-gradient(90deg,#1b262108 1px,transparent 1px);background-size:34px 34px;animation:rise-in .65s .08s ease both}.topbar{height:68px;flex:0 0 68px;display:flex;align-items:center;justify-content:space-between;padding:0 38px;border-bottom:1px solid #1b262018;background:#eff1e8e8}.crumb{color:var(--muted);font:10px Consolas,monospace;letter-spacing:0;text-transform:uppercase}.crumb strong{color:var(--ink);font-weight:400}.top-right{display:flex;align-items:center;gap:16px}.server-status{display:flex;align-items:center;gap:8px;color:#56645a;font:10px Consolas,monospace}.status-dot{width:7px;height:7px;border-radius:50%;background:#65b783;box-shadow:0 0 0 4px #65b78322;animation:pulse 1.8s infinite}.server-status.demo .status-dot{background:var(--coral);box-shadow:0 0 0 4px #f2745522}.icon-button{width:35px;height:35px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;background:transparent;cursor:pointer;transition:transform .2s,background .2s}.icon-button:hover{transform:rotate(12deg);background:var(--white)}.chat-area{width:min(100%,1000px);min-height:0;flex:1;align-self:center;display:flex;flex-direction:column;padding:0 50px}.conversation{min-height:0;flex:1;overflow:auto;padding:35px 0 25px;scrollbar-color:#bcc5b9 transparent;scrollbar-width:thin}.welcome{max-width:740px;margin:20px auto 28px;animation:rise-in .8s .18s ease both}.eyebrow{display:flex;align-items:center;gap:9px;color:#68756b;font:10px Consolas,monospace;text-transform:uppercase}.eyebrow:before{content:"";width:28px;height:2px;background:var(--coral)}h1{margin:22px 0 15px;font:400 clamp(45px,6vw,76px)/.98 Georgia,serif;letter-spacing:0}h1 em{color:#719144;font-weight:400}.intro{max-width:450px;color:#647068;font-size:15px;line-height:1.7}.suggestion-label{margin:32px 0 12px;color:#7a857c;font:10px Consolas,monospace;text-transform:uppercase}.suggestions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.suggestion{min-height:98px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:13px;border:1px solid #d5dbd0;border-radius:7px;background:#fafaf5c9;text-align:left;cursor:pointer;transition:transform .18s,border-color .18s,box-shadow .18s}.suggestion:hover{transform:translateY(-3px);border-color:#829a67;box-shadow:var(--shadow)}.suggestion i{color:#719144}.suggestion span{color:#354139;font-size:12px;line-height:1.45}.messages{max-width:740px;display:flex;flex-direction:column;gap:21px;margin:0 auto}.message{max-width:92%;display:flex;gap:12px;animation:rise-in .3s ease both}.message.user{align-self:flex-end;flex-direction:row-reverse}.avatar{width:31px;height:31px;flex:0 0 31px;display:grid;place-items:center;border-radius:10px 10px 10px 3px;background:var(--lime);color:var(--forest);font-size:13px}.message.user .avatar{border-radius:10px 10px 3px 10px;background:var(--coral)}.message-content{min-width:0}.message-meta{margin:0 0 5px;color:#778178;font:10px Consolas,monospace;text-transform:uppercase}.message.user .message-meta{text-align:right}.message-text{min-width:0;padding:13px 15px;border:1px solid #d8ddd3;border-radius:3px 11px 11px 11px;background:#fafaf5e8;color:#29352e;font-size:14px;line-height:1.65;overflow-wrap:anywhere}.message.user .message-text{border-color:transparent;border-radius:11px 3px 11px 11px;background:var(--forest);color:#edf2e8;white-space:pre-wrap}.message-text p{margin:0 0 10px}.message-text p:last-child{margin-bottom:0}.message-text ul,.message-text ol{padding-left:22px}.message-text a{color:#527d3d}.message-text blockquote{position:relative;margin:12px 0;padding:11px 14px 11px 21px;overflow:hidden;border:1px solid #77935544;border-radius:5px;background:linear-gradient(105deg,#d7fa6726,#a9d8c526 58%,#f2745510);color:#344238}.message-text blockquote:before{position:absolute;top:0;bottom:0;left:0;width:8px;background:linear-gradient(135deg,transparent 50%,var(--lime) 50%) 0 0/8px 14px,linear-gradient(225deg,transparent 50%,var(--coral) 50%) 0 7px/8px 14px;content:""}.message-text blockquote p{margin:0}.code-card{margin:13px 0;overflow:hidden;border:1px solid #34443b;border-radius:8px;background:#17201d;box-shadow:0 12px 28px #14201924}.code-head{height:39px;display:flex;align-items:center;justify-content:space-between;padding:0 11px 0 14px;border-bottom:1px solid #34443b;background:#202b25;color:#aab8aa;font:10px Consolas,monospace;text-transform:uppercase}.code-head button{display:inline-flex;align-items:center;gap:6px;padding:6px 8px;border:1px solid #435249;border-radius:5px;background:#29362e;color:#e0e9df;font:10px Consolas,monospace;cursor:pointer}.code-head button:hover{border-color:var(--lime);color:var(--lime)}.code-card pre{margin:0;padding:15px;overflow:auto;background:transparent!important}.code-card pre code{font:12px/1.65 Consolas,"Cascadia Code",monospace;text-shadow:none}.code-card .hljs{background:transparent!important}.typing{display:flex;gap:4px;padding:9px}.typing i{width:6px;height:6px;border-radius:50%;background:#7b8a78;animation:bob .9s infinite}.typing i:nth-child(2){animation-delay:.12s}.typing i:nth-child(3){animation-delay:.24s}.composer-wrap{padding-bottom:18px}.composer{max-width:740px;margin:0 auto;padding:13px 14px 10px;border:1px solid #cfd6cb;border-radius:10px;background:var(--white);box-shadow:0 9px 28px #1f2d2412;transition:box-shadow .2s,border-color .2s}.composer:focus-within{border-color:#829a67;box-shadow:0 12px 34px #1f2d241c}.composer textarea{width:100%;min-height:30px;max-height:130px;resize:none;border:0;outline:0;background:transparent;color:var(--ink);font-size:14px;line-height:1.5}.composer textarea::placeholder{color:#9aa39a}.composer-tools{display:flex;align-items:center;justify-content:space-between;padding-top:8px}.hint{color:#89938a;font:9px Consolas,monospace}.send{width:36px;height:36px;display:grid;place-items:center;border:0;border-radius:7px;background:var(--forest);color:var(--lime);cursor:pointer;transition:transform .18s}.send:hover{transform:translateY(-2px)}.send:disabled{opacity:.55;cursor:wait}.footnote{margin:8px 0 0;color:#8b948b;font:9px Consolas,monospace;text-align:center}.toast{position:fixed;right:22px;bottom:22px;max-width:min(360px,calc(100vw - 44px));padding:12px 15px;border-radius:7px;background:var(--forest);color:#f5f7ef;font-size:12px;box-shadow:var(--shadow);animation:rise-in .2s ease both}@keyframes fade-in{from{opacity:0}to{opacity:1}}@keyframes slide-in{from{opacity:0;transform:translateX(-12px)}to{opacity:1;transform:translateX(0)}}@keyframes rise-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}@keyframes pulse{50%{opacity:.4}}@keyframes bob{0%,60%,100%{transform:translateY(0);opacity:.5}30%{transform:translateY(-4px);opacity:1}}@media(max-width:850px){.app{grid-template-columns:210px minmax(0,1fr)}.sidebar{padding-right:14px;padding-left:14px}.topbar{padding:0 23px}.chat-area{padding:0 26px}}@media(max-width:640px){.app{display:block}.sidebar{min-height:0;height:59px;flex-direction:row;align-items:center;justify-content:space-between;padding:0 16px}.brand-icon{width:34px;height:34px}.brand-name{font-size:21px}.workspace,.new-chat,.history-head,.history,.side-foot{display:none}.sidebar:after{content:"LOCAL · 4000";color:#a7b3a8;font:9px Consolas,monospace}.main{min-height:calc(100vh - 59px)}.topbar{height:54px;flex-basis:54px;padding:0 15px}.chat-area{min-height:calc(100vh - 113px);padding:0 16px}.conversation{padding-top:27px}h1{font-size:51px}.suggestions{grid-template-columns:1fr;gap:7px}.suggestion{min-height:59px;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px}.message{max-width:100%}.hint{font-size:8px}}@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
@@ -4165,10 +4193,10 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <style>
 .chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
 </style>
-<link rel="stylesheet" href="/static/styles/accounts.css?v=8">
-<link rel="stylesheet" href="/static/styles/scrollbars.css?v=7">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=86">
-<link rel="stylesheet" href="/static/styles/v2-features.css?v=62">
+<link rel="stylesheet" href="/static/styles/accounts.css?v=250">
+<link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=250">
+<link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
 </head>
 <body>
 <div class="app">
@@ -4904,25 +4932,25 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
     </div>
 </dialog>
 <button type="button" class="ag-zen-exit-pill" id="agZenExitPill" hidden title="Выйти из дзен-режима (Alt+Z)"><i class="fa-solid fa-compress"></i><span>Обычный режим · Alt+Z</span></button>
-<script src="/static/scripts/settings.js?v=31" defer></script>
-<script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
-<link rel="stylesheet" href="/static/styles/workspace70.css?v=1">
-<script src="/static/scripts/mini-chat.js?v=4" defer></script>
-<script src="/static/scripts/profile70.js?v=2" defer></script>
-<script src="/static/scripts/accounts.js?v=70" defer></script>
-<script src="/static/scripts/diagrams.js?v=4" defer></script>
-<script src="/static/scripts/writing-style.js?v=1" defer></script>
-<script src="/static/scripts/gemini-client.js?v=89" defer></script>
-<script src="/static/scripts/canvas-ai.js?v=62" defer></script>
-<script src="/static/scripts/workspace-tools.js?v=4" defer></script>
-<script src="/static/scripts/ui-controls.js?v=86" defer></script>
-<script src="/static/scripts/v2-workspace.js?v=84" defer></script>
-<script src="/static/scripts/interface-effects.js?v=63" defer></script>
-<script src="/static/scripts/i18n.js?v=86" defer></script>
-<script type="module" src="/static/scripts/forma-3d.js?v=7" defer></script>
-<link rel="stylesheet" href="/static/styles/studio.css?v=72">
-<script src="/static/scripts/studio.js?v=73" defer></script>
-<script src="/static/scripts/revisions.js?v=71" defer></script>
+<script src="/static/scripts/settings.js?v=250" defer></script>
+<script type="module" src="/static/scripts/settings-neural-3d.js?v=250" defer></script>
+<link rel="stylesheet" href="/static/styles/workspace70.css?v=250">
+<script src="/static/scripts/mini-chat.js?v=250" defer></script>
+<script src="/static/scripts/profile70.js?v=250" defer></script>
+<script src="/static/scripts/accounts.js?v=250" defer></script>
+<script src="/static/scripts/diagrams.js?v=250" defer></script>
+<script src="/static/scripts/writing-style.js?v=250" defer></script>
+<script src="/static/scripts/gemini-client.js?v=250" defer></script>
+<script src="/static/scripts/canvas-ai.js?v=250" defer></script>
+<script src="/static/scripts/workspace-tools.js?v=250" defer></script>
+<script src="/static/scripts/ui-controls.js?v=250" defer></script>
+<script src="/static/scripts/v2-workspace.js?v=250" defer></script>
+<script src="/static/scripts/interface-effects.js?v=250" defer></script>
+<script src="/static/scripts/i18n.js?v=250" defer></script>
+<script type="module" src="/static/scripts/forma-3d.js?v=250" defer></script>
+<link rel="stylesheet" href="/static/styles/studio.css?v=250">
+<script src="/static/scripts/studio.js?v=250" defer></script>
+<script src="/static/scripts/revisions.js?v=250" defer></script>
 </body>
 </html>`;
 

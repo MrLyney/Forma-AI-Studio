@@ -8,6 +8,54 @@
     const SUPPORTED = ["ru", "uk", "en"];
 
     const PHRASES = {
+        "Сегодня": { uk: "Сьогодні", en: "Today" },
+        "Вчера": { uk: "Вчора", en: "Yesterday" },
+        "На этой неделе": { uk: "Цього тижня", en: "This week" },
+        "Ранее": { uk: "Раніше", en: "Earlier" },
+        "Свернуть": { uk: "Згорнути", en: "Collapse" },
+        "На весь экран и поиск": { uk: "На весь екран і пошук", en: "Fullscreen & search" },
+        "Просмотр": { uk: "Перегляд", en: "Inspect" },
+        "Фильтр по строкам…": { uk: "Фільтр за рядками…", en: "Filter lines or rows…" },
+        "Таблица": { uk: "Таблиця", en: "Table" },
+        "Код": { uk: "Код", en: "Code" },
+        "Горячие клавиши": { uk: "Гарячі клавіші", en: "Keyboard shortcuts" },
+        "Поиск по диалогам и сообщениям": { uk: "Пошук по діалогах і повідомленнях", en: "Search chats and messages" },
+        "Шпаргалка горячих клавиш": { uk: "Шпаргалка гарячих клавіш", en: "Shortcuts cheatsheet" },
+        "Дзен-режим фокуса (вкл/выкл)": { uk: "Дзен-режим фокусу (увімк/вимк)", en: "Zen focus mode (toggle)" },
+        "Листать слайды в боковой панели": { uk: "Гортати слайди на бічній панелі", en: "Browse side-panel slides" },
+        "Сохранить код Canvas": { uk: "Зберегти код Canvas", en: "Save Canvas code" },
+        "Поиск и замена в коде Canvas": { uk: "Пошук і заміна в коді Canvas", en: "Find & replace in Canvas code" },
+        "Запустить превью Canvas": { uk: "Запустити прев’ю Canvas", en: "Run Canvas preview" },
+        "Отступ / убрать отступ в Canvas": { uk: "Відступ / прибрати відступ у Canvas", en: "Indent / unindent in Canvas" },
+        "Открыть в отдельной вкладке": { uk: "Відкрити в окремій вкладці", en: "Open in new tab" },
+        "Вкладка": { uk: "Вкладка", en: "New tab" },
+        "Заменить на…": { uk: "Замінити на…", en: "Replace with…" },
+        "Заменить": { uk: "Замінити", en: "Replace" },
+        "Все": { uk: "Усі", en: "All" },
+        "Цвета:": { uk: "Кольори:", en: "Colors:" },
+        "нажмите, чтобы изменить цвет": { uk: "натисніть, щоб змінити колір", en: "click to adjust color" },
+        "Нажмите, чтобы редактировать": { uk: "Натисніть, щоб редагувати", en: "Click to edit" },
+        "Отдельная вкладка доступна для HTML, CSS и JS.": { uk: "Окрема вкладка доступна для HTML, CSS та JS.", en: "New tab preview is available for HTML, CSS, and JS." },
+        // Side-panel, Canvas Console, Code IDE, Cross-Chat & Zen Mode
+        "Копировать раздел": { uk: "Копіювати розділ", en: "Copy section" },
+        "Консоль превью": { uk: "Консоль перегляду", en: "Preview console" },
+        "Исправить через ИИ": { uk: "Виправити через ШІ", en: "Fix with AI" },
+        "Поиск в коде": { uk: "Пошук у коді", en: "Find in code" },
+        "Найти в коде…": { uk: "Знайти у коді…", en: "Find in code…" },
+        "Перенос": { uk: "Перенесення", en: "Wrap" },
+        "Перенос длинных строк": { uk: "Перенесення довгих рядків", en: "Wrap long lines" },
+        "Применить и запустить превью (Ctrl+Enter)": { uk: "Застосувати і запустити прев'ю (Ctrl+Enter)", en: "Apply & run preview (Ctrl+Enter)" },
+        "Обычный режим · Alt+Z": { uk: "Звичайний режим · Alt+Z", en: "Exit Zen · Alt+Z" },
+        "Дзен-режим фокуса (Alt+Z)": { uk: "Дзен-режим фокусу (Alt+Z)", en: "Zen focus mode (Alt+Z)" },
+        "Включить дзен-режим": { uk: "Увімкнути дзен-режим", en: "Enable Zen mode" },
+        "Настройка иконки": { uk: "Налаштування іконки", en: "Adjust avatar" },
+        "Кадрирование иконки": { uk: "Кадрування іконки", en: "Crop avatar" },
+        "Перетащите фото и выберите масштаб": { uk: "Перетягніть фото і виберіть масштаб", en: "Drag photo and adjust zoom" },
+        "Масштаб": { uk: "Масштаб", en: "Zoom" },
+        "Повернуть на 90°": { uk: "Повернути на 90°", en: "Rotate 90°" },
+        "Сбросить положение": { uk: "Скинути положення", en: "Reset position" },
+        "Применить": { uk: "Застосувати", en: "Apply" },
+        "Обзор материала": { uk: "Огляд матеріалу", en: "Article overview" },
         // Sidebar & Topbar
         "Новый диалог": { uk: "Новий діалог", en: "New chat" },
         "Поиск": { uk: "Пошук", en: "Search" },
@@ -995,6 +1043,16 @@
             re: /^(.+) · Обзор$/,
             uk: (_, s) => `${s} · Огляд`,
             en: (_, s) => `${s} · Overview`
+        },
+        {
+            re: /^Развернуть код \((\d+) строк\)$/,
+            uk: (_, n) => `Розгорнути код (${n} рядків)`,
+            en: (_, n) => `Expand code (${n} lines)`
+        },
+        {
+            re: /^Заменено совпадений: (\d+)$/,
+            uk: (_, n) => `Замінено збігів: ${n}`,
+            en: (_, n) => `Replaced matches: ${n}`
         }
     ];
 
@@ -1024,7 +1082,8 @@
         ".diagram-head",
         ".web-results > h3",
         ".web-result-link",
-        ".web-result-price"
+        ".web-result-price",
+        ".code-collapse-toggle"
     ].join(", ");
 
     function getSavedLang() {

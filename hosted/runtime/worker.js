@@ -1,3 +1,4 @@
+import {socialRoute} from "./social.js";
 import labels from "../.generated/labels.json";
 const uiLabels=new Set(labels);
 import {interfaceAI} from "../services/interface-ai.js";
@@ -103,6 +104,7 @@ async function run(request,env,ctx){
     if(!path.startsWith("/api/") && !path.startsWith("/uploads/"))return new Response("Not found",{status:404});
     if(method!=="GET" && method!=="HEAD" && request.headers.get("Origin")!==url.origin)throw fail("Откройте приложение заново.",403);
     if(method!=="GET" && method!=="HEAD" && !(request.headers.get("content-type")||"").includes("application/json") && method!=="DELETE")throw fail("Нужен JSON.",415);
+    if(path.startsWith("/api/auth/social/"))return socialRoute(request,env,path,json);
     if(path==="/api/auth/logout")return accountRoute(request,env,path,null,json);
     const {owner,user,cookie}=await identity(request,env,path==="/api/guest/session");
     if(user?.preferences) {
@@ -138,6 +140,10 @@ async function run(request,env,ctx){
     if(path==="/api/auth/profile" && method==="PATCH"){
         const p=body.preferences||{};
         if(p.model!=null && p.model!=="auto"&&!ids.includes(p.model))throw fail("Выберите доступную модель.");
+        if(Object.hasOwn(p,"avatar")){
+            if(typeof p.avatar!=="string"||p.avatar.length>90000||p.avatar&&!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(p.avatar))throw fail("Некорректный формат аватара.");
+            user.preferences.avatar=p.avatar;
+        }
         const workspace=workspacePreferences(p);
         if(!workspace)throw fail("Некорректные данные проекта.");
         Object.assign(user.preferences,workspace);

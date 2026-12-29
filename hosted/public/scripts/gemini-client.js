@@ -152,6 +152,22 @@ const themes = [
 window.formaAccentThemes = themes;
 let chats = [];
 let activeId = null;
+const drafts=draftStore(localStorage,()=>window.formaUser?.id);
+function rememberDraft(){
+    if(incognitoMode)return;
+    const value=input.value;
+    drafts.set(activeId,value);
+    if(activeId){
+        const row=historyList.querySelector('[data-id="'+CSS.escape(activeId)+'"]');
+        row?.classList.toggle("has-draft",Boolean(value.trim()));
+    }
+}
+function restoreDraft(){
+    input.value=incognitoMode?"":drafts.get(activeId);
+    input.dispatchEvent(new Event("input"));
+}
+input.addEventListener("input",rememberDraft);
+miniChat({input,messages,send:sendButton});
 let themeIndex = 0;
 let toastTimer;
 const activeGenerations = new Map();
@@ -237,37 +253,42 @@ function cacheChats() {
 
 let startupMemorySyncKey = "";
 
+let explicitNew=false, historyRequest=0;
+function chooseConversation(list,id,fresh){
+    if(!id&&fresh)return null;
+    return list.some(c=>c.id===id)?id:list[0]?.id||null;
+}
 async function loadChats() {
+    const owner=window.formaUser?.id, request=++historyRequest;
+    const obsolete=()=>owner!==window.formaUser?.id||request!==historyRequest;
+    function restoreHistory(list){
+        if(obsolete())return;
+        const inFlight=new Map(chats.filter(c=>activeGenerations.has(c.id)).map(c=>[c.id,c]));
+        chats=[...inFlight.values(),...list.filter(c=>!inFlight.has(c.id))];
+        document.getElementById("agBootLoader")?.remove();
+        if(incognitoMode||pendingNewChatJob||activeGenerations.has(activeId)){
+            renderHistory();return;
+        }
+        activeId=chooseConversation(chats,activeId,explicitNew||drafts.get(null));
+        renderHistory();
+        if(activeId)openChat(activeId,false);
+        else showWelcome();
+    }
     if (!window.formaUser) return;
     const localChats = readLocalChats();
     try {
         const serverChats = await api("/api/chats");
-        chats = [...serverChats]
-            .filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0)
-            .sort((first, second) =>
-                Number(second.pinned) - Number(first.pinned) ||
-                Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
-            );
-        activeId = chats.some((chat) => chat.id === activeId)
-            ? activeId
-            : chats[0]?.id || null;
+        if(obsolete())return;
+        restoreHistory([...serverChats].filter(c=>c.messages?.length).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updatedAt-a.updatedAt));
         cacheChats();
-        renderHistory();
-        document.getElementById("agBootLoader")?.remove();
-        if (activeId) openChat(activeId, false);
-        else showWelcome();
         const userSyncToken = window.formaUser?.id || "";
         if (!window.formaUser?.isGuest && chats.length > 0 && userSyncToken && startupMemorySyncKey !== userSyncToken) {
             startupMemorySyncKey = userSyncToken;
             rebuildMemoryFromAllChats({ silent: true });
         }
     } catch (error) {
-        chats = localChats.filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0);
-        activeId = chats.some((chat) => chat.id === activeId) ? activeId : chats[0]?.id || null;
-        renderHistory();
-        document.getElementById("agBootLoader")?.remove();
-        if (activeId) openChat(activeId, false);
-        else showWelcome();
+        if(obsolete())return;
+        restoreHistory(localChats.filter(c=>c.messages?.length));
         showToast("Не удалось загрузить серверную историю: " + error.message);
     }
 }
@@ -297,8 +318,10 @@ function formatStrengthBadge(strength) {
 function renderHistory() {
     historyList.replaceChildren();
     const uniqueChats = [...new Map(chats.filter((chat) => chat?.id).map((chat) => [chat.id, chat])).values()];
+    const order=window.studio71?.order()||[];
     const sortedChats = uniqueChats.sort((first, second) =>
         Number(second.pinned) - Number(first.pinned) ||
+        (order.includes(first.id)?order.indexOf(first.id):Infinity)-(order.includes(second.id)?order.indexOf(second.id):Infinity)||
         Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
     );
     const historyCountEl = document.getElementById("historyCount");
@@ -325,17 +348,39 @@ function renderHistory() {
     }
 
     if (regularChats.length) {
-        if (pinnedChats.length) {
-            const divider = document.createElement("div");
-            divider.className = "history-section-divider";
-            divider.setAttribute("aria-hidden", "true");
-            historyList.appendChild(divider);
-            const regularLabel = document.createElement("div");
-            regularLabel.className = "history-section-label regular";
-            regularLabel.innerHTML = '<i class="fa-solid fa-message" aria-hidden="true"></i><span>Чаты</span>';
-            historyList.appendChild(regularLabel);
-        }
-        regularChats.forEach(createChatRow);
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startOfYesterday = startOfToday - 86_400_000;
+        const startOfWeek = startOfToday - 6 * 86_400_000;
+        const buckets = [
+            { label: "Сегодня", icon: "fa-regular fa-clock", items: [] },
+            { label: "Вчера", icon: "fa-regular fa-calendar", items: [] },
+            { label: "На этой неделе", icon: "fa-regular fa-calendar-days", items: [] },
+            { label: "Ранее", icon: "fa-solid fa-box-archive", items: [] }
+        ];
+        regularChats.forEach((chat) => {
+            const ts = Number(chat.updatedAt || 0);
+            if (ts >= startOfToday) buckets[0].items.push(chat);
+            else if (ts >= startOfYesterday) buckets[1].items.push(chat);
+            else if (ts >= startOfWeek) buckets[2].items.push(chat);
+            else buckets[3].items.push(chat);
+        });
+        let emittedFirstGroup = false;
+        buckets.forEach((bucket) => {
+            if (!bucket.items.length) return;
+            if (pinnedChats.length || emittedFirstGroup) {
+                const divider = document.createElement("div");
+                divider.className = "history-section-divider";
+                divider.setAttribute("aria-hidden", "true");
+                historyList.appendChild(divider);
+            }
+            const labelEl = document.createElement("div");
+            labelEl.className = "history-section-label regular";
+            labelEl.innerHTML = `<i class="${bucket.icon}" aria-hidden="true"></i><span>${bucket.label}</span>`;
+            historyList.appendChild(labelEl);
+            bucket.items.forEach(createChatRow);
+            emittedFirstGroup = true;
+        });
     }
 
     function createChatRow(chat) {
@@ -346,9 +391,11 @@ function renderHistory() {
         openButton.className = "chat-item";
         openButton.dataset.action = "open";
         openButton.dataset.id = chat.id;
+        openButton.classList.toggle("has-draft",Boolean(drafts.get(chat.id).trim()));
         openButton.title = chat.title;
         const icon = document.createElement("i");
         icon.className = "fa-regular fa-message";
+        openButton.classList.toggle("unread71",window.studio71?.unread.has(chat.id)===true);
         const title = document.createElement("span");
         title.className = "chat-title";
         title.textContent = chat.title;
@@ -391,6 +438,7 @@ function renderHistory() {
         deleteButton.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
         actions.append(pinButton, renameButton, deleteButton);
         row.append(openButton, actions);
+        window.studio71?.bindRow(row,chat);
         historyList.appendChild(row);
     }
 
@@ -401,8 +449,7 @@ function showWelcome() {
     activeId = null;
     messages.replaceChildren();
     welcome.hidden = false;
-    input.value = "";
-    input.style.height = "auto";
+    restoreDraft();
     conversation.scrollTop = 0;
     updateHeading();
     syncSendState();
@@ -519,6 +566,7 @@ function collectMessageGalleryImages(text, searchResults = {}) {
         const dedupeKey = safeVideo || safeEmbed || safeUrl;
         if (!safeUrl || !dedupeKey || seen.has(dedupeKey)) return;
         if (!isVideo && isJunkAsset(safeUrl, meta)) return;
+        if (isVideo && /(?:icon[-_]|favicon|sprite|spinner|loader|logo|emoji|sticker|avatar|badge|ambient|bg[-_]|background[-_])/i.test(`${safeVideo} ${safeEmbed} ${meta.title || ""}`)) return;
         seen.add(dedupeKey);
         gallery.push({
             url: safeUrl,
@@ -526,6 +574,7 @@ function collectMessageGalleryImages(text, searchResults = {}) {
             sourceUrl: meta.sourceUrl || "",
             category: meta.category || (isVideo ? "trailer" : "photo"),
             ...(isVideo ? { mediaType: "video" } : {}),
+            ...(meta.isStoreTrailer ? { isStoreTrailer: true } : {}),
             ...(safeVideo ? { videoUrl: safeVideo } : {}),
             ...(safeEmbed ? { embedUrl: safeEmbed } : {})
         });
@@ -546,10 +595,11 @@ function collectMessageGalleryImages(text, searchResults = {}) {
     const filteredGallery = hasHighResVisuals
         ? gallery.filter((item) => item.mediaType === "video" || !/\/steam\/apps\/\d+\/header\.jpg(?:\?|$)/i.test(item.url))
         : gallery;
-    // Prefer 1080p/4K screenshots & trailers ahead of smaller fallback headers
+    // Prefer official store trailers, 1080p/4K screenshots & other trailers ahead of smaller fallback headers
     const scoreQuality = (item) => {
         const u = item.url.toLowerCase();
-        if (item.mediaType === "video") return 3.2;
+        if (item.mediaType === "video" && item.isStoreTrailer) return 3.6;
+        if (item.mediaType === "video") return 3.1;
         if (/1920x1080|2160p|4k|library_hero|background_raw|maxresdefault/i.test(u)) return 3;
         if (item.category === "screenshot" || /wikimedia\.org/i.test(u)) return 2;
         if (/header\.jpg/i.test(u)) return 1;
@@ -998,6 +1048,17 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         if (table === root) root = wrap;
         table.replaceWith(wrap);
         wrap.appendChild(table);
+        const zoomTableBtn = document.createElement("button");
+        zoomTableBtn.type = "button";
+        zoomTableBtn.className = "table-zoom-btn";
+        zoomTableBtn.title = "На весь экран и поиск";
+        zoomTableBtn.setAttribute("aria-label", "Открыть таблицу на весь экран");
+        zoomTableBtn.innerHTML = '<i class="fa-solid fa-expand" aria-hidden="true"></i>';
+        zoomTableBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            window.formaOpenBlockZoom?.({ kind: "table", tableEl: table });
+        });
+        wrap.appendChild(zoomTableBtn);
         const header = table.querySelector("tr:first-child th:last-child");
         if (header && window.FormaDiagrams?.serializeTableToCsv) {
             const csvBtn = document.createElement("button");
@@ -1106,7 +1167,16 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
                 title: `Canvas · ${language.toUpperCase()}`
             });
         });
-        actions.append(canvasBtn, copy);
+        const zoomCodeBtn = document.createElement("button");
+        zoomCodeBtn.type = "button";
+        zoomCodeBtn.className = "ag-block-zoom-btn";
+        zoomCodeBtn.title = "На весь экран и поиск";
+        zoomCodeBtn.setAttribute("aria-label", "Открыть код на весь экран");
+        zoomCodeBtn.innerHTML = '<i class="fa-solid fa-expand"></i>';
+        zoomCodeBtn.addEventListener("click", () => {
+            window.formaOpenBlockZoom?.({ kind: "code", language, source: code.textContent });
+        });
+        actions.append(zoomCodeBtn, canvasBtn, copy);
         if (runner) {
             const run = document.createElement("button");
             run.type = "button";
@@ -1155,6 +1225,27 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         pre.replaceWith(card);
         card.append(header, pre);
         if (runner) card.appendChild(runner.panel);
+        const lineCount = code.textContent ? code.textContent.split(/\r?\n/).length : 0;
+        if (extraContext?.collapseLongCode && lineCount >= 36) {
+            card.classList.add("is-collapsed");
+            const collapseBtn = document.createElement("button");
+            collapseBtn.type = "button";
+            collapseBtn.className = "code-collapse-toggle";
+            collapseBtn.setAttribute("aria-expanded", "false");
+            const syncLabel = (collapsed) => {
+                collapseBtn.innerHTML = collapsed
+                    ? `<i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>Развернуть код (${lineCount} строк)</span>`
+                    : `<i class="fa-solid fa-chevron-up" aria-hidden="true"></i><span>Свернуть</span>`;
+            };
+            syncLabel(true);
+            collapseBtn.addEventListener("click", () => {
+                const nextCollapsed = !card.classList.contains("is-collapsed");
+                card.classList.toggle("is-collapsed", nextCollapsed);
+                collapseBtn.setAttribute("aria-expanded", String(!nextCollapsed));
+                syncLabel(nextCollapsed);
+            });
+            card.appendChild(collapseBtn);
+        }
     });
 
     const citationContext = extraContext?.citationContext || { seenUrls: new Set(), count: 0, maxInlineCitations: 3 };
@@ -1164,6 +1255,28 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
     [...root.querySelectorAll("a")].forEach((anchor) => {
         if (anchor.closest("pre, code, .code-card")) return;
         const rawHref = anchor.getAttribute("href") || anchor.href || "";
+        const chatJumpMatch = /(?:^|#)(?:forma-chat|chat)[=:]([A-Za-z0-9_-]{3,80})/i.exec(rawHref);
+        if (chatJumpMatch?.[1]) {
+            const targetChatId = chatJumpMatch[1];
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "forma-chat-jump-link";
+            btn.dataset.chatId = targetChatId;
+            const icon = document.createElement("i");
+            icon.className = "fa-regular fa-comments";
+            icon.setAttribute("aria-hidden", "true");
+            const txt = document.createElement("span");
+            txt.textContent = (anchor.textContent || "").trim() || (window.formaT?.("Открыть чат") || "Открыть чат");
+            const arrow = document.createElement("i");
+            arrow.className = "fa-solid fa-arrow-up-right-from-square forma-chat-jump-arrow";
+            arrow.setAttribute("aria-hidden", "true");
+            btn.append(icon, txt, arrow);
+            btn.addEventListener("click", () => {
+                if (typeof openChat === "function") openChat(targetChatId);
+            });
+            anchor.replaceWith(btn);
+            return;
+        }
         const safeHref = safeExternalUrl(rawHref);
         if (!safeHref) {
             anchor.replaceWith(document.createTextNode(anchor.textContent || ""));
@@ -1276,7 +1389,7 @@ function createGeneratedFileCard(rawName, content) {
     return card;
 }
 
-function renderMarkdown(target, text, { preservedFigures = null, sources = [], images = [], drawerArticle = "", drawerExtras = null, replyText = "" } = {}) {
+function renderMarkdown(target, text, { preservedFigures = null, sources = [], images = [], drawerArticle = "", drawerExtras = null, replyText = "", collapseLongCode = false } = {}) {
     const extracted = extractMathSegments(text);
     const staging = document.createElement("div");
     staging.innerHTML = DOMPurify.sanitize(marked.parse(extracted.text));
@@ -1332,7 +1445,7 @@ function renderMarkdown(target, text, { preservedFigures = null, sources = [], i
     }
 
     for (let i = matchedPrefix; i < nextBlocks.length; i++) {
-        const upgraded = upgradeMarkdownBlock(nextBlocks[i], reusableFigures, sources, extracted.segments, images, { drawerArticle, drawerExtras, replyText, citationContext });
+        const upgraded = upgradeMarkdownBlock(nextBlocks[i], reusableFigures, sources, extracted.segments, images, { drawerArticle, drawerExtras, replyText, citationContext, collapseLongCode });
         upgraded.dataset.rawBlockHtml = nextHtmls[i];
         if (i < existingChildren.length) {
             target.replaceChild(upgraded, existingChildren[i]);
@@ -1572,13 +1685,37 @@ function createRunnerElements(language, source) {
 function buildRunnerDocument(language, source) {
     const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; object-src 'none';\">";
     const bridge = `<script>(() => {
-        const report = (...args) => parent.postMessage({
+        let picking=false,marked,oldOutline;
+        function unmark(){if(marked)marked.style.outline=oldOutline;marked=null}
+        addEventListener("message",e=>{
+            if(e.source!==parent||e.data?.type!=="forma-pick")return;
+            picking=e.data.enabled===true;
+            if(!picking)unmark();
+        });
+        addEventListener("pointerover",e=>{
+            if(!picking||!e.target.style)return;
+            unmark();marked=e.target;oldOutline=marked.style.outline;marked.style.outline="2px solid #648aff";
+        },true);
+        addEventListener("click",e=>{
+            if(!picking||!e.isTrusted)return;
+            e.preventDefault();e.stopImmediatePropagation();picking=false;unmark();
+            const el=e.target.closest("button,a,input,select,textarea,[role=button]")||e.target;
+            const path=[];
+            for(let n=el;n&&n.nodeType===1&&path.length<7;n=n.parentElement){
+                path.unshift(n.localName+(n.id?"#"+CSS.escape(n.id):":nth-child("+(Array.from(n.parentNode.children).indexOf(n)+1)+")"));
+                if(n.id)break;
+            }
+            parent.postMessage({type:"forma-picked",path:path.join(" > ").slice(0,350),label:(el.getAttribute("aria-label")||el.textContent||"").trim().slice(0,65)},"*");
+        },true);
+        const reportLevel = (level, ...args) => parent.postMessage({
             type: "forma-code-output",
+            level,
             text: args.map((value) => {
                 try { return typeof value === "string" ? value : JSON.stringify(value); }
                 catch { return String(value); }
             }).join(" ")
         }, "*");
+        const report = (...args) => reportLevel("log", ...args);
         const memStore = () => {
             const map = new Map();
             return {
@@ -1596,17 +1733,17 @@ function buildRunnerDocument(language, source) {
         try { void window.sessionStorage; } catch {
             Object.defineProperty(window, "sessionStorage", { value: memStore(), configurable: true });
         }
-        console.log = report;
-        console.info = report;
-        console.warn = report;
-        console.error = report;
+        console.log = (...args) => reportLevel("log", ...args);
+        console.info = (...args) => reportLevel("log", ...args);
+        console.warn = (...args) => reportLevel("warn", ...args);
+        console.error = (...args) => reportLevel("error", ...args);
         const origAlert = window.alert ? window.alert.bind(window) : null;
         window.alert = (msg) => {
             report("Alert: " + msg);
             try { origAlert?.(msg); } catch {}
         };
-        window.addEventListener("error", (e) => report("Error: " + (e.message || "Script error")));
-        window.addEventListener("unhandledrejection", (e) => report("Promise Error: " + (e.reason?.message || e.reason || "Rejected")));
+        window.addEventListener("error", (e) => reportLevel("error", "Error: " + (e.message || "Script error") + (e.lineno ? " (line " + e.lineno + ")" : "")));
+        window.addEventListener("unhandledrejection", (e) => reportLevel("error", "Promise Error: " + (e.reason?.message || e.reason || "Rejected")));
     })();</script>`;
     const normalized = language.toLowerCase();
     if (normalized === "html" || normalized === "htm") {
@@ -1901,6 +2038,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
         const icon = document.createElement("i");
         icon.className = "fa-solid fa-user";
         avatar.append(icon);
+        window.formaPhoto.paint(avatar,window.formaUser);
     } else {
         avatar.innerHTML = GEMINI_SPARK_SVG;
     }
@@ -1923,12 +2061,18 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
             images: unifiedGallery,
             drawerArticle: searchResults?.drawerArticle || "",
             drawerExtras: searchResults?.drawerExtras || null,
-            replyText: text
+            replyText: text,
+            collapseLongCode: Boolean(settled && !isLastMessage)
         });
     }
-    else if (role === "assistant") body.textContent = text;
-    else {
+    else if (role === "assistant") {
         body.textContent = text;
+        if (searchResults?.sources?.length) {
+            linkifyPlainUrlsAndCitations(body, searchResults.sources, {maxInlineCitations:14});
+        }
+    }
+    else {
+        body.textContent = String(text || "").replace(/^\s*\n+|\n+\s*$/g, "");
         if (attachments.length) {
             const list = document.createElement("div");
             list.className = "message-attachments";
@@ -2052,6 +2196,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
         const ask=currentChat()?.messages?.[messageIndex-1]?.text || "";
         if(ask) suggestNext(content,chatId,ask,text);
     }
+    if(role==="assistant"&&!incomplete)window.studio71?.enhance(body,searchResults);
     item.append(avatar, content);
     messages.appendChild(item);
 }
@@ -2733,7 +2878,10 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
     const chat = chats.find((item) => item.id === id);
     if (!chat) return;
     stopSpeechSynthesis();
+    explicitNew=false;
     activeId = chat.id;
+    window.studio71?.read(chat.id);
+    restoreDraft();
     messages.replaceChildren();
     welcome.hidden = chat.messages.length > 0;
     chat.messages.forEach((message, index) => {
@@ -2819,6 +2967,7 @@ function replayWelcomeAnimation() {
 }
 
 async function createChat() {
+    explicitNew=true;
     showWelcome();
     renderHistory();
     syncScrollToBottomButton();
@@ -2871,16 +3020,47 @@ async function deleteChat(id) {
     }
     const chat = chats.find((item) => item.id === id);
     if (!chat) return;
-    deleteDialog.dataset.chatId = id;
-    deleteCopy.textContent = "“" + chat.title + "” будет удалён навсегда вместе с его сообщениями.";
-    deleteDialog.showModal();
+    const owner = window.formaUser?.id;
+    const row = historyList.querySelector(`.chat-row:has([data-id="${CSS.escape(id)}"])`);
+    const wasActive = activeId === id;
+    if (row) row.classList.add("is-pending-delete");
+    if (wasActive) {
+        const nextChat = [...chats].filter((c) => c.id !== id).sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))[0];
+        if (nextChat) openChat(nextChat.id, false);
+        else showWelcome();
+    }
+    const confirmed = await (window.studio71?.confirmRemoval ? window.studio71.confirmRemoval(id) : Promise.resolve(true));
+    if (owner !== window.formaUser?.id) return;
+    if (!confirmed) {
+        if (row) row.classList.remove("is-pending-delete");
+        if (wasActive && chats.some((c) => c.id === id)) openChat(id, false);
+        return;
+    }
+    try {
+        await api("/api/chats/" + encodeURIComponent(id), { method: "DELETE" });
+        if (owner !== window.formaUser?.id) return;
+        drafts.set(id, "");
+        window.studioRevisions?.clear(id);
+        chats = chats.filter((item) => item.id !== id);
+        cacheChats();
+        renderHistory();
+    } catch (error) {
+        if (row) row.classList.remove("is-pending-delete");
+        showToast("Не удалось удалить диалог: " + error.message);
+    }
 }
 
 async function confirmDeleteChat() {
     const id = deleteDialog.dataset.chatId;
     if (!id) return;
     try {
+        const owner=window.formaUser?.id;
+        deleteDialog.close();
+        if(!await window.studio71.confirmRemoval(id)||owner!==window.formaUser?.id)return;
         await api("/api/chats/" + encodeURIComponent(id), { method: "DELETE" });
+        if(owner!==window.formaUser?.id)return;
+        drafts.set(id,"");
+        window.studioRevisions?.clear(id);
         chats = chats.filter((item) => item.id !== id);
         if (activeId === id) {
             activeId = [...chats].sort((first, second) => second.updatedAt - first.updatedAt)[0]?.id || null;
@@ -2889,7 +3069,6 @@ async function confirmDeleteChat() {
         }
         cacheChats();
         renderHistory();
-        deleteDialog.close();
     } catch (error) {
         showToast("Не удалось удалить диалог: " + error.message);
     }
@@ -3085,8 +3264,11 @@ async function sendMessage(raw) {
         routedStrength: ""
     };
 
-    // Instant zero-latency UI update on Enter / submit
-    input.value = "";
+    // Keep unrelated typed text when a suggestion starts a request.
+    if(input.value.trim()===text||!input.value.trim()){
+        input.value = "";
+        rememberDraft();
+    }
     input.style.height = "auto";
     pendingAttachments = [];
     renderPendingAttachments();
@@ -3134,9 +3316,12 @@ async function sendMessage(raw) {
                 chats.unshift({ ...createdChat, title: createdChat.title || visibleText.slice(0, 32) });
             }
             activeGenerations.set(chatId, job);
+            window.studio71?.adopt(job,chatId);
             const stillViewingPendingNew = activeId === null;
             if (stillViewingPendingNew) {
                 activeId = chatId;
+                drafts.set(null,"");
+                rememberDraft();
                 const lastMsgEl = messages.lastElementChild?.previousElementSibling;
                 if (lastMsgEl?.classList?.contains("user")) lastMsgEl.dataset.chatId = chatId;
             }
@@ -3171,7 +3356,7 @@ async function sendMessage(raw) {
             }
             pendingAttachments = files;
             renderPendingAttachments();
-            if (!input.value.trim()) input.value = text;
+            if (!input.value.trim()){ input.value = text; rememberDraft(); }
             input.style.height = "auto";
             input.style.height = input.scrollHeight + "px";
         }
@@ -3181,6 +3366,7 @@ async function sendMessage(raw) {
         }
     } finally {
         if (pendingNewChatJob === job) pendingNewChatJob = null;
+        window.studio71?.settled(job);
         syncSendState();
         if (activeId === chatId || !chatId) input.focus();
     }
@@ -3611,14 +3797,14 @@ function setMode(mode, model) {
 async function initialize() {
     const user = await window.formaAccountReady;
     if (!user) return;
-    activeId = localStorage.getItem(scopedStorageKey(activeChatKey));
+    activeId = explicitNew ? null : localStorage.getItem(scopedStorageKey(activeChatKey));
     try {
         const health = await api("/api/health");
         setMode(health.mode, user.preferences?.model || health.model);
     } catch {
         document.getElementById("modeLabel").textContent = "Сервер недоступен";
     }
-    await loadChats();
+    if(user.id===window.formaUser?.id&&!historyRequest)await loadChats();
 }
 
 window.addEventListener("forma:account-ready", () => {
@@ -3626,13 +3812,15 @@ window.addEventListener("forma:account-ready", () => {
     incognitoMode = false;
     document.body.classList.remove("incognito-active");
     chats = [];
-    activeId = localStorage.getItem(scopedStorageKey(activeChatKey));
+    activeId = explicitNew ? null : localStorage.getItem(scopedStorageKey(activeChatKey));
     loadChats();
 });
 window.addEventListener("forma:account-logout", () => {
     incognitoChat = null;
     incognitoMode = false;
     document.body.classList.remove("incognito-active");
+    explicitNew=false;
+    input.value="";
     startupMemorySyncKey = "";
     chats = [];
     activeId = null;
@@ -3798,6 +3986,15 @@ function buildDrawerTrackAndThumbs() {
                     poster.loading = "eager";
                     poster.decoding = "async";
                     poster.referrerPolicy = "no-referrer";
+                    let posterFallbackTried = false;
+                    poster.addEventListener("error", () => {
+                        if (!posterFallbackTried && /i\.ytimg\.com\/vi\/([^/]+)\/maxresdefault\.jpg/i.test(poster.src)) {
+                            posterFallbackTried = true;
+                            poster.src = poster.src.replace(/\/maxresdefault\.jpg/i, "/hqdefault.jpg");
+                            return;
+                        }
+                        removeLowQualityDrawerSlide(slide.url);
+                    });
 
                     const playOverlay = document.createElement("button");
                     playOverlay.type = "button";
@@ -3832,6 +4029,21 @@ function buildDrawerTrackAndThumbs() {
                             video.controls = true;
                             video.autoplay = true;
                             video.playsInline = true;
+                            video.addEventListener("error", () => {
+                                if (slide.embedUrl) {
+                                    container.replaceChildren();
+                                    const iframe = document.createElement("iframe");
+                                    iframe.className = "ag-drawer-iframe";
+                                    iframe.src = buildEmbedPlayUrl(slide.embedUrl, { autoplay: true });
+                                    iframe.title = slide.title || "Видео";
+                                    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen";
+                                    iframe.allowFullscreen = true;
+                                    iframe.referrerPolicy = "strict-origin-when-cross-origin";
+                                    container.append(iframe, expandBtn);
+                                } else {
+                                    removeLowQualityDrawerSlide(slide.url);
+                                }
+                            }, { once: true });
                             container.appendChild(video);
                         } else if (slide.embedUrl) {
                             const iframe = document.createElement("iframe");
@@ -3912,6 +4124,28 @@ function buildDrawerTrackAndThumbs() {
             playBadge.className = "ag-drawer-thumb-play";
             playBadge.setAttribute("aria-hidden", "true");
             playBadge.innerHTML = '<i class="fa-solid fa-play"></i>';
+            if (slide.videoUrl) {
+                const probe = document.createElement("video");
+                probe.preload = "metadata";
+                probe.muted = true;
+                probe.src = slide.videoUrl;
+                probe.addEventListener("loadedmetadata", () => {
+                    const sec = Math.round(Number(probe.duration || 0));
+                    if (Number.isFinite(sec) && sec > 0 && sec < 7200) {
+                        const mins = Math.floor(sec / 60);
+                        const rem = String(sec % 60).padStart(2, "0");
+                        const dur = document.createElement("span");
+                        dur.className = "ag-drawer-thumb-dur";
+                        dur.textContent = `${mins}:${rem}`;
+                        playBadge.appendChild(dur);
+                    }
+                    probe.removeAttribute("src");
+                    probe.load();
+                }, { once: true });
+                probe.addEventListener("error", () => {
+                    probe.removeAttribute("src");
+                }, { once: true });
+            }
             btn.appendChild(playBadge);
         }
         btn.addEventListener("click", () => selectDrawerSlide(idx));
@@ -3980,6 +4214,34 @@ function renderUnifiedDrawerArticle(attachment) {
         if (articleSourceText) {
             renderMarkdown(imageDrawerArticle, articleSourceText, { sources });
             imageDrawerArticle.querySelectorAll(".inline-response-figure, img:not(.source-pill-icon)").forEach((el) => el.remove());
+            imageDrawerArticle.querySelectorAll("h2, h3").forEach((heading) => {
+                const copyBtn = document.createElement("button");
+                copyBtn.type = "button";
+                copyBtn.className = "ag-drawer-sec-copy";
+                copyBtn.title = tr("Копировать раздел");
+                copyBtn.setAttribute("aria-label", tr("Копировать раздел"));
+                copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>';
+                copyBtn.addEventListener("click", async () => {
+                    const level = Number(heading.tagName.slice(1)) || 3;
+                    const parts = [heading.textContent.trim()];
+                    let sib = heading.nextElementSibling;
+                    while (sib) {
+                        if (/^H[1-6]$/.test(sib.tagName) && Number(sib.tagName.slice(1)) <= level) break;
+                        const txt = sib.innerText?.trim();
+                        if (txt) parts.push(txt);
+                        sib = sib.nextElementSibling;
+                    }
+                    try {
+                        await navigator.clipboard.writeText(parts.join("\n\n"));
+                        copyBtn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i>';
+                        setTimeout(() => { copyBtn.innerHTML = '<i class="fa-regular fa-copy" aria-hidden="true"></i>'; }, 1400);
+                    } catch {
+                        showToast(tr("Браузер не разрешил копирование."));
+                    }
+                });
+                heading.classList.add("ag-drawer-copyable-head");
+                heading.appendChild(copyBtn);
+            });
         } else {
             const emptyP = document.createElement("p");
             emptyP.className = "ag-drawer-article-empty";
@@ -4134,6 +4396,7 @@ async function runCanvasCode() {
     if (CANVAS_WEB_LANGS.has(lang)) {
         canvasConsole.hidden = true;
         canvasFrame.hidden = false;
+        resetCanvasPreviewConsole?.();
         canvasPreviewStatus.textContent = "Запускаю предпросмотр…";
         try {
             const docHtml = buildRunnerDocument(lang, source);
@@ -4204,9 +4467,11 @@ async function persistCanvas(target, code) {
     if (!target) throw new Error("Откройте Canvas из готового сообщения.");
     const {chatId, index, block, variant, original, revision, key} = target;
     const temporary = chatId === "incognito";
+    const previous=target.code??target.initial;
     const next = temporary ? revision + 1 : (await api("/api/canvas/save", {
         method: "POST", body: JSON.stringify({chatId,index,block,variant,original,revision,code})
     })).revision;
+    window.studioRevisions?.remember(target,previous,revision);
     target.revision = next;
     target.code = code;
     const message = (temporary ? incognitoChat : chats.find(c=>c.id===chatId))?.messages[index];
@@ -4222,12 +4487,16 @@ function openCodeCanvas({ button, language = "html", source = "", title = "Canva
     closeImageSidePanel();
     const lang = String(language || "text").toLowerCase();
     const target = canvasTarget(button);
+    if(target)target.initial=String(source||"");
     canvasState = { target, language: lang, source: target?.code ?? String(source || ""), title: title || "Canvas" };
     canvasSaveLabel.textContent = target?.revision ? (target.chatId==="incognito" ? "До закрытия чата" : "Сохранено") : "";
     window.dispatchEvent(new Event("forma:canvas-open"));
     if (canvasDrawerTitle) canvasDrawerTitle.textContent = canvasState.title;
     if (canvasLangBadge) canvasLangBadge.textContent = lang.toUpperCase();
-    if (canvasEditor) canvasEditor.value = canvasState.source;
+    if (canvasEditor) {
+        canvasEditor.value = canvasState.source;
+        window.formaSyncCanvasCodeHighlight?.();
+    }
 
     const isWeb = CANVAS_WEB_LANGS.has(lang);
     setCanvasTab(isWeb ? "preview" : "code");
@@ -4615,6 +4884,7 @@ window.formaIncognito = {
         if (incognitoMode) {
             incognitoChat = { id: "incognito", title: "Инкогнито (временный чат)", messages: [], updatedAt: Date.now(), incognito: true };
             activeId = "incognito";
+            restoreDraft();
             messages.replaceChildren();
             welcome.hidden = false;
             updateHeading();
@@ -4650,7 +4920,10 @@ window.formaCanvasBridge = {
     getState: () => ({ ...canvasState, editorValue: canvasEditor?.value ?? canvasState.source }),
     setCode: (nextCode, { runPreview = true } = {}) => {
         canvasState.source = String(nextCode ?? "");
-        if (canvasEditor) canvasEditor.value = canvasState.source;
+        if (canvasEditor) {
+            canvasEditor.value = canvasState.source;
+            window.formaSyncCanvasCodeHighlight?.();
+        }
         if (runPreview && CANVAS_WEB_LANGS.has((canvasState.language || "").toLowerCase())) {
             runCanvasCode();
         }
@@ -4662,6 +4935,7 @@ input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         if (!isChatGenerating(activeId)) sendMessage(input.value);
+        else window.studio71?.enqueue();
     }
 });
 function syncSendState() {
@@ -4961,6 +5235,8 @@ window.formaClearAllChats = async () => {
     if (window.formaUser && !window.formaUser.isGuest) {
         await api("/api/chats", { method: "DELETE" });
     }
+    for(const chat of chats){drafts.set(chat.id,"");window.studioRevisions?.clear(chat.id)}
+    drafts.set(null,"");
     chats = [];
     activeId = null;
     localStorage.removeItem(scopedStorageKey(chatsKey));
@@ -4993,5 +5269,769 @@ if (typeof ResizeObserver === "function" && messages) {
     new ResizeObserver(syncScrollToBottomButton).observe(messages);
 }
 window.addEventListener("forma:chats-updated", () => requestAnimationFrame(syncScrollToBottomButton));
+
+// 1. Source Hover Popover Card for citations & drawer chips
+(() => {
+    let pop = null;
+    let showTimer = 0;
+    let activeAnchor = null;
+
+    function ensurePop() {
+        if (pop) return pop;
+        pop = document.createElement("div");
+        pop.className = "ag-source-hovercard";
+        pop.hidden = true;
+        document.body.appendChild(pop);
+        return pop;
+    }
+
+    function hidePop() {
+        clearTimeout(showTimer);
+        activeAnchor = null;
+        if (pop) pop.hidden = true;
+    }
+
+    function lookupSourceMeta(anchor) {
+        const href = anchor.getAttribute("href") || "";
+        const candidates = [...(currentDrawerSources || [])];
+        const msgEl = anchor.closest(".message");
+        const chat = currentChat?.();
+        const msgIdx = Number(msgEl?.dataset?.messageIndex);
+        if (chat && Number.isInteger(msgIdx) && chat.messages?.[msgIdx]) {
+            const m = chat.messages[msgIdx];
+            const activeVar = Array.isArray(m.variants) && m.variants.length
+                ? (m.variants[m.activeVariant || 0] || m.variants[0])
+                : m;
+            if (Array.isArray(activeVar?.searchResults?.sources)) {
+                candidates.push(...activeVar.searchResults.sources);
+            }
+        }
+        return candidates.find((s) => s?.url && (s.url === href || s.url.replace(/\/$/, "") === href.replace(/\/$/, ""))) || null;
+    }
+
+    document.addEventListener("pointerenter", (e) => {
+        if (e.pointerType && e.pointerType !== "mouse") return;
+        const anchor = e.target?.closest?.(".citation-link[href], .ag-drawer-meta-chip-link[href]");
+        if (!anchor || anchor === activeAnchor) return;
+        activeAnchor = anchor;
+        clearTimeout(showTimer);
+        showTimer = setTimeout(() => {
+            if (!anchor.isConnected || !anchor.matches(":hover")) return;
+            const href = anchor.getAttribute("href") || "";
+            const meta = lookupSourceMeta(anchor);
+            let domain = meta?.domain || "";
+            if (!domain) {
+                try { domain = new URL(href).hostname.replace(/^www\./, ""); } catch {}
+            }
+            const p = ensurePop();
+            p.replaceChildren();
+            const head = document.createElement("div");
+            head.className = "ag-source-hovercard-head";
+            head.appendChild(createSourcePillIcon(href, meta));
+            const domSpan = document.createElement("span");
+            const dateStr = meta?.modifiedAt || meta?.publishedAt ? ` · ${String(meta.modifiedAt || meta.publishedAt).slice(0, 10)}` : "";
+            domSpan.textContent = `${domain || "Источник"}${dateStr}`;
+            head.appendChild(domSpan);
+            const titleEl = document.createElement("p");
+            titleEl.className = "ag-source-hovercard-title";
+            titleEl.textContent = String(meta?.title || anchor.title || anchor.textContent || href).replace(/<[^>]+>/g, " ").trim().slice(0, 140);
+            p.append(head, titleEl);
+            const snip = String(meta?.snippet || meta?.pageExcerpt || "").replace(/\s+/g, " ").trim();
+            if (snip) {
+                const snipEl = document.createElement("p");
+                snipEl.className = "ag-source-hovercard-snippet";
+                snipEl.textContent = snip.slice(0, 220);
+                p.appendChild(snipEl);
+            }
+            p.hidden = false;
+            const rect = anchor.getBoundingClientRect();
+            const pw = p.offsetWidth || 300;
+            const ph = p.offsetHeight || 110;
+            const left = Math.max(12, Math.min(window.innerWidth - pw - 12, rect.left));
+            const top = rect.bottom + 8 + ph > window.innerHeight - 12
+                ? Math.max(12, rect.top - ph - 8)
+                : rect.bottom + 8;
+            p.style.left = `${left}px`;
+            p.style.top = `${top}px`;
+        }, 260);
+    }, true);
+
+    document.addEventListener("pointerleave", (e) => {
+        if (e.target?.closest?.(".citation-link[href], .ag-drawer-meta-chip-link[href]")) hidePop();
+    }, true);
+    document.addEventListener("scroll", hidePop, true);
+    window.addEventListener("blur", hidePop);
+})();
+
+// 2. Canvas Preview Live JS Console / Errors + Fix with AI
+const canvasErrBadge = document.getElementById("agCanvasErrBadge");
+const canvasErrBadgeText = document.getElementById("agCanvasErrBadgeText");
+const canvasPreviewConsoleWrap = document.getElementById("agCanvasPreviewConsoleWrap");
+const canvasConsoleLog = document.getElementById("agCanvasConsoleLog");
+const canvasFixErrorsBtn = document.getElementById("agCanvasFixErrorsBtn");
+const canvasClearConsoleBtn = document.getElementById("agCanvasClearConsoleBtn");
+const canvasCloseConsoleBtn = document.getElementById("agCanvasCloseConsoleBtn");
+let canvasPreviewLogs = [];
+
+function renderCanvasPreviewConsole() {
+    if (!canvasErrBadge || !canvasErrBadgeText || !canvasConsoleLog) return;
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+    const errors = canvasPreviewLogs.filter((l) => l.level === "error");
+    const total = canvasPreviewLogs.length;
+    canvasErrBadge.hidden = total === 0;
+    canvasErrBadge.classList.toggle("has-errors", errors.length > 0);
+    canvasErrBadgeText.textContent = errors.length
+        ? `${tr("Ошибки JS")} (${errors.length})`
+        : `${tr("Консоль")} (${total})`;
+    canvasConsoleLog.textContent = canvasPreviewLogs
+        .map((l) => `${l.level === "error" ? "[ERR] " : l.level === "warn" ? "[WARN] " : ""}${l.text}`)
+        .join("\n");
+    if (canvasFixErrorsBtn) canvasFixErrorsBtn.hidden = errors.length === 0;
+    if (total === 0 && canvasPreviewConsoleWrap) {
+        canvasPreviewConsoleWrap.hidden = true;
+        canvasErrBadge.setAttribute("aria-expanded", "false");
+    }
+}
+
+function resetCanvasPreviewConsole() {
+    canvasPreviewLogs = [];
+    renderCanvasPreviewConsole();
+}
+
+canvasErrBadge?.addEventListener("click", () => {
+    if (!canvasPreviewConsoleWrap) return;
+    const nextOpen = canvasPreviewConsoleWrap.hidden;
+    canvasPreviewConsoleWrap.hidden = !nextOpen;
+    canvasErrBadge.setAttribute("aria-expanded", String(nextOpen));
+});
+canvasCloseConsoleBtn?.addEventListener("click", () => {
+    if (canvasPreviewConsoleWrap) canvasPreviewConsoleWrap.hidden = true;
+    canvasErrBadge?.setAttribute("aria-expanded", "false");
+});
+canvasClearConsoleBtn?.addEventListener("click", resetCanvasPreviewConsole);
+canvasFixErrorsBtn?.addEventListener("click", () => {
+    if (window.formaUser?.isGuest) {
+        window.dispatchEvent(new CustomEvent("forma:require-account"));
+        return;
+    }
+    const errText = canvasPreviewLogs
+        .filter((l) => l.level === "error" || l.level === "warn")
+        .slice(0, 8)
+        .map((l) => l.text)
+        .join("\n");
+    if (!errText) return;
+    const aiPane = document.getElementById("agCanvasAiPane");
+    const aiBtn = document.getElementById("agCanvasAiBtn");
+    const aiInput = document.getElementById("agCanvasAiInput");
+    const aiForm = document.getElementById("agCanvasAiForm");
+    if (aiPane?.hidden) aiBtn?.click();
+    if (aiInput) {
+        aiInput.value = `Исправь эти ошибки в коде, найденные в превью:\n${errText}`;
+        aiInput.dispatchEvent(new Event("input", { bubbles: true }));
+        aiForm?.requestSubmit();
+    }
+});
+
+window.addEventListener("message", (event) => {
+    if (!canvasFrame || event.source !== canvasFrame.contentWindow) return;
+    if (event.data?.type !== "forma-code-output" || typeof event.data.text !== "string") return;
+    const level = ["error", "warn", "log"].includes(event.data.level) ? event.data.level : "log";
+    canvasPreviewLogs.push({ level, text: event.data.text.slice(0, 600) });
+    if (canvasPreviewLogs.length > 80) canvasPreviewLogs.shift();
+    renderCanvasPreviewConsole();
+    if (level === "error" && canvasPreviewConsoleWrap?.hidden) {
+        canvasPreviewConsoleWrap.hidden = false;
+        canvasErrBadge?.setAttribute("aria-expanded", "true");
+    }
+});
+
+// 3. Canvas Colorful Syntax Code IDE (hljs overlay + gutter + Tab/auto-close/search/save)
+(() => {
+    if (!canvasEditor) return;
+    const gutter = document.getElementById("agCanvasCodeGutter");
+    const highlightCode = document.getElementById("agCanvasCodeHighlight");
+    const highlightWrap = document.getElementById("agCanvasCodeHighlightWrap");
+    const codeStage = document.getElementById("agCanvasCodeStage");
+    const cursorMeta = document.getElementById("agCanvasCursorMeta");
+    const findBtn = document.getElementById("agCanvasFindBtn");
+    const findBar = document.getElementById("agCanvasFindBar");
+    const findInput = document.getElementById("agCanvasFindInput");
+    const replaceInput = document.getElementById("agCanvasReplaceInput");
+    const replaceBtn = document.getElementById("agCanvasReplaceBtn");
+    const replaceAllBtn = document.getElementById("agCanvasReplaceAllBtn");
+    const colorStrip = document.getElementById("agCanvasColorStrip");
+    const popoutBtn = document.getElementById("agCanvasPopoutBtn");
+    const findCount = document.getElementById("agCanvasFindCount");
+    const findPrevBtn = document.getElementById("agCanvasFindPrevBtn");
+    const findNextBtn = document.getElementById("agCanvasFindNextBtn");
+    const findCloseBtn = document.getElementById("agCanvasFindCloseBtn");
+    const wrapBtn = document.getElementById("agCanvasWrapBtn");
+    const copyBtn = document.getElementById("agCanvasCopyCodeBtn");
+    const runBtn = document.getElementById("agCanvasRunCodeBtn");
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+
+    const LANG_ALIASES = { htm: "xml", html: "xml", svg: "xml", js: "javascript", ts: "typescript", py: "python", py3: "python", sh: "bash", ps1: "powershell", pwsh: "powershell", cs: "csharp", rs: "rust", rb: "ruby" };
+    let findCursor = -1;
+    let lastRenderedCode = "";
+    let lastRenderedLang = "";
+
+    function syncHighlightAndGutter() {
+        const val = canvasEditor.value || "";
+        const langRaw = (canvasState?.language || "html").toLowerCase();
+        const hlLang = LANG_ALIASES[langRaw] || langRaw;
+        if (highlightCode && (val !== lastRenderedCode || hlLang !== lastRenderedLang)) {
+            lastRenderedCode = val;
+            lastRenderedLang = hlLang;
+            // Trailing newline prevents last-line clipping between textarea and highlight pre
+            const renderSrc = val.endsWith("\n") ? `${val} ` : val;
+            try {
+                if (typeof hljs !== "undefined") {
+                    if (hlLang && hljs.getLanguage(hlLang)) {
+                        highlightCode.innerHTML = hljs.highlight(renderSrc, { language: hlLang, ignoreIllegals: true }).value;
+                    } else {
+                        highlightCode.innerHTML = hljs.highlightAuto(renderSrc).value;
+                    }
+                } else {
+                    highlightCode.textContent = renderSrc;
+                }
+            } catch {
+                highlightCode.textContent = renderSrc;
+            }
+        }
+        const caretPos = canvasEditor.selectionStart || 0;
+        const lines = val.split("\n");
+        const beforeCaret = val.slice(0, caretPos);
+        const curLine = beforeCaret.split("\n").length;
+        const lastNl = beforeCaret.lastIndexOf("\n");
+        const curCol = caretPos - lastNl;
+        if (cursorMeta) {
+            cursorMeta.textContent = `Ln ${curLine}, Col ${curCol} · ${lines.length} ${tr("строк")}`;
+        }
+        if (gutter) {
+            const count = Math.max(1, lines.length);
+            if (gutter.childElementCount !== count) {
+                const frag = document.createDocumentFragment();
+                for (let i = 1; i <= count; i++) {
+                    const sp = document.createElement("span");
+                    sp.textContent = String(i);
+                    frag.appendChild(sp);
+                }
+                gutter.replaceChildren(frag);
+            }
+            const prevActive = gutter.querySelector("span.is-active");
+            if (prevActive) prevActive.classList.remove("is-active");
+            gutter.children[curLine - 1]?.classList.add("is-active");
+            gutter.scrollTop = canvasEditor.scrollTop;
+        }
+        renderColorSwatches();
+    }
+
+    let colorPreviewTimer = 0;
+    let lastColorSignature = "";
+    function toHex6(raw) {
+        const s = String(raw || "").trim();
+        if (/^#[0-9a-f]{6}$/i.test(s)) return s.toLowerCase();
+        if (/^#[0-9a-f]{3}$/i.test(s)) {
+            return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toLowerCase();
+        }
+        const rgb = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i.exec(s);
+        if (rgb) {
+            const hex = [rgb[1], rgb[2], rgb[3]]
+                .map((n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0"))
+                .join("");
+            return `#${hex}`;
+        }
+        return "";
+    }
+
+    function renderColorSwatches() {
+        if (!colorStrip) return;
+        const val = canvasEditor.value || "";
+        const matches = [...val.matchAll(/#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*[\d.]+)?\s*\)/g)]
+            .map((m) => m[0]);
+        const unique = [...new Set(matches)].slice(0, 12);
+        const sig = unique.join("|");
+        if (sig === lastColorSignature) return;
+        lastColorSignature = sig;
+        colorStrip.replaceChildren();
+        if (!unique.length) {
+            colorStrip.hidden = true;
+            return;
+        }
+        const label = document.createElement("span");
+        label.className = "ag-color-strip-label";
+        label.textContent = tr("Цвета:");
+        colorStrip.appendChild(label);
+        unique.forEach((token) => {
+            const hex6 = toHex6(token);
+            if (!hex6) return;
+            const chip = document.createElement("label");
+            chip.className = "ag-color-chip";
+            chip.title = `${token} — ${tr("нажмите, чтобы изменить цвет")}`;
+            const dot = document.createElement("span");
+            dot.className = "ag-color-chip-dot";
+            dot.style.background = token;
+            const picker = document.createElement("input");
+            picker.type = "color";
+            picker.value = hex6;
+            picker.setAttribute("aria-label", token);
+            const codeEl = document.createElement("code");
+            codeEl.textContent = token;
+            let activeToken = token;
+            picker.addEventListener("input", () => {
+                const nextHex = picker.value;
+                dot.style.background = nextHex;
+                codeEl.textContent = nextHex;
+                const current = canvasEditor.value || "";
+                if (!current.includes(activeToken)) return;
+                const replaced = current.split(activeToken).join(nextHex);
+                activeToken = nextHex;
+                canvasEditor.value = replaced;
+                canvasState.source = replaced;
+                if (canvasSaveLabel && canvasState.target) canvasSaveLabel.textContent = tr("Не сохранено");
+                lastRenderedCode = "";
+                syncHighlightAndGutter();
+                clearTimeout(colorPreviewTimer);
+                colorPreviewTimer = setTimeout(() => {
+                    if (CANVAS_WEB_LANGS.has((canvasState.language || "").toLowerCase())) {
+                        runCanvasCode();
+                    }
+                }, 260);
+            });
+            chip.append(dot, picker, codeEl);
+            colorStrip.appendChild(chip);
+        });
+        colorStrip.hidden = false;
+    }
+
+    window.formaSyncCanvasCodeHighlight = syncHighlightAndGutter;
+
+    function syncScroll() {
+        if (highlightWrap) {
+            highlightWrap.scrollTop = canvasEditor.scrollTop;
+            highlightWrap.scrollLeft = canvasEditor.scrollLeft;
+        }
+        if (gutter) gutter.scrollTop = canvasEditor.scrollTop;
+    }
+
+    canvasEditor.addEventListener("scroll", syncScroll, { passive: true });
+    canvasEditor.addEventListener("input", () => {
+        canvasState.source = canvasEditor.value;
+        if (canvasSaveLabel && canvasState.target) canvasSaveLabel.textContent = tr("Не сохранено");
+        syncHighlightAndGutter();
+    });
+    canvasEditor.addEventListener("click", syncHighlightAndGutter);
+    canvasEditor.addEventListener("keyup", syncHighlightAndGutter);
+
+    const CLOSE_PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "'": "'", "`": "`" };
+    const CLOSING_CHARS = new Set(Object.values(CLOSE_PAIRS));
+
+    canvasEditor.addEventListener("keydown", async (e) => {
+        const mod = e.ctrlKey || e.metaKey;
+        if (mod && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            if (!canvasState.target) return showToast(tr("Откройте Canvas из готового сообщения."));
+            try {
+                await persistCanvas(canvasState.target, canvasEditor.value);
+                showToast(tr("Сохранено"));
+            } catch (err) {
+                showToast(err?.message || tr("Ошибка сохранения"));
+            }
+            return;
+        }
+        if (mod && e.key === "Enter") {
+            e.preventDefault();
+            setCanvasTab("preview");
+            runCanvasCode();
+            return;
+        }
+        if (mod && (e.key.toLowerCase() === "f" || e.key.toLowerCase() === "h")) {
+            e.preventDefault();
+            if (findBar) {
+                findBar.hidden = false;
+                if (e.key.toLowerCase() === "h") {
+                    replaceInput?.focus();
+                    replaceInput?.select();
+                } else {
+                    findInput?.focus();
+                    findInput?.select();
+                }
+            }
+            return;
+        }
+        if (e.key === "Tab") {
+            e.preventDefault();
+            const start = canvasEditor.selectionStart;
+            const end = canvasEditor.selectionEnd;
+            const val = canvasEditor.value;
+            if (start === end && !e.shiftKey) {
+                canvasEditor.setRangeText("  ", start, end, "end");
+            } else {
+                const lineStart = val.lastIndexOf("\n", start - 1) + 1;
+                const lineEndIdx = val.indexOf("\n", end);
+                const blockEnd = lineEndIdx === -1 ? val.length : lineEndIdx;
+                const lines = val.slice(lineStart, blockEnd).split("\n");
+                const updated = lines.map((ln) => {
+                    if (e.shiftKey) return ln.replace(/^(?: {1,2}|\t)/, "");
+                    return `  ${ln}`;
+                }).join("\n");
+                canvasEditor.setRangeText(updated, lineStart, blockEnd, "select");
+            }
+            canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+            return;
+        }
+        if (e.key === "Enter" && !mod) {
+            const start = canvasEditor.selectionStart;
+            const end = canvasEditor.selectionEnd;
+            const val = canvasEditor.value;
+            const lineStart = val.lastIndexOf("\n", start - 1) + 1;
+            const currentLine = val.slice(lineStart, start);
+            const indent = /^[\t ]*/.exec(currentLine)?.[0] || "";
+            const prevChar = start > 0 ? val[start - 1] : "";
+            const nextChar = val[end] || "";
+            if (prevChar === "{" && nextChar === "}") {
+                e.preventDefault();
+                const insertStr = `\n${indent}  \n${indent}`;
+                canvasEditor.setRangeText(insertStr, start, end, "start");
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1 + indent.length + 2;
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+                return;
+            }
+            if (/[{(\[:]$/.test(currentLine.trimEnd()) || indent) {
+                e.preventDefault();
+                const extra = /[{(\[]$/.test(currentLine.trimEnd()) ? "  " : "";
+                canvasEditor.setRangeText(`\n${indent}${extra}`, start, end, "end");
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+                return;
+            }
+        }
+        if (!mod && !e.altKey && CLOSE_PAIRS[e.key]) {
+            const start = canvasEditor.selectionStart;
+            const end = canvasEditor.selectionEnd;
+            if (start !== end) {
+                e.preventDefault();
+                const selected = canvasEditor.value.slice(start, end);
+                canvasEditor.setRangeText(`${e.key}${selected}${CLOSE_PAIRS[e.key]}`, start, end, "select");
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+                return;
+            }
+            if (canvasEditor.value[start] === CLOSE_PAIRS[e.key] && CLOSING_CHARS.has(e.key)) {
+                e.preventDefault();
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1;
+                return;
+            }
+            if (e.key === "(" || e.key === "[" || e.key === "{") {
+                e.preventDefault();
+                canvasEditor.setRangeText(`${e.key}${CLOSE_PAIRS[e.key]}`, start, end, "start");
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1;
+                canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+        } else if (!mod && !e.altKey && CLOSING_CHARS.has(e.key)) {
+            const start = canvasEditor.selectionStart;
+            if (start === canvasEditor.selectionEnd && canvasEditor.value[start] === e.key) {
+                e.preventDefault();
+                canvasEditor.selectionStart = canvasEditor.selectionEnd = start + 1;
+            }
+        }
+    });
+
+    function runCodeSearch(step = 0) {
+        if (!findInput || !findCount) return;
+        const q = findInput.value;
+        const hay = canvasEditor.value || "";
+        if (!q) {
+            findCount.textContent = "0";
+            findCursor = -1;
+            return;
+        }
+        const hayLower = hay.toLowerCase();
+        const qLower = q.toLowerCase();
+        const positions = [];
+        let from = 0;
+        while (true) {
+            const idx = hayLower.indexOf(qLower, from);
+            if (idx === -1) break;
+            positions.push(idx);
+            from = idx + Math.max(1, q.length);
+        }
+        if (!positions.length) {
+            findCount.textContent = "0";
+            findCursor = -1;
+            return;
+        }
+        if (step > 0) findCursor = (findCursor + 1) % positions.length;
+        else if (step < 0) findCursor = (findCursor - 1 + positions.length) % positions.length;
+        else findCursor = 0;
+        findCount.textContent = `${findCursor + 1}/${positions.length}`;
+        const pos = positions[findCursor];
+        canvasEditor.focus();
+        canvasEditor.setSelectionRange(pos, pos + q.length);
+        syncHighlightAndGutter();
+    }
+
+    findBtn?.addEventListener("click", () => {
+        if (!findBar) return;
+        findBar.hidden = !findBar.hidden;
+        if (!findBar.hidden) {
+            findInput?.focus();
+            findInput?.select();
+        }
+    });
+    findCloseBtn?.addEventListener("click", () => {
+        if (findBar) findBar.hidden = true;
+        canvasEditor.focus();
+    });
+    findInput?.addEventListener("input", () => runCodeSearch(0));
+    findInput?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            runCodeSearch(e.shiftKey ? -1 : 1);
+        } else if (e.key === "Escape") {
+            if (findBar) findBar.hidden = true;
+            canvasEditor.focus();
+        }
+    });
+    findNextBtn?.addEventListener("click", () => runCodeSearch(1));
+    findPrevBtn?.addEventListener("click", () => runCodeSearch(-1));
+
+    const replaceCurrent = () => {
+        const q = findInput?.value || "";
+        const rep = replaceInput?.value ?? "";
+        if (!q) return;
+        const start = canvasEditor.selectionStart;
+        const end = canvasEditor.selectionEnd;
+        const selected = (canvasEditor.value || "").slice(start, end);
+        if (selected.toLowerCase() === q.toLowerCase()) {
+            canvasEditor.setRangeText(rep, start, end, "select");
+            canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        runCodeSearch(1);
+    };
+    const replaceAll = () => {
+        const q = findInput?.value || "";
+        const rep = replaceInput?.value ?? "";
+        if (!q) return;
+        const val = canvasEditor.value || "";
+        const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+        const count = (val.match(re) || []).length;
+        if (!count) return;
+        canvasEditor.value = val.replace(re, () => rep);
+        canvasEditor.dispatchEvent(new Event("input", { bubbles: true }));
+        runCodeSearch(0);
+        showToast(`${tr("Заменено совпадений")}: ${count}`);
+    };
+    replaceBtn?.addEventListener("click", replaceCurrent);
+    replaceAllBtn?.addEventListener("click", replaceAll);
+    replaceInput?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            if (e.ctrlKey || e.metaKey || e.altKey) replaceAll();
+            else replaceCurrent();
+        } else if (e.key === "Escape") {
+            if (findBar) findBar.hidden = true;
+            canvasEditor.focus();
+        }
+    });
+
+    popoutBtn?.addEventListener("click", async () => {
+        try {
+            const lang = canvasState?.language || "html";
+            const src = canvasEditor.value || canvasState?.source || "";
+            if (!CANVAS_WEB_LANGS.has(lang.toLowerCase())) {
+                return showToast(tr("Отдельная вкладка доступна для HTML, CSS и JS."));
+            }
+            const docHtml = buildRunnerDocument(lang, src);
+            const resp = await fetch("/api/code/preview", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ html: docHtml })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data?.url) throw new Error(data?.error || tr("Не удалось открыть предпросмотр."));
+            window.open(data.url, "_blank", "noopener,noreferrer");
+        } catch (err) {
+            showToast(err?.message || tr("Не удалось открыть предпросмотр."));
+        }
+    });
+
+    wrapBtn?.addEventListener("click", () => {
+        const nextWrap = canvasEditor.getAttribute("wrap") === "off";
+        canvasEditor.setAttribute("wrap", nextWrap ? "soft" : "off");
+        codeStage?.classList.toggle("is-wrapped", nextWrap);
+        wrapBtn.setAttribute("aria-pressed", String(nextWrap));
+        syncScroll();
+    });
+    copyBtn?.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(canvasEditor.value || "");
+            showToast(tr("Скопировано"));
+        } catch {
+            showToast(tr("Браузер не разрешил копирование."));
+        }
+    });
+    runBtn?.addEventListener("click", () => {
+        setCanvasTab("preview");
+        runCanvasCode();
+    });
+    syncHighlightAndGutter();
+})();
+
+// 4. Zen Focus Mode (Alt+Z)
+(() => {
+    const exitPill = document.getElementById("agZenExitPill");
+    const zenToggle = document.getElementById("zenFocusToggle");
+    const ZEN_KEY = "forma_zen_mode";
+
+    function setZenMode(enabled, { save = true } = {}) {
+        const active = Boolean(enabled);
+        document.body.classList.toggle("forma-zen-mode", active);
+        if (exitPill) exitPill.hidden = !active;
+        if (zenToggle) zenToggle.checked = active;
+        if (save) {
+            try { localStorage.setItem(ZEN_KEY, active ? "1" : "0"); } catch {}
+        }
+    }
+
+    window.formaToggleZenMode = (next) => setZenMode(typeof next === "boolean" ? next : !document.body.classList.contains("forma-zen-mode"));
+    exitPill?.addEventListener("click", () => setZenMode(false));
+    zenToggle?.addEventListener("change", () => setZenMode(zenToggle.checked));
+
+    document.addEventListener("keydown", (e) => {
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyZ") {
+            e.preventDefault();
+            window.formaToggleZenMode();
+        } else if (e.key === "Escape" && document.body.classList.contains("forma-zen-mode")
+            && !document.body.classList.contains("canvas-drawer-open")
+            && !document.body.classList.contains("image-drawer-open")
+            && !attachmentViewer?.open) {
+            setZenMode(false);
+        }
+    });
+
+    try {
+        if (localStorage.getItem(ZEN_KEY) === "1") setZenMode(true, { save: false });
+    } catch {}
+})();
+
+// 5. Fullscreen Block Zoom & Search (Tables & Code) + Ctrl+/ Shortcuts Cheatsheet
+(() => {
+    const zoomDlg = document.getElementById("agBlockZoomDialog");
+    const zoomTitle = document.getElementById("agBlockZoomTitle");
+    const zoomSearch = document.getElementById("agBlockZoomSearch");
+    const zoomCount = document.getElementById("agBlockZoomCount");
+    const zoomBody = document.getElementById("agBlockZoomBody");
+    const zoomCopy = document.getElementById("agBlockZoomCopy");
+    const zoomClose = document.getElementById("agBlockZoomClose");
+    const shortcutsDlg = document.getElementById("agShortcutsDialog");
+    const shortcutsClose = document.getElementById("agShortcutsClose");
+    const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
+
+    let zoomPayload = null;
+
+    function renderZoomFilter() {
+        if (!zoomPayload || !zoomBody) return;
+        const q = (zoomSearch?.value || "").trim().toLowerCase();
+        if (zoomPayload.kind === "table") {
+            const table = zoomBody.querySelector("table");
+            if (!table) return;
+            const rows = [...table.querySelectorAll("tbody tr")];
+            let visible = 0;
+            rows.forEach((trEl) => {
+                const match = !q || trEl.textContent.toLowerCase().includes(q);
+                trEl.hidden = !match;
+                if (match) visible += 1;
+            });
+            if (zoomCount) zoomCount.textContent = q ? `${visible}/${rows.length}` : `${rows.length}`;
+        } else {
+            const lines = zoomBody.querySelectorAll(".ag-zoom-code-line");
+            let hits = 0;
+            let firstHit = null;
+            lines.forEach((lnEl) => {
+                const match = Boolean(q) && lnEl.textContent.toLowerCase().includes(q);
+                lnEl.classList.toggle("is-match", match);
+                if (match) {
+                    hits += 1;
+                    if (!firstHit) firstHit = lnEl;
+                }
+            });
+            if (zoomCount) zoomCount.textContent = q ? `${hits}` : `${lines.length}`;
+            firstHit?.scrollIntoView({ block: "nearest" });
+        }
+    }
+
+    window.formaOpenBlockZoom = (payload) => {
+        if (!zoomDlg || !zoomBody) return;
+        zoomPayload = payload;
+        if (zoomSearch) zoomSearch.value = "";
+        zoomBody.replaceChildren();
+        if (payload.kind === "table" && payload.tableEl) {
+            if (zoomTitle) zoomTitle.textContent = tr("Таблица");
+            const clone = payload.tableEl.cloneNode(true);
+            clone.querySelectorAll(".table-csv-btn, .table-sort-arrow").forEach((el) => el.remove());
+            zoomBody.appendChild(clone);
+        } else if (payload.kind === "code") {
+            const langLabel = String(payload.language || "code").toUpperCase();
+            if (zoomTitle) zoomTitle.textContent = `${tr("Код")} · ${langLabel}`;
+            const raw = String(payload.source || "");
+            const pre = document.createElement("pre");
+            pre.className = "ag-zoom-code-pre";
+            const rawLines = raw.split(/\r?\n/);
+            rawLines.forEach((lnText, idx) => {
+                const row = document.createElement("div");
+                row.className = "ag-zoom-code-line";
+                const num = document.createElement("span");
+                num.className = "ag-zoom-code-num";
+                num.textContent = String(idx + 1);
+                const codeSpan = document.createElement("code");
+                try {
+                    const hlLang = (payload.language || "").toLowerCase();
+                    if (typeof hljs !== "undefined" && hlLang && hljs.getLanguage(hlLang)) {
+                        codeSpan.innerHTML = hljs.highlight(lnText || " ", { language: hlLang, ignoreIllegals: true }).value;
+                    } else {
+                        codeSpan.textContent = lnText || " ";
+                    }
+                } catch {
+                    codeSpan.textContent = lnText || " ";
+                }
+                row.append(num, codeSpan);
+                pre.appendChild(row);
+            });
+            zoomBody.appendChild(pre);
+        }
+        renderZoomFilter();
+        zoomDlg.showModal();
+        zoomSearch?.focus();
+    };
+
+    zoomSearch?.addEventListener("input", renderZoomFilter);
+    zoomClose?.addEventListener("click", () => zoomDlg?.close());
+    zoomDlg?.addEventListener("click", (e) => { if (e.target === zoomDlg) zoomDlg.close(); });
+    zoomCopy?.addEventListener("click", async () => {
+        if (!zoomPayload) return;
+        try {
+            const copyText = zoomPayload.kind === "code"
+                ? String(zoomPayload.source || "")
+                : (window.FormaDiagrams?.serializeTableToCsv ? window.FormaDiagrams.serializeTableToCsv(zoomBody.querySelector("table")) : zoomBody.textContent || "");
+            await navigator.clipboard.writeText(copyText);
+            showToast(tr("Скопировано"));
+        } catch {
+            showToast(tr("Браузер не разрешил копирование."));
+        }
+    });
+
+    shortcutsClose?.addEventListener("click", () => shortcutsDlg?.close());
+    shortcutsDlg?.addEventListener("click", (e) => { if (e.target === shortcutsDlg) shortcutsDlg.close(); });
+    document.addEventListener("keydown", (e) => {
+        const modSlash = (e.ctrlKey || e.metaKey) && (e.key === "/" || e.code === "Slash");
+        const activeTag = document.activeElement?.tagName;
+        const isTyping = activeTag === "INPUT" || activeTag === "TEXTAREA" || document.activeElement?.isContentEditable;
+        const questionKey = !e.ctrlKey && !e.metaKey && !e.altKey && e.key === "?" && !isTyping;
+        if (modSlash || questionKey) {
+            e.preventDefault();
+            if (shortcutsDlg?.open) shortcutsDlg.close();
+            else shortcutsDlg?.showModal();
+        }
+    });
+})();
 
 initialize();

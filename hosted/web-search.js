@@ -1,3 +1,6 @@
+import {planFeeds} from "./services/source-feeds.js";
+import {wantsCurrent,offlineRequest,selfContained} from "./services/research-policy.js";
+import {localRewrite} from "./services/answer-quality.js";
 import {searchSignals} from "./services/evidence.js";
 import { createBrowserEngine, decodeGoogleNewsUrlFast, decodeHtmlEntities, normalizeIsoDate } from "./services/browser-engine.js";
 import { assessFreshness, canonicalizeSourceUrl, CitationRegistry, classifySourceType, extractSourceDateIso, isOpaqueRedirectWrapperUrl, isStrictFreshnessQuery } from "./services/citation-engine.js";
@@ -21,11 +24,13 @@ export function wantsSourcesVisible(message) {
 }
 
 export function isShoppingSearch(message) {
-    return /(?:купить|прода[её]тся|в\s+наличии|цен(?:а|у|ы|е|ой|ник)|стоимост|маркетплейс|магазин|где\s+(?:купить|приобрести)|\b(?:olx|олх|rozetka|розетк[аеу]|prom|пром|amazon|ebay|aliexpress|hotline|ekatalog|e-katalog|allegro|avito)\b|(?:за|до)\s+\d[\d\s.,]*\s*(?:грн|гривен?|₴|uah|руб(?:лей)?|₽|usd|eur|\$|€)|(?:в|по)\s+[а-яіїєґ-]+(?:\s+[а-яіїєґ-]+)?\s+(?:за|до)\s+\d[\d\s.,]*)/iu.test(message);
+    return /(?:купить|прода[её]тся|в\s+наличии|(?<!\p{L})цен(?:а|у|ы|е|ой|ник)(?!\p{L})|стоимост|маркетплейс|магазин|где\s+(?:купить|приобрести)|\b(?:olx|олх|rozetka|розетк[аеу]|prom|пром|amazon|ebay|aliexpress|hotline|ekatalog|e-katalog|allegro|avito)\b|(?:за|до)\s+\d[\d\s.,]*\s*(?:грн|гривен?|₴|uah|руб(?:лей)?|₽|usd|eur|\$|€)|(?:в|по)\s+[а-яіїєґ-]+(?:\s+[а-яіїєґ-]+)?\s+(?:за|до)\s+\d[\d\s.,]*)/iu.test(message);
 }
 
 export function wantsVisualImages(message) {
-    return /(?:оригинал\s+фото|найд[иу]\s+фото|покаж[иу]\s+фото|фот[ока]|фото+граф|картинк|изображен|скриншот|обложк\p{L}*|логотип|обои|как\s+выглядит|внешний\s+вид|покажи\s+как|с\s+картинк|визуальн|иллюстр|превью)/iu.test(message);
+    if(/как (?:сделать|добавить|отредактировать|удалить|вставить)|how to (?:take|edit|remove)|без (?:фото|картинок|изображений)|no (?:images|pictures)/iu.test(message))return false;
+    return /(?:как\s+выглядит|внешний\s+вид|покажи\s+как\s+выглядит|what does .{1,65} look like|як виглядає)/iu.test(message)
+        || /(?:покаж|найд|пришл|добав|прилож|подбер|дай|підбер|знайди|show|find|give|include|подбери|хочу|оригинал|^|\sс |\sсо ).{0,40}(?<!\p{L})(?:фото(?:графи\p{L}*|к|чки)?|картинк\p{L}*|изображени\p{L}*|скриншот\p{L}*|обложк\p{L}*|логотип\p{L}*|обои|иллюстраци\p{L}*|превью|зображенн\p{L}*|images?|photos?|pictures?|screenshots?)(?!\p{L})/iu.test(message);
 }
 
 export function shouldSearchWeb(message) {
@@ -56,6 +61,7 @@ export function shouldSearchWeb(message) {
 
 export async function analyzeSearchNeed(message, { webSearchMode = "auto", llmService = null, recentHistory = [], hasImages = false } = {}) {
     const text = String(message || "").trim();
+    if (offlineRequest(text))return {shouldSearch:false,reason:"offline_request",mode:"off"};
     if (!text && !hasImages) return { shouldSearch: false, reason: "empty", mode: "none" };
     if (webSearchMode === "off" || webSearchMode === false) {
         if (/https?:\/\/[^\s<>)"']+/i.test(text) || isExplicitWebRequest(text)) {
@@ -66,9 +72,14 @@ export async function analyzeSearchNeed(message, { webSearchMode = "auto", llmSe
     if (webSearchMode === "on" || webSearchMode === true) {
         return { shouldSearch: true, reason: "forced_by_user", mode: "forced" };
     }
+    if (localRewrite(text)||selfContained(text)) return {shouldSearch:false,reason:"edit_existing_text",mode:"auto"};
     if (hasImages && /(?:какая|какой|кто|что\s+(?:за|это)|откуда|названи|игр|товар|модел|найд|опознай|угадай|source|what\s+game|which\s+game|identify)/iu.test(text || "")) {
         return { shouldSearch: true, reason: "visual_identification_query", mode: "auto", suggestedDepth: "extended" };
     }
+    if(/^(?:кто (?:написал|открыл|создал|построил|основал)|хто (?:написав|створив|відкрив)|who (?:wrote|invented|discovered)|чем отличаются версии|расскажи чем отличаются версии|курс в обменниках)/iu.test(text))
+        return {shouldSearch:true,reason:"attribution_or_comparison",mode:"auto"};
+    if(planFeeds(text).length)return {shouldSearch:true,reason:"public_record",mode:"auto"};
+    if(wantsCurrent(text))return {shouldSearch:true,reason:"time_sensitive",mode:"auto"};
     const signals=searchSignals(text,recentHistory,hasImages);
     if(signals.force)return {shouldSearch:true,reason:"factual_or_correction",mode:"auto"};
     const effectiveFollowUp = contextualizeSearchQuery(text, recentHistory);
@@ -84,9 +95,15 @@ export async function analyzeSearchNeed(message, { webSearchMode = "auto", llmSe
     if (!hasImages && /^(?:привет|спасибо|ок|да|нет|понял|hi|hello|thanks|ok|[\d +*\/=-]+)[.! ]*$/iu.test(text)) {
         return { shouldSearch: false, reason: "short_conversational", mode: "auto" };
     }
+    if (/^(?:как дела|как ты|спасибо|привет|приветик|здравствуй(?:те)?|привіт|hello|hi|hey|добрый день|доброе утро|добрый вечер|ок|понял|дякую|thanks)[.!?\s]*$/iu.test(text))
+        return {shouldSearch:false,reason:"short_conversational",mode:"auto"};
     if (llmService?.decideSearchNeed) {
         try {
-            const decision = await llmService.decideSearchNeed(text, recentHistory.filter(m=>m.role==="user"), { hasImages });
+            const signal=AbortSignal.timeout(850);
+            const decision = await Promise.race([
+                llmService.decideSearchNeed(text, recentHistory.filter(m=>m.role==="user"), { hasImages,signal }),
+                new Promise(resolve=>signal.addEventListener("abort",()=>resolve(null),{once:true}))
+            ]);
             if (typeof decision?.shouldSearch === "boolean") {
                 return {
                     shouldSearch: decision.shouldSearch,
@@ -1491,7 +1508,7 @@ export async function fetchSteamLiveCharts() {
             domain: "store.steampowered.com",
             url: "https://store.steampowered.com/charts/mostplayed",
             sourceType: "gaming",
-            publishedAt: new Date().toISOString(),
+            fetchedAt: new Date().toISOString(),
             opened: true,
             snippet: fullText.slice(0, 420),
             pageExcerpt: fullText
@@ -1645,9 +1662,9 @@ async function fetchLiveExchangeRates(queryContext = "") {
                     const usdPast = Array.isArray(pastList) ? pick(pastList, "USD") : null;
                     const eurPast = Array.isArray(pastList) ? pick(pastList, "EUR") : null;
                     const fmtDiff = (nowItem, pastItem, label) => {
-                        if (!nowItem) return "";
+                        if (!nowItem?.exchangedate||!Number.isFinite(Number(nowItem.rate))||Number(nowItem.rate)<=0) return "";
                         const nowRate = Number(nowItem.rate);
-                        if (pastItem) {
+                        if (pastItem?.exchangedate && Number.isFinite(Number(pastItem.rate)) && Number(pastItem.rate)>0) {
                             const pastRate = Number(pastItem.rate);
                             const pct = (((nowRate - pastRate) / pastRate) * 100).toFixed(2);
                             const sign = Number(pct) >= 0 ? "+" : "";
@@ -1656,9 +1673,11 @@ async function fetchLiveExchangeRates(queryContext = "") {
                         return `${label}: на ${nowItem.exchangedate} = ${nowRate.toFixed(4)} грн`;
                     };
                     const lines = [fmtDiff(usdNow, usdPast, "USD/UAH"), fmtDiff(eurNow, eurPast, "EUR/UAH")].filter(Boolean);
-                    const refDate = normalizeIsoDate((usdNow?.exchangedate || "").split(".").reverse().join("-")) || new Date().toISOString();
+                    const rateDay=usdNow?.exchangedate||eurNow?.exchangedate||"";
+                    const refDate=normalizeIsoDate(rateDay.split(".").reverse().join("-"));
+                    if(!refDate||!lines.length)return null;
                     return {
-                        title: `Официальный курс НБУ (${usdNow?.exchangedate || "сегодня"}) — bank.gov.ua`,
+                        title: `Официальный курс НБУ (${rateDay}) — bank.gov.ua`,
                         domain: "bank.gov.ua",
                         url: "https://bank.gov.ua/ua/markets/exchangerates",
                         sourceType: "official",
@@ -1680,13 +1699,13 @@ async function fetchLiveExchangeRates(queryContext = "") {
             .filter((code) => rates[code])
             .map((code) => `1 USD = ${Number(rates[code]).toFixed(2)} ${code}`);
         return {
-            title: "Актуальные курсы валют к USD (Open Exchange Rates API)",
+            title: "Справочные курсы к USD (ExchangeRate-API)",
             domain: "open.er-api.com",
-            url: "https://www.exchangerate-api.com/",
-            sourceType: "official",
-            publishedAt: normalizeIsoDate(data.time_last_update_utc || "") || new Date().toISOString(),
+            url: "https://open.er-api.com/v6/latest/USD",
+            sourceType: "aggregator",
+            modifiedAt: normalizeIsoDate(data.time_last_update_utc || ""),
             opened: true,
-            snippet: `${pairs.join(", ")} (обновлено: ${data.time_last_update_utc || "сегодня"})`,
+            snippet: `${pairs.join(", ")} (обновлено: ${data.time_last_update_utc || "дата неизвестна"})`,
             pageExcerpt: pairs.join("\n")
         };
     } catch {
@@ -1707,15 +1726,19 @@ async function fetchCryptoLiveMarkets() {
         if (!resp.ok) return null;
         const list = await resp.json().catch(() => null);
         if (!Array.isArray(list) || !list.length) return null;
-        const lines = list.map((c, idx) =>
-            `${idx + 1}. ${c.name} (${String(c.symbol || "").toUpperCase()}): $${c.current_price} (24ч: ${Number(c.price_change_percentage_24h || 0).toFixed(2)}%, кап: $${Math.round(Number(c.market_cap || 0) / 1e9)}B)`
-        );
+        const lines=list.flatMap(c=>{
+            const date=normalizeIsoDate(c.last_updated||"");
+            if(!Number.isFinite(c.current_price)||!date||Date.parse(date)>Date.now()||Date.now()-Date.parse(date)>3600000)return [];
+            const diff=Number.isFinite(c.price_change_percentage_24h)?c.price_change_percentage_24h.toFixed(2)+"%":"нет данных";
+            return [c.name+" ("+String(c.symbol||"").toUpperCase()+"): $"+c.current_price+" (изменение за 24ч: "+diff+", данные на "+date+")"];
+        });
+        if(!lines.length)return null;
         return {
-            title: "CoinGecko — Живые курсы криптовалют (USD)",
+            title: "CoinGecko — рыночные котировки (USD)",
             domain: "coingecko.com",
             url: "https://www.coingecko.com/",
-            sourceType: "official",
-            publishedAt: new Date().toISOString(),
+            sourceType: "aggregator",
+            fetchedAt: new Date().toISOString(),
             opened: true,
             snippet: lines.join(" | "),
             pageExcerpt: lines.join("\n")
@@ -2380,10 +2403,10 @@ function normalizeWeatherCity(rawCity) {
         .replace(/\b(?:сегодня|завтра|сейчас|на|неделю|ли|идёт|идет|today|tomorrow|now)\b/giu, "")
         .replace(/[?!.,]+/g, "")
         .trim();
-    if (!c) return "Kyiv";
+    if (!c) return "";
     const lower = c.toLowerCase();
     const aliases = {
-        "украине": "Kyiv", "україні": "Kyiv", "ukraine": "Kyiv",
+        "киев": "Киев", "київ": "Київ",
         "киеве": "Киев", "києві": "Київ", "харкові": "Харків", "харькове": "Харьков",
         "одессе": "Одесса", "одесі": "Одеса", "днепре": "Днепр", "дніпрі": "Дніпро",
         "львове": "Львов", "львові": "Львів", "запорожье": "Запорожье", "запоріжжі": "Запоріжжя",
@@ -2394,18 +2417,20 @@ function normalizeWeatherCity(rawCity) {
     return aliases[lower] || c;
 }
 
+export function weatherCity(message) {
+    const text=String(message||"").trim();
+    if(!/(?:погод[аыеуі]|прогноз погоди|дожд[ья]|дощ|снег|сніг|осадк|опад[иі]|ветер|вітер|зонт|\bweather\b|\bsnow\b|\brain\b|температур[аеу] (?:воздуха |повітря )?(?:в|у|во) |temperature in )/iu.test(text))return "";
+    if(/вчера|вчора|в прошлом|в минулому|историч|архив|yesterday|last year|\b(?:19|20)\d\d\b|давлени[ея] (?:газа|в шинах)|процессор|відеокарт|видеокарт|\bcpu\b|\bgpu\b|\bgame\b|в игре|на марсе|на луне/iu.test(text))return "";
+    const cleaned=text.replace(/(?<!\p{L})(?:сегодня|завтра|послезавтра|сьогодні|післязавтра|сейчас|зараз|на неделю|на тиждень|на выходные|утром|вранці|днём|днем|вечером|ввечері|ночью|today|tomorrow|this week|now|right now)(?!\p{L})/giu," ").replace(/\s+/g," ").trim();
+    const match=cleaned.match(/(?:^|\s)(?:в|во|у|для|in|at|for)\s+([\p{L}'’ -]{2,42})/iu)
+        ||cleaned.match(/(?:погод[аыеуі]|weather)\s*[:—-]?\s+([\p{L}'’ -]{2,42})/iu);
+    const raw=match?.[1]?.trim().replace(/\s+(?:на|с|и|или|та|чи|and|будет|буде|какая|яка|нужен|стоит|will|please)(?:\s.*)?$/iu,"")||"";
+    if(!raw||/^(?:в|у|меня|моём городе|моем городе|моєму місті|моем районе|моём районе|стране|украине|україні|украина|україна|ukraine|here|my city|my area|near me|будет|буде|на|доме|воде|городе|комнате|помещении|квартире|комнаті|кімнаті|сети)$/iu.test(raw))return "";
+    return normalizeWeatherCity(raw);
+}
 export async function fetchLiveWeather(message) {
-    const text = String(message || "").trim();
-    if (!/(?:погод[аыеу]|температур[аеу]|прогноз|дожд[ья]|снег\p{L}*|сніг\p{L}*|осадк\p{L}*|ветер|вітер|мороз|жара|зонт|градус|weather|forecast|temperature|snow|rain)/iu.test(text)) {
-        return null;
-    }
-    const cityMatch =
-        text.match(/(?:погод[аыеу]?\s+(?:в|во|на|для)?\s*|weather\s+(?:in|at|for)?\s*|прогноз\s+(?:в|по|для)?\s*)([A-Za-zА-Яа-яЁёІіЇїЄєҐґ\- ]{2,40})/iu) ||
-        text.match(/(?:^|\s)(?:в|во|у|in|at|for)\s+([A-Za-zА-Яа-яЁёІіЇїЄєҐґ\- ]{2,40})/iu);
-    const rawCity = (cityMatch?.[1] || "Kyiv")
-        .replace(/\b(?:на\s+)?(?:сегодня|завтра|послезавтра|неделю|выходные|сейчас|утром|днём|днем|вечером|ночью|today|tomorrow|week|now)\b.*$/iu, "")
-        .trim();
-    const city = normalizeWeatherCity(rawCity || "Kyiv");
+    const city=weatherCity(message);
+    if(!city)return null;
     try {
         const geoRes = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=1&language=ru&format=json`, {
             signal: AbortSignal.timeout(4500)
@@ -2413,33 +2438,43 @@ export async function fetchLiveWeather(message) {
         if (!geoRes.ok) return null;
         const geo = await geoRes.json();
         const place = geo?.results?.[0];
-        if (!place) return null;
-        const wxRes = await fetch(
-            `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,snowfall,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum&timezone=auto&forecast_days=7`,
+        if (!place?.name||!Number.isFinite(place.latitude)||!Number.isFinite(place.longitude)) return null;
+        const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,rain,snowfall,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum&hourly=temperature_2m,precipitation_probability&timezone=auto&forecast_days=7`;
+        const wxRes = await fetch(forecastUrl,
             { signal: AbortSignal.timeout(4500) }
         );
         if (!wxRes.ok) return null;
         const wx = await wxRes.json();
         const cur = wx.current || {};
         const daily = wx.daily || {};
-        const cond = WEATHER_CODE_LABELS[cur.weather_code] || `код ${cur.weather_code}`;
-        const precipNote = (cur.snowfall > 0 || cur.rain > 0 || cur.precipitation > 0)
-            ? `снег: ${cur.snowfall ?? 0} см/ч, дождь: ${cur.rain ?? 0} мм, всего осадков: ${cur.precipitation ?? 0} мм`
-            : "осадков сейчас по данным станции: 0 мм";
-        const forecastLines = Array.isArray(daily.time)
-            ? daily.time.map((d, i) => {
-                const dayCond = WEATHER_CODE_LABELS[daily.weather_code?.[i]] || "";
-                return `${d}${dayCond ? ` (${dayCond})` : ""}: мин ${daily.temperature_2m_min?.[i]}°C, макс ${daily.temperature_2m_max?.[i]}°C, вероятность осадков ${daily.precipitation_probability_max?.[i] ?? 0}%, снег ${daily.snowfall_sum?.[i] ?? 0} см`;
-            }).join("; ")
-            : "";
+        const checkedAt=Date.now();
+        const localTime=Date.parse(cur.time+"Z")-Number(wx.utc_offset_seconds)*1000;
+        if(!Number.isFinite(cur.temperature_2m)||!Number.isFinite(localTime)||Math.abs(checkedAt-localTime)>2*3600000)return null;
+        const show=(v,unit)=>Number.isFinite(v)?v+unit:"нет данных";
+        const forecastLines=(Array.isArray(daily.time)?daily.time:[]).map((d,i)=>[
+            d,WEATHER_CODE_LABELS[daily.weather_code?.[i]],"мин "+show(daily.temperature_2m_min?.[i],"°C"),
+            "макс "+show(daily.temperature_2m_max?.[i],"°C"),
+            "вероятность осадков "+show(daily.precipitation_probability_max?.[i],"%"),
+            "снег "+show(daily.snowfall_sum?.[i]," см")
+        ].filter(Boolean).join(", ")).join("; ");
         return {
-            summary: `ЖИВЫЕ ДАННЫЕ ПОГОДЫ (Open-Meteo для ${place.name}, ${place.country || ""}): сейчас ${cur.temperature_2m}°C (ощущается как ${cur.apparent_temperature}°C), ${cond}, ${precipNote}, влажность ${cur.relative_humidity_2m}%, ветер ${cur.wind_speed_10m} км/ч, локальное время: ${cur.time} (${wx.timezone || ""}). Прогноз на ${daily.time?.length || 7} дней: ${forecastLines}. Отвечай строго по этим данным без выдуманных цифр.`,
+            weather:{city:place.name,zone:wx.timezone,time:cur.time,
+                hours:(wx.hourly?.time||[]).map((time,i)=>({time,temp:wx.hourly.temperature_2m?.[i],rain:wx.hourly.precipitation_probability?.[i]}))
+                    .filter(h=>h.time>=cur.time.slice(0,13)+":00"&&Number.isFinite(h.temp)).slice(0,24)},
+            summary: [
+                "Модель Open-Meteo, не показания станции. Назови населённый пункт и время. Если место не соответствует вопросу, уточни его.",
+                [place.name,place.admin1,place.country,cur.time,wx.timezone].filter(Boolean).join(", "),
+                "Сейчас "+show(cur.temperature_2m,"°C")+", ощущается "+show(cur.apparent_temperature,"°C")+", "+(WEATHER_CODE_LABELS[cur.weather_code]||""),
+                "Осадки "+show(cur.precipitation," мм")+", влажность "+show(cur.relative_humidity_2m,"%")+", ветер "+show(cur.wind_speed_10m," км/ч"),
+                "Прогноз по местным датам: "+forecastLines,
+                "Отличай прогноз от текущей погоды. Не заменяй пропуски нулями, не экстраполируй за пределы дат."
+            ].join("\n"),
             source: {
                 title: `Open-Meteo: ${place.name}`,
                 domain: "open-meteo.com",
-                url: "https://open-meteo.com/",
+                url: forecastUrl,
                 sourceType: "official",
-                publishedAt: new Date().toISOString(),
+                fetchedAt: new Date(checkedAt).toISOString(),
                 opened: true
             }
         };

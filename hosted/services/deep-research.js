@@ -282,7 +282,7 @@ export async function runDeepResearch(query, {
         ? [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...decomposedQuestions])].slice(0, 14)
         : [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...buildCleanSearchQueries(effectiveQuery)])].slice(0, 4);
     let subTopics = isMultiQuestion ? [...decomposedQuestions] : [];
-    if (!isMultiQuestion && llmService?.planResearchQueries && apiCallsUsed < cfg.maxApiCalls) {
+    if (cfg.mode!=="quick" && !isMultiQuestion && llmService?.planResearchQueries && apiCallsUsed < cfg.maxApiCalls) {
         apiCallsUsed++;
         try {
             const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode });
@@ -455,7 +455,7 @@ export async function runDeepResearch(query, {
 
     // Step 12-15: Gap analysis & iterative follow-up search cycles (bounded, exhaustive on sparse results)
     const totalExcerptCharsNow = () => citations.entries.reduce((acc, e) => acc + ((e.pageExcerpt || e.snippet || "").length), 0);
-    const maxCyclesWithFallback = Math.min(3, Math.max(cfg.maxAdditionalCycles, 2));
+    const maxCyclesWithFallback = cfg.mode==="deep" ? Math.min(3, Math.max(cfg.maxAdditionalCycles, 2)) : cfg.maxAdditionalCycles;
     for (let cycle = 0; cycle < maxCyclesWithFallback; cycle++) {
         if (Date.now() - startedAt > cfg.maxDurationMs - 3000) break;
         const openedCount = citations.entries.filter((e) => e.opened).length;

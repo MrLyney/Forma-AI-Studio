@@ -1,13 +1,15 @@
 {
   "name": "forma-ai",
-  "version": "2.2.0",
+  "version": "2.5.0",
   "description": "Forma AI Studio — локальная AI-студия на Node.js и Gemini API",
   "main": "src/server/app.js",
   "scripts": {
     "start": "node src/server/app.js",
     "dev": "concurrently -k \"nodemon --ignore data/** --ignore public/** src/server/app.js\" \"browser-sync start --proxy http://127.0.0.1:4000 --listen 127.0.0.1 --files public/**/*.js,public/**/*.css,src/**/*.js --port 4001 --ui-port 4002 --no-open --reload-delay 500\"",
     "ai": "npm run dev",
-    "test": "node --test"
+    "sync:check": "node scripts/sync-site.mjs hosted --check",
+    "sync:site": "node scripts/sync-site.mjs hosted --apply",
+    "test": "node --test test/*.test.js"
   },
   "keywords": [],
   "author": "",

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, openSync, closeSync, readSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { extractPdfText } from "../utils/file-extractor.js";
@@ -35,7 +35,17 @@ const BROWSER_CANDIDATE_PATHS = [
 export function findBrowserExecutable() {
     for (const candidate of BROWSER_CANDIDATE_PATHS) {
         try {
-            if (existsSync(candidate)) return candidate;
+            if (!existsSync(candidate)) continue;
+            // Debian may leave a shell launcher behind without its browser binary.
+            if (candidate === "/usr/bin/chromium" && !existsSync("/usr/lib/chromium/chromium")) {
+                const fd = openSync(candidate, "r");
+                try {
+                    const header = Buffer.alloc(1024);
+                    readSync(fd, header, 0, header.length, 0);
+                    if (header.toString().startsWith("#!") && header.includes("LIBDIR=/usr/lib/$APPNAME")) continue;
+                } finally { closeSync(fd); }
+            }
+            return candidate;
         } catch {}
     }
     return "";

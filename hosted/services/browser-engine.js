@@ -183,8 +183,9 @@ export function extractMetadataFromHtml(html, baseUrl = "") {
         }
     }
 
-    const timeTagDate =
-        /<time[^>]+datetime=["']([^"']+)["']/i.exec(str)?.[1] || "";
+    // A random <time> may be a future event, a comment or the site clock.
+    const publishedTag=/<time\b(?=[^>]*(?:itemprop=["']datePublished["']|\bpubdate\b))[^>]*>/i.exec(str)?.[0]||"";
+    const timeTagDate=/datetime=["']([^"']+)["']/i.exec(publishedTag)?.[1]||"";
 
     const publishedAt = normalizeIsoDate(
         meta["article:published_time"] ||
@@ -484,10 +485,21 @@ export function extractRelevantExcerpts(text, query = "", maxChars = 3200) {
         .filter((t) => t.length >= 3);
     if (!tokens.length) return clean.slice(0, maxChars);
 
-    const rawBlocks = clean.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
-    const paragraphs = rawBlocks.length >= 2 ? rawBlocks : clean.split(/\n+/).map((p) => p.trim()).filter(Boolean);
-    if (paragraphs.length <= 2) return clean.slice(0, maxChars);
-
+    // Many publishers send an entire article as one long text node. Split
+    // before ranking so a match near the end cannot be dropped by truncation.
+    const blockLimit=Math.max(80,Math.min(760,Math.floor(maxChars/3)));
+    const paragraphs=[];
+    for(let block of clean.split(/\n+/)){
+        block=block.trim();
+        while(block.length>blockLimit){
+            let cut=block.lastIndexOf(". ",blockLimit);
+            if(cut<blockLimit/2)cut=block.lastIndexOf(" ",blockLimit);
+            if(cut<blockLimit/2)cut=blockLimit-1;
+            paragraphs.push(block.slice(0,cut+1).trim());
+            block=block.slice(cut+1).trimStart();
+        }
+        if(block)paragraphs.push(block);
+    }
     const scored = paragraphs.map((p, idx) => {
         const low = p.toLowerCase();
         let score = idx < 2 ? 2 : 0; // lead paragraph bonus
@@ -891,7 +903,7 @@ export function createBrowserEngine({
                         contentType: "application/pdf",
                         title: pdfTitle.slice(0, 200),
                         domain: new URL(finalUrl).hostname.replace(/^www\./, ""),
-                        publishedAt: normalizeIsoDate(res.headers.get("last-modified") || ""),
+                        publishedAt: "",
                         modifiedAt: normalizeIsoDate(res.headers.get("last-modified") || ""),
                         fetchedAt: new Date().toISOString(),
                         text: pdfText || "[PDF загружен, но содержит только растровые/сканированные страницы без текстового слоя]",
@@ -916,7 +928,7 @@ export function createBrowserEngine({
                         contentType,
                         title: new URL(finalUrl).hostname.replace(/^www\./, ""),
                         domain: new URL(finalUrl).hostname.replace(/^www\./, ""),
-                        publishedAt: normalizeIsoDate(res.headers.get("last-modified") || ""),
+                        publishedAt: "",
                         modifiedAt: normalizeIsoDate(res.headers.get("last-modified") || ""),
                         fetchedAt: new Date().toISOString(),
                         text: rawText,

@@ -1,6 +1,5 @@
 import {rest,accountFields,updateAccount} from "./database.js";
 import {hash,fail,count} from "./store.js";
-import {deliver} from "./smtp.js";
 import {validDateOfBirth} from "./validation.js";
 const enc=new TextEncoder();
 const token=req=>req.headers.get("cookie")?.match(/(?:^|;\s*)forma_session=([a-f0-9-]{36})/i)?.[1];
@@ -12,7 +11,7 @@ export async function readAccount(req,env){
     const [row]=await rest(env,"forma_sessions?token_hash=eq."+await hash(t)+"&expires_ms=gt."+Date.now()+"&select=account:forma_users("+accountFields+")");
     return row?.account?safe(row.account):null;
 }
-async function passwordKey(password,salt=crypto.randomUUID()){
+export async function passwordKey(password,salt=crypto.randomUUID()){
     const key=await crypto.subtle.importKey("raw",enc.encode(password),"PBKDF2",false,["deriveBits"]);
     const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt:enc.encode(salt),iterations:100000,hash:"SHA-256"},key,256);
     return salt+":"+btoa(String.fromCharCode(...new Uint8Array(bits)));
@@ -73,7 +72,7 @@ export async function accountRoute(req,env,path,user,json){
         const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
         const digest=await hash(target+":"+code);
         await db.prepare("INSERT OR REPLACE INTO forma_codes(target,code_hash,expires) VALUES (?,?,?)").bind(target,digest,Date.now()+600000).run();
-        try{await deliver(env,{to:email,code,purpose});}
+        try{await (await import("./smtp.js")).deliver(env,{to:email,code,purpose});}
         catch{
             await db.prepare("DELETE FROM forma_codes WHERE target=? AND code_hash=?").bind(target,digest).run();
             throw fail("Не удалось отправить код подтверждения на почту.",503);
@@ -104,6 +103,9 @@ export async function accountRoute(req,env,path,user,json){
         owner=crypto.randomUUID();
         await rest(env,"forma_users","POST",{id:owner,email,username:name,date_of_birth:b.dateOfBirth,password_hash:await passwordKey(b.password)});
     }
+    return issueSession(env,owner,json);
+}
+export async function issueSession(env,owner,json){
     const session=crypto.randomUUID(),age=30*86400;
     await rest(env,"forma_sessions","POST",{token_hash:await hash(session),user_id:owner,expires_ms:Date.now()+age*1000});
     const [account]=await rest(env,"forma_users?select="+accountFields+"&id=eq."+owner);
