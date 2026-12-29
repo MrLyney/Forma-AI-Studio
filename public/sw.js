@@ -1,4 +1,4 @@
-const CACHE_NAME = "forma-studio-shell-v4";
+const CACHE_NAME = "forma-studio-shell-v5";
 
 self.addEventListener("install", (event) => {
     self.skipWaiting();

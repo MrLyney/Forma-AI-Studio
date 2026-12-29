@@ -283,10 +283,19 @@ export async function runDeepResearch(query, {
         ? [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...decomposedQuestions])].slice(0, 14)
         : [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...buildCleanSearchQueries(effectiveQuery)])].slice(0, 4);
     let subTopics = isMultiQuestion ? [...decomposedQuestions] : [];
-    if (!isMultiQuestion && !signal?.aborted && llmService?.planResearchQueries && apiCallsUsed < cfg.maxApiCalls) {
+    const needsLlmPlanner = !isMultiQuestion
+        && !signal?.aborted
+        && llmService?.planResearchQueries
+        && apiCallsUsed < cfg.maxApiCalls
+        && (
+            !plannedQueries.length
+            || plannedQueries[0].length < 4
+            || /(?:что\s+(?:за|это\s+за)\s+игр|как\s+называется|по\s+описанию|не\s+помню|про\s+не[её]|об\s+этой|поподробнее)/iu.test(effectiveQuery)
+        );
+    if (needsLlmPlanner) {
         apiCallsUsed++;
         try {
-            const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode, signal, timeoutMs: 5000 });
+            const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode, signal, timeoutMs: 3800 });
             if (Array.isArray(plan?.queries) && plan.queries.length) {
                 plannedQueries = [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...plan.queries])].slice(0, cfg.mode === "deep" ? 4 : 3);
             }

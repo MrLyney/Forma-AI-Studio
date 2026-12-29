@@ -17,14 +17,11 @@ function miniChat({input,messages,send}){
     const tr=s=>window.formaT?.(s)||s;
     const ARROW_SVG='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
     const STOP_SVG='<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"/></svg>';
-    const ICON_SEARCH='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
-    const ICON_CODE='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>';
-    const ICON_SPARK='<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5C12.35 7.45 16.55 11.65 21.5 12C16.55 12.35 12.35 16.55 12 21.5C11.65 16.55 7.45 12.35 2.5 12C7.45 11.65 11.65 7.45 12 2.5Z"/></svg>';
     async function open(auto=false){
         if(!window.formaUser||win&&!win.closed)return;
         if(auto&&(!pip||window.formaIncognito?.isActive()||!document.hidden))return;
         try{
-            const w=pip?await pip.requestWindow({width:390,height:515}):window.open("","_blank","popup,width=390,height=515");
+            const w=pip?await pip.requestWindow({width:390,height:515}):window.open("","_blank","popup,width=390,height:515");
             if(!w)throw Error();
             if(!window.formaUser||auto&&!document.hidden){w.close();return}
             win=w;
@@ -32,11 +29,14 @@ function miniChat({input,messages,send}){
             const doc=w.document;
             doc.title="Forma";
             doc.documentElement.lang=document.documentElement.lang;
-            doc.body.innerHTML='<header class="mini-head"><span class="mini-head-dot" aria-hidden="true"></span><span class="mini-head-title"></span></header><main aria-live="polite"></main><form><textarea rows="1" maxlength="12000"></textarea><button type="submit"></button></form>';
-            const css=doc.createElement("link");
-            css.rel="stylesheet";css.href=new URL("/static/styles/mini.css?v=3",location.href).href;
-            doc.head.append(css);
-            const headEl=doc.querySelector(".mini-head"),headTitle=doc.querySelector(".mini-head-title"),area=doc.querySelector("main"),box=doc.querySelector("textarea"),btn=doc.querySelector("button");
+            doc.body.innerHTML='<header class="mini-head"><span class="ag-heading-pill"></span></header><main aria-live="polite"></main><form><textarea rows="1" maxlength="12000"></textarea><button type="submit"></button></form>';
+            for(const href of ["/vendor/fontawesome/css/all.min.css","/static/styles/studio.css?v=72","/static/styles/mini.css?v=4"]){
+                const link=doc.createElement("link");
+                link.rel="stylesheet";link.href=new URL(href,location.href).href;
+                doc.head.append(link);
+                if(href.includes("mini.css"))link.addEventListener("load",()=>{resizeBox();sync()});
+            }
+            const headTitle=doc.querySelector(".mini-head .ag-heading-pill"),area=doc.querySelector("main"),box=doc.querySelector("textarea"),btn=doc.querySelector("button");
             box.placeholder=tr("Сообщение");
             box.setAttribute("aria-label",box.placeholder);
             function syncTitle(){
@@ -44,9 +44,8 @@ function miniChat({input,messages,send}){
                 const titleText=window.formaIncognito?.isActive?.()
                     ? tr("Инкогнито (временный чат)")
                     : (rawHeading || tr("Новый диалог"));
-                if(headTitle && headTitle.textContent!==titleText) headTitle.textContent=titleText;
-                if(headTitle) headTitle.title=titleText;
-                if(headEl) headEl.classList.toggle("is-busy",send.classList.contains("is-stop"));
+                if(headTitle&&headTitle.textContent!==titleText)headTitle.textContent=titleText;
+                if(headTitle)headTitle.title=titleText;
             }
             function resizeBox(){
                 if(!box.value){
@@ -73,31 +72,33 @@ function miniChat({input,messages,send}){
                 }
                 btn.setAttribute("aria-label",send.title||tr("Отправить"));
             }
-            function buildWelcomePreview(){
-                const boxEl=doc.createElement("section");
-                boxEl.className="mini-welcome";
-                const star=document.querySelector(".brand-icon svg")?.cloneNode(true);
-                if(star){
-                    star.classList.add("mini-star");
-                    boxEl.append(star);
+            function buildStartView(){
+                const frag=doc.createDocumentFragment();
+                const hero=document.querySelector(".s71-start")?.cloneNode(true);
+                if(hero){
+                    frag.append(hero);
+                }else{
+                    const fallbackHero=doc.createElement("div");
+                    fallbackHero.className="s71-start";
+                    const star=document.querySelector(".brand-icon svg")?.cloneNode(true);
+                    const h1=doc.createElement("h1");
+                    const hour=new Date().getHours();
+                    const greeting=hour<5?"Доброй ночи":hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
+                    const user=window.formaUser;
+                    h1.textContent=window.formaIncognito?.isActive?.()?tr("Временный чат"):tr(greeting)+(user&&!user.isGuest?", "+user.username.split(" ")[0]:"");
+                    if(star)fallbackHero.append(star);
+                    fallbackHero.append(h1);
+                    frag.append(fallbackHero);
                 }
-                const hour=new Date().getHours();
-                const greeting=hour<5?"Доброй ночи":hour<12?"Доброе утро":hour<18?"Добрый день":"Добрый вечер";
-                const user=window.formaUser;
-                const heading=doc.createElement("h2");
-                heading.textContent=window.formaIncognito?.isActive?.()
-                    ? tr("Временный чат")
-                    : tr(greeting)+(user&&!user.isGuest?", "+user.username.split(" ")[0]:"");
-                const sub=doc.createElement("p");
-                sub.className="mini-sub";
-                sub.textContent=tr("Чем могу помочь?");
                 const actions=doc.createElement("div");
-                actions.className="mini-actions";
-                for(const [label,prompt] of [["Написать","Помоги написать "],["Разобрать","Объясни простыми словами "],["Сравнить","Сравни "],["Код","Помоги с кодом. "]]){
+                actions.className="s71-actions";
+                for(const [label,icon,prompt] of [["Написать","pen","Помоги написать "],["Разобрать","layer-group","Объясни простыми словами "],["Сравнить","scale-balanced","Сравни "],["Код","code","Помоги с кодом. "]]){
                     const b=doc.createElement("button");
-                    b.type="button";
-                    b.className="mini-action-btn";
-                    b.textContent=tr(label);
+                    b.type="button";b.className="s71-btn";
+                    b.title=tr(label);b.setAttribute("aria-label",b.title);
+                    const i=doc.createElement("i");i.className="fa-solid fa-"+icon;
+                    const s=doc.createElement("span");s.textContent=tr(label);
+                    b.append(i,s);
                     b.onclick=()=>{
                         const p=tr(prompt);
                         if(!box.value.startsWith(p)){
@@ -110,81 +111,48 @@ function miniChat({input,messages,send}){
                     };
                     actions.append(b);
                 }
-                boxEl.append(heading,sub,actions);
+                frag.append(actions);
                 const chatItems=!window.formaIncognito?.isActive?.()
                     ? [...document.querySelectorAll("#history .chat-item[data-id]")].slice(0,2)
                     : [];
                 if(chatItems.length){
-                    const recent=doc.createElement("div");
-                    recent.className="mini-recent";
+                    const recents=doc.createElement("div");
+                    recents.className="s71-recent";
                     for(const item of chatItems){
-                        const id=item.dataset.id;
-                        const labelText=item.querySelector(".chat-title")?.textContent||item.title||"";
-                        if(!id||!labelText)continue;
+                        const title=item.querySelector(".chat-title")?.textContent||item.title||"";
+                        if(!title)continue;
                         const rb=doc.createElement("button");
-                        rb.type="button";
-                        rb.className="mini-recent-btn";
-                        const sp=doc.createElement("span");
-                        sp.textContent=labelText;
-                        rb.append(sp);
-                        rb.title=labelText;
+                        rb.type="button";rb.className="s71-btn";rb.title=title;
+                        const i=doc.createElement("i");i.className="fa-solid fa-clock-rotate-left";
+                        const s=doc.createElement("span");s.textContent=title;
+                        rb.append(i,s);
                         rb.onclick=()=>{item.click();render(true)};
-                        recent.append(rb);
+                        recents.append(rb);
                     }
-                    if(recent.childElementCount)boxEl.append(recent);
+                    if(recents.childElementCount)frag.append(recents);
                 }
-                return boxEl;
+                return frag;
             }
             function renderTypingRow(row,node){
-                node.className="assistant mini-status-wrap";
-                const isSearch=row.classList.contains("thinking-search");
-                const isCode=row.classList.contains("thinking-code");
-                const kind=isSearch?"search":isCode?"code":"thinking";
-                const labelText=row.querySelector(".task-label")?.textContent?.trim()||tr("Думаю…");
-                const favSrcs=[...row.querySelectorAll(".ag-search-favicons img")].map(img=>img.getAttribute("src")).filter(Boolean).slice(0,4);
-                const favSig=kind+"|"+labelText+"|"+favSrcs.join(",");
-                let pill=node.querySelector(".mini-status-pill");
-                if(!pill||pill.dataset.sig!==favSig){
-                    pill=doc.createElement("div");
-                    pill.className="mini-status-pill is-"+kind;
-                    pill.dataset.sig=favSig;
-                    const iconBox=doc.createElement("span");
-                    iconBox.className="mini-status-icon";
-                    iconBox.innerHTML=isSearch?ICON_SEARCH:isCode?ICON_CODE:ICON_SPARK;
-                    const labelEl=doc.createElement("span");
-                    labelEl.className="mini-status-label";
-                    labelEl.textContent=labelText;
-                    pill.append(iconBox,labelEl);
-                    if(isSearch&&favSrcs.length){
-                        const strip=doc.createElement("span");
-                        strip.className="mini-favicons";
-                        favSrcs.forEach((src,idx)=>{
-                            const img=doc.createElement("img");
-                            img.className="mini-favicon";
-                            img.style.setProperty("--i",String(idx));
-                            img.alt="";
-                            img.referrerPolicy="no-referrer";
-                            img.src=src;
-                            img.onerror=()=>{img.style.display="none"};
-                            strip.append(img);
-                        });
-                        pill.append(strip);
+                node.className="mini-msg assistant is-typing";
+                const statusSrc=row.querySelector(".task-status");
+                if(statusSrc){
+                    const sig=statusSrc.innerHTML;
+                    if(node.dataset.statusSig!==sig){
+                        node.dataset.statusSig=sig;
+                        const clonedStatus=statusSrc.cloneNode(true);
+                        const existingPreview=node.querySelector(".live-response-preview");
+                        node.replaceChildren(clonedStatus);
+                        if(existingPreview)node.append(existingPreview);
                     }
-                    const trail=doc.createElement("span");
-                    trail.className="mini-trail";
-                    trail.innerHTML="<i></i><i></i><i></i>";
-                    pill.append(trail);
-                    const prevPreview=node.querySelector(".mini-live-preview");
-                    node.replaceChildren(pill);
-                    if(prevPreview)node.append(prevPreview);
                 }
                 const liveEl=row.querySelector(".live-response-preview");
                 const liveText=liveEl&&!liveEl.hidden?liveEl.innerText.trim():"";
-                let preview=node.querySelector(".mini-live-preview");
+                let preview=node.querySelector(".live-response-preview");
                 if(liveText){
                     if(!preview){
                         preview=doc.createElement("div");
-                        preview.className="mini-live-preview";
+                        preview.className="live-response-preview";
                         node.append(preview);
                     }
                     if(preview.textContent!==liveText)preview.textContent=liveText;
@@ -196,11 +164,11 @@ function miniChat({input,messages,send}){
                 const end=area.scrollHeight-area.scrollTop-area.clientHeight<55;
                 const rows=messages.querySelectorAll(".message");
                 if(!rows.length){
-                    if(forceWelcome||!area.querySelector(".mini-welcome"))area.replaceChildren(buildWelcomePreview());
+                    if(forceWelcome||!area.querySelector(".s71-start"))area.replaceChildren(buildStartView());
                     sync();
                     return;
                 }
-                area.querySelector(".mini-welcome")?.remove();
+                if(area.querySelector(".s71-start"))area.replaceChildren();
                 const changed=area.firstElementChild?.source!==rows[0];
                 if(changed)area.replaceChildren();
                 rows.forEach((row,i)=>{
@@ -211,7 +179,7 @@ function miniChat({input,messages,send}){
                         renderTypingRow(row,node);
                         return;
                     }
-                    node.className=row.classList.contains("user")?"user":"assistant";
+                    node.className="mini-msg "+(row.classList.contains("user")?"user":"assistant");
                     const content=[...row.querySelectorAll(".message-text")].map(el=>el.innerText).join("\n").trim()||"…";
                     if(node.textContent!==content)node.textContent=content;
                 });
@@ -219,7 +187,6 @@ function miniChat({input,messages,send}){
                 if(end||changed)area.scrollTop=area.scrollHeight;
                 sync();
             }
-            css.addEventListener("load",()=>{resizeBox();sync()});
             box.oninput=()=>{input.value=box.value;input.dispatchEvent(new Event("input",{bubbles:true}));sync()};
             doc.querySelector("form").onsubmit=e=>{e.preventDefault();send.click();sync();box.focus()};
             box.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!send.disabled&&!send.classList.contains("is-stop"))btn.click()}};

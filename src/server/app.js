@@ -3365,17 +3365,23 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             if (clientAborted || res.destroyed || res.writableEnded) {
                 return res.end();
             }
-            if (
-                searchRequest
+            const subQCountA = (searchRequest && !isContinuation && !req.user.isGuest)
+                ? decomposeSearchQuestions(contextualUserQuery, { maxQuestions: 14 }).length
+                : 0;
+            const shouldRunStepA = searchRequest
                 && !isContinuation
                 && !req.user.isGuest
                 && !clientAborted
                 && citationRegistry.entries.length > 0
                 && typeof llmService.extractGroundedClaims === "function"
-            ) {
-                const subQCount = decomposeSearchQuestions(contextualUserQuery, { maxQuestions: 14 }).length;
+                && (
+                    researchResult.verification?.status !== "CONFIRMED"
+                    || !citationRegistry.entries.some((e) => e.opened)
+                    || subQCountA >= 2
+                );
+            if (shouldRunStepA) {
                 const chunkPack = buildNumberedSourceChunks(citationRegistry.entries, contextualUserQuery, {
-                    maxSources: subQCount >= 2 ? Math.min(12, subQCount * 2) : 6,
+                    maxSources: subQCountA >= 2 ? Math.min(12, subQCountA * 2) : 6,
                     maxChunkChars: 1400,
                     extractExcerptFn: extractRelevantExcerpts
                 });
@@ -3392,7 +3398,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         formattedSources: chunkPack.formattedContext,
                         model: fallbackModel,
                         signal: requestAbort.signal,
-                        timeoutMs: 9_500
+                        timeoutMs: 6_500
                     });
                     recordGeminiUsageCall(1);
                     if (extracted) {
@@ -3463,17 +3469,20 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 finishReason = "";
                 segmentReply = "";
                 const segmentStart = reply.length;
-                const tryGoogleSearch = !isContinuation && searchRequest && continuationCount === 0 && llmService.isGoogleSearchAllowed();
-                const hasUrlsForContext = /https?:\/\/[^\s<>)"']+/i.test(originalUserMessage) || groundedResults.sources.length > 0;
-                const tryUrlContext = !isContinuation && searchRequest && continuationCount === 0 && hasUrlsForContext && llmService.isUrlContextAllowed();
+                const tryGoogleSearch = !isContinuation && searchRequest && continuationCount === 0 && groundedResults.sources.length < 2 && llmService.isGoogleSearchAllowed();
+                const hasUrlsForContext = explicitUrls.length > 0 || groundedResults.sources.length === 0;
+                const tryUrlContext = !isContinuation && searchRequest && continuationCount === 0 && hasUrlsForContext && (/https?:\/\/[^\s<>)"']+/i.test(originalUserMessage) || groundedResults.sources.length > 0) && llmService.isUrlContextAllowed();
                 let stream;
                 const resolveThinkingConfig = (targetModel, modeFlag) => {
                     if (modeFlag === "off" || modeFlag === false) return null;
                     if (modeFlag === "thoughtsOnly" || /^gemma-/i.test(targetModel)) return thoughtsOnlyConfig;
                     return fullThinkingConfig;
                 };
-                const openStream = (targetModel, thinkingMode, useGoogleSearch, useUrlContext) => {
+                const openStream = (targetModel, thinkingMode, useGoogleSearch, useUrlContext, attemptSignal = null) => {
                     recordGeminiUsageCall(1);
+                    const combinedSignal = (attemptSignal && typeof AbortSignal?.any === "function")
+                        ? AbortSignal.any([requestAbort.signal, attemptSignal])
+                        : (attemptSignal || requestAbort.signal);
                     return llmService.openChatStream({
                     model: targetModel,
                     contents: generationContents,
@@ -3482,7 +3491,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     useGoogleSearch: Boolean(useGoogleSearch && tryGoogleSearch),
                     useUrlContext: Boolean(useUrlContext && tryUrlContext),
                     temperature: searchRequest ? 0.45 : 0.72,
-                    signal: requestAbort.signal
+                    signal: combinedSignal
                 });
                 };
                 const candidateQueue = llmService.getCandidateQueue({
@@ -3496,23 +3505,32 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 let searchAllowed = tryGoogleSearch;
                 let urlContextAllowed = tryUrlContext;
                 for (const candidateModel of candidateQueue) {
+                    if (clientAborted) break;
                     if (candidateModel !== requestModel) {
                         requestModel = candidateModel;
                         sendEvent("routing", { ...routing, model: requestModel });
                     }
                     let thinkingMode = "full";
                     for (let attempt = 0; attempt < 4; attempt++) {
+                        let openTimer = null;
                         try {
-                            stream = await openStream(requestModel, thinkingMode, searchAllowed, urlContextAllowed);
+                            const attemptCtrl = new AbortController();
+                            openTimer = setTimeout(() => attemptCtrl.abort(), 9_500);
+                            stream = await openStream(requestModel, thinkingMode, searchAllowed, urlContextAllowed, attemptCtrl.signal);
+                            clearTimeout(openTimer);
+                            openTimer = null;
                             lastStreamErr = null;
                             break;
                         } catch (err) {
+                            if (openTimer) { clearTimeout(openTimer); openTimer = null; }
+                            if (clientAborted) throw err;
                             lastStreamErr = err;
-                            const msg = String(err?.message || "");
+                            const msg = String(err?.message || err?.name || "");
                             const isThinkingErr = Boolean(fullThinkingConfig && /thinking|budget|includeThoughts|invalid/i.test(msg));
                             const isUrlCtxErr = urlContextAllowed && /url_?context/i.test(msg);
                             const isSearchOrQuotaErr = /429|RESOURCE_EXHAUSTED|search|grounding|tool/i.test(msg);
-                            const isModelDownErr = /404|503|NOT_FOUND|UNAVAILABLE|high demand|overloaded|no longer available/i.test(msg);
+                            const isTimeoutOrAbort = err?.name === "AbortError" || err?.name === "TimeoutError" || /aborted|timed out|timeout/i.test(msg);
+                            const isModelDownErr = isTimeoutOrAbort || /404|503|NOT_FOUND|UNAVAILABLE|high demand|overloaded|no longer available/i.test(msg);
 
                             if (isThinkingErr && thinkingMode !== "off") {
                                 thinkingMode = (/budget/i.test(msg) && thinkingMode === "full" && thoughtsOnlyConfig) ? "thoughtsOnly" : "off";
@@ -3534,7 +3552,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                 continue;
                             }
                             if (isModelDownErr || isSearchOrQuotaErr) {
-                                llmService.markModelFailure(requestModel, msg);
+                                llmService.markModelFailure(requestModel, isTimeoutOrAbort ? "503 timeout" : msg);
                                 break;
                             }
                             throw err;
@@ -3606,11 +3624,13 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: tail });
                     }
                 } catch (midStreamError) {
-                    const msg = String(midStreamError?.message || "");
-                    const canRetry = transientRetries < 2 && /503|UNAVAILABLE|high demand|overloaded|429|RESOURCE_EXHAUSTED|404|NOT_FOUND/i.test(msg);
+                    if (clientAborted) throw midStreamError;
+                    const msg = String(midStreamError?.message || midStreamError?.name || "");
+                    const isTimeoutOrAbort = midStreamError?.name === "AbortError" || midStreamError?.name === "TimeoutError" || /aborted|timed out|timeout/i.test(msg);
+                    const canRetry = transientRetries < 2 && (isTimeoutOrAbort || /503|UNAVAILABLE|high demand|overloaded|429|RESOURCE_EXHAUSTED|404|NOT_FOUND/i.test(msg));
                     if (!canRetry) throw midStreamError;
                     transientRetries++;
-                    llmService.markModelFailure(requestModel, msg);
+                    llmService.markModelFailure(requestModel, isTimeoutOrAbort ? "503 timeout" : msg);
                     const altCandidates = llmService.getFallbackModels(requestModel);
                     if (altCandidates.length) {
                         requestModel = altCandidates[0];
@@ -4769,7 +4789,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/settings.js?v=31" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=1">
-<script src="/static/scripts/mini-chat.js?v=3" defer></script>
+<script src="/static/scripts/mini-chat.js?v=4" defer></script>
 <script src="/static/scripts/profile70.js?v=1" defer></script>
 <script src="/static/scripts/accounts.js?v=70" defer></script>
 <script src="/static/scripts/diagrams.js?v=4" defer></script>

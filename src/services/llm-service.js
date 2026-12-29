@@ -253,7 +253,7 @@ export function createLlmService({
             ? [{ index: 0, client, cooldownUntil: 0 }]
             : collectGeminiApiKeys({ apiKey, apiKeys }).map((key, idx) => ({
                 index: idx,
-                client: new GoogleGenAI({ apiKey: key, httpOptions: { timeout: 22_000 } }),
+                client: new GoogleGenAI({ apiKey: key, httpOptions: { timeout: 65_000 } }),
                 cooldownUntil: 0
             }));
     const ai = pool[0]?.client || null;
@@ -263,7 +263,7 @@ export function createLlmService({
         const msg = typeof errOrMsg === "string"
             ? errOrMsg
             : `${errOrMsg?.status || ""} ${errOrMsg?.code || ""} ${errOrMsg?.message || ""}`;
-        return /429|RESOURCE_EXHAUSTED|quota|rate|503|UNAVAILABLE|high demand|overloaded|403|PERMISSION_DENIED/i.test(msg);
+        return /429|RESOURCE_EXHAUSTED|quota|rate|401|403|API_KEY_INVALID|PERMISSION_DENIED/i.test(msg);
     }
 
     function markKeySlotFailure(slot, msg = "") {
@@ -499,12 +499,15 @@ export function createLlmService({
         } else if (isSimple) {
             tier = "low";
             reason = "Лёгкий запрос — экономное обдумывание";
+        } else if (searchRequest && !isComplexEngineering && !hasRichOrMultiFiles) {
+            tier = "low";
+            reason = "Быстрый веб-поиск и синтез без лишних пауз";
         } else if (hasRichOrMultiFiles || isComplexEngineering || text.length > 480) {
             tier = hasRichOrMultiFiles || text.length > 900 ? "extra_high" : "high";
             reason = "Сложная техническая задача — усиленный анализ";
-        } else if (searchRequest || isCodeTask || shoppingSearch || text.length > 160) {
-            tier = (searchRequest && /(?:подробн|вс[её]\s+вс[её]|конфликт|сравни|история|детальн|анализ|explain\s+in\s+detail)/iu.test(text)) ? "high" : "medium";
-            reason = searchRequest ? "Веб-исследование и синтез источников" : "Код / исследование — оптимальный баланс";
+        } else if (isCodeTask || shoppingSearch || text.length > 160) {
+            tier = "medium";
+            reason = "Код / анализ — оптимальный баланс";
         }
 
         const finalStrength = requestedStrength === "auto" ? tier : (requestedStrength || "medium");
@@ -524,7 +527,9 @@ export function createLlmService({
                 /^gemini-3\.1-flash-lite$/i,
                 /^gemini-3\.5-flash-lite$/i
             ];
-            if (tier === "eco" && !showThinking) {
+            if (searchRequest && !isComplexEngineering) {
+                finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, ...fullFlashFirst]) || fallbackModel;
+            } else if (tier === "eco" && !showThinking) {
                 finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, /^gemini-3.*flash-lite/i, ...fullFlashFirst]) || fallbackModel;
             } else if (tier === "eco" && showThinking) {
                 finalModel = pick([/^gemini-3\.1-flash-lite$/i, /^gemini-3\.8-flash$/i, /^gemini-3\.7-flash$/i, /^gemma-4-26b-a4b-it$/i, /^gemini-3(?:\.\d+)?-flash$/i]) || fallbackModel;
