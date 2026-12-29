@@ -4744,7 +4744,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/settings.js?v=31" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=1">
-<script src="/static/scripts/mini-chat.js?v=1" defer></script>
+<script src="/static/scripts/mini-chat.js?v=2" defer></script>
 <script src="/static/scripts/profile70.js?v=1" defer></script>
 <script src="/static/scripts/accounts.js?v=70" defer></script>
 <script src="/static/scripts/diagrams.js?v=4" defer></script>

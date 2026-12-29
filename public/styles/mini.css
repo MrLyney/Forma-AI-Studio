@@ -1,8 +1,30 @@
-:root{color-scheme:dark;--bg:#0c0c0d;--fg:#f3f3f3;--card:#1c1c1e;--edge:#ffffff24;--dot:#ffffff0d}
-:root[data-theme=light]{color-scheme:light;--bg:#fafafa;--fg:#171719;--card:white;--edge:#0002;--dot:#0001}
-*{box-sizing:border-box}body{margin:0;height:100dvh;display:flex;flex-direction:column;background:radial-gradient(var(--dot) 1px,transparent 1px) 0 0/20px 20px,var(--bg);color:var(--fg);font:14px/1.55 system-ui}
-main{flex:1;overflow:auto;scrollbar-width:thin;padding:16px}article{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:18px}article:last-child{margin-bottom:0}
+:root{color-scheme:dark;--bg:#0c0c0d;--fg:#f3f3f3;--dim:#a3a3a7;--card:#1c1c1e;--hover:#ffffff12;--edge:#ffffff24;--dot:#ffffff0d}
+:root[data-theme=light]{color-scheme:light;--bg:#fafafa;--fg:#171719;--dim:#68686d;--card:#ffffff;--hover:#0000000b;--edge:#00000022;--dot:#0001}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;overflow:hidden;background:radial-gradient(var(--dot) 1px,transparent 1px) 0 0/20px 20px,var(--bg);color:var(--fg);font:14px/1.55 system-ui,-apple-system,Segoe UI,sans-serif}
+main{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;padding:16px}
+main:has(.mini-welcome){display:flex;flex-direction:column;justify-content:center;align-items:center}
+article{white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:16px}
+article:last-child{margin-bottom:0}
 .user{width:fit-content;max-width:90%;margin-left:auto;background:var(--card);border:1px solid var(--edge);padding:9px 13px;border-radius:17px 17px 4px 17px}
-form{margin:8px 12px 12px;padding:8px;display:flex;align-items:end;border-radius:20px;border:1px solid var(--edge);background:var(--card)}form:focus-within{border-color:color-mix(in srgb,var(--fg) 45%,transparent)}
-textarea{flex:1;min-width:0;resize:none;background:none;border:0;outline:none;font:inherit;padding:6px 9px;color:inherit}
-button{cursor:pointer;border:0;background:var(--fg);color:var(--bg);border-radius:50%;width:34px;height:34px;font:600 19px system-ui}button:disabled{opacity:.35}
+.mini-welcome{width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:8px 4px}
+.mini-star{width:28px;height:28px;color:var(--fg);animation:mini-star 6s ease-in-out infinite}
+@keyframes mini-star{50%{transform:scale(.91) rotate(12deg);opacity:.78}}
+.mini-welcome h2{margin:0;font:550 20px/1.25 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:-.03em;color:var(--fg);overflow-wrap:anywhere}
+.mini-sub{margin:-4px 0 2px;font-size:12px;color:var(--dim)}
+.mini-actions,.mini-recent{display:flex;flex-wrap:wrap;justify-content:center;gap:6px;width:100%}
+.mini-action-btn,.mini-recent-btn{appearance:none;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font:500 12px/1.2 inherit;border-radius:16px;padding:7px 11px;transition:background .15s,color .15s,border-color .15s}
+.mini-action-btn{border:1px solid var(--edge);background:var(--card);color:var(--fg)}
+.mini-action-btn:hover,.mini-action-btn:focus-visible{background:var(--hover)}
+.mini-recent-btn{border:1px solid transparent;background:transparent;color:var(--dim);max-width:100%;padding:5px 9px;font-size:11.5px;border-radius:10px}
+.mini-recent-btn:hover,.mini-recent-btn:focus-visible{background:var(--hover);color:var(--fg)}
+.mini-recent-btn span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:250px}
+form{flex:none;margin:8px 12px 12px;padding:7px 8px;display:flex;align-items:flex-end;gap:8px;border-radius:20px;border:1px solid var(--edge);background:var(--card)}
+form:focus-within{border-color:color-mix(in srgb,var(--fg) 45%,transparent)}
+textarea{flex:1;min-width:0;min-height:34px;max-height:106px;margin:0;resize:none;background:none;border:0;outline:none;font:14px/20px system-ui,-apple-system,Segoe UI,sans-serif;padding:7px 6px 7px 10px;color:inherit;overflow-y:hidden;scrollbar-width:thin}
+textarea::placeholder{color:var(--dim)}
+form button{flex:0 0 34px;width:34px;height:34px;padding:0;margin:0;display:grid;place-items:center;cursor:pointer;border:0;background:var(--fg);color:var(--bg);border-radius:50%;transition:opacity .15s,transform .15s}
+form button:hover:not(:disabled){transform:scale(1.04)}
+form button:disabled{opacity:.35;cursor:default}
+@media(prefers-reduced-motion:reduce){.mini-star{animation:none}}
