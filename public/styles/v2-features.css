@@ -3,10 +3,10 @@
 /* Sidebar New Chat + Incognito Row */
 .new-chat-row {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     gap: 6px;
     width: 100%;
-    margin: 0 0 10px;
+    margin: 12px 0 18px;
 }
 
 .new-chat-row .new-chat {
@@ -17,10 +17,13 @@
 
 .incognito-toggle-btn {
     flex: 0 0 38px;
-    height: 38px;
+    height: auto;
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
     display: grid;
     place-items: center;
-    border-radius: 10px;
+    border-radius: 8px;
     border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
     background: transparent;
     color: var(--muted, #9ca3af);
@@ -57,34 +60,46 @@ body.incognito-active #agSuggestionsViewport {
     cursor: not-allowed !important;
 }
 
-/* Hands-free Voice Pill */
-.voice-handsfree-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 9px;
-    border-radius: 999px;
-    border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
+.composer-right-tools {
+    flex: 0 0 auto;
+}
+
+.voice-handsfree-btn {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 8px;
     background: transparent;
-    color: var(--muted, #9ca3af);
-    font-size: 11px;
+    color: var(--ink);
     cursor: pointer;
-    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+    transition: background-color .16s, color .16s, border-color .16s;
 }
 
-.voice-handsfree-pill:hover {
-    color: var(--ink, #f5f5f5);
-    background: rgba(255, 255, 255, 0.06);
+.voice-handsfree-btn:hover {
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 
-.voice-handsfree-pill.is-active {
-    background: var(--ink, #f5f5f5);
-    color: var(--paper, #0a0a0a);
-    border-color: var(--ink, #f5f5f5);
+.voice-handsfree-btn:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
 }
 
-.voice-handsfree-pill .voice-lang-tag {
+.voice-handsfree-btn[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--paper);
+    border-color: var(--ink);
+}
+
+.voice-handsfree-btn .voice-lang-tag { display: none; }
+.voice-handsfree-btn.is-active { position: relative; }
+.voice-handsfree-btn.is-active .voice-lang-tag {
+    position: absolute;
+    bottom: calc(100% + 2px);
+    background: var(--paper);
+    color: var(--ink);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -97,7 +112,7 @@ body.incognito-active #agSuggestionsViewport {
     opacity: 0.78;
 }
 
-.voice-handsfree-pill.is-transcribing {
+.voice-handsfree-btn.is-transcribing {
     opacity: 0.72;
 }
 
@@ -122,22 +137,14 @@ body.incognito-active #agSuggestionsViewport {
     background: rgba(255, 255, 255, 0.06);
     color: var(--ink, #e5e5e5);
     opacity: 0.76;
-    transition: opacity 0.2s ease, background-color 0.2s ease;
-    pointer-events: auto;
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 html[data-theme="light"] .message-voice-badge {
     border-color: rgba(0, 0, 0, 0.14);
     background: rgba(0, 0, 0, 0.05);
-}
-
-.message-voice-badge:hover {
-    opacity: 1;
-    background: rgba(255, 255, 255, 0.12);
-}
-
-html[data-theme="light"] .message-voice-badge:hover {
-    background: rgba(0, 0, 0, 0.1);
 }
 
 /* AI Voice Profiles Grid in Settings */
@@ -197,10 +204,12 @@ html[data-theme="light"] .voice-profile-card.active {
     gap: 11px;
 }
 
+.voice-profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .voice-profile-avatar {
+    overflow: hidden;
     flex: 0 0 auto;
-    width: 46px;
-    height: 46px;
+    width: 56px;
+    height: 56px;
     border-radius: 12px;
     border: 1px solid var(--line, rgba(255, 255, 255, 0.16));
     background: rgba(255, 255, 255, 0.05);
@@ -469,181 +478,94 @@ html[data-theme="light"] .diff-hunk-sep {
 }
 
 .ag-canvas-ai-pane {
-    width: 300px;
-    flex: 0 0 300px;
+    flex: 0 0 clamp(310px, 38%, 408px);
     display: flex;
     flex-direction: column;
-    border-left: 1px solid var(--line, rgba(255, 255, 255, 0.12));
-    background: var(--paper, #0a0a0a);
     min-height: 0;
+    min-width: 0;
+    border-left: 1px solid var(--line);
+    background: var(--paper);
+    color: var(--ink);
 }
-
-.ag-canvas-ai-pane[hidden] {
-    display: none !important;
+.ag-canvas-ai-pane[hidden], #canvasFiles[hidden], #canvasPicker { display:none !important }
+.ag-canvas-ai-head,.canvas-controls {
+    display:flex; align-items:center; justify-content:space-between;
 }
-
-.ag-canvas-ai-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 11px 14px;
-    border-bottom: 1px solid var(--line, rgba(255, 255, 255, 0.1));
-    font-size: 12.5px;
-    font-weight: 600;
+.ag-canvas-ai-head { padding:11px 14px; border-bottom:1px solid var(--line); font-size:13px }
+.ag-canvas-ai-close,.canvas-controls button,.canvas-file button {
+    display:grid; place-items:center; flex:none; width:30px; height:30px;
+    border-radius:9px; background:transparent; color:inherit; padding:0; border:0;
+    font-size:14px; cursor:pointer;
 }
-
-.ag-canvas-ai-close {
-    width: 26px;
-    height: 26px;
-    border-radius: 7px;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--muted, #9ca3af);
-    display: grid;
-    place-items: center;
-    cursor: pointer;
-    transition: background-color 0.16s ease, color 0.16s ease;
-}
-
-.ag-canvas-ai-close:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--ink, #f5f5f5);
-}
-
-html[data-theme="light"] .ag-canvas-ai-close:hover {
-    background: rgba(0, 0, 0, 0.06);
-}
-
+.ag-canvas-ai-close:hover,#canvasAttach:hover,.canvas-file button:hover { background:color-mix(in srgb,var(--ink) 10%,transparent) }
 .ag-canvas-ai-messages {
-    flex: 1;
-    overflow: auto;
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+    display:flex; flex:1; min-height:0; flex-direction:column; overflow:auto;
+    overscroll-behavior:contain; gap:16px; padding:16px 14px; scrollbar-width:thin;
 }
-
 .ag-canvas-ai-empty {
-    margin: 0;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px dashed var(--line, rgba(255, 255, 255, 0.14));
-    font-size: 12px;
-    line-height: 1.5;
-    color: var(--muted, #9ca3af);
+    display:grid; gap:7px; justify-items:center; text-align:center; margin:auto;
+    max-width:218px; font-size:13px; line-height:1.5; color:var(--muted);
 }
-
+.ag-canvas-ai-empty strong { font-size:16px;color:var(--ink);font-weight:600 }
+.ag-canvas-ai-empty i { font-size:19px; margin-bottom:5px;color:var(--ink) }
 .ag-canvas-ai-msg {
-    max-width: 92%;
-    padding: 9px 12px;
-    border-radius: 14px;
-    font-size: 12.5px;
-    line-height: 1.48;
-    border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
-    white-space: pre-wrap;
-    word-break: break-word;
+    flex:none; font-size:13.5px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere;
 }
-
 .ag-canvas-ai-msg.user {
-    align-self: flex-end;
-    border-bottom-right-radius: 4px;
-    background: rgba(255, 255, 255, 0.09);
+    align-self:flex-end; max-width:94%; background:color-mix(in srgb,var(--ink) 7%,var(--paper));
+    border:1px solid var(--line); padding:9px 12px; border-radius:16px 16px 5px 16px;
+}
+.ag-canvas-ai-msg.assistant { align-self:stretch; padding:0 3px }
+.ag-canvas-ai-msg.is-loading {color:var(--muted)}
+.ag-canvas-ai-msg.is-loading::before {
+    content:""; display:inline-block; width:10px; height:10px; margin-right:8px;
+    border-radius:50%;border:1.5px solid currentColor;border-right-color:transparent;animation:canvas-wait .85s linear infinite;
+}
+@keyframes canvas-wait {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ag-canvas-ai-msg.is-loading::before{animation:none}}
+#agCanvasAiForm {
+    flex:none; display:grid; grid-template-columns:minmax(0,1fr); gap:9px; margin:8px 12px 13px;
+    padding:11px 10px 9px; border-radius:17px; color:var(--ink); cursor:text;
+    background:color-mix(in srgb,var(--ink) 4%,var(--paper));
+    border:1px solid color-mix(in srgb,var(--ink) 24%,var(--paper));
+    box-shadow:0 2px 7px #0000000a; transition:border-color .16s,box-shadow .16s;
+}
+#agCanvasAiForm:hover,#agCanvasAiForm.has-content {border-color:color-mix(in srgb,var(--ink) 39%,var(--paper))}
+#agCanvasAiForm:focus-within,.is-file-over #agCanvasAiForm {
+    border-color:color-mix(in srgb,var(--ink) 68%,var(--paper));
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 8%,transparent);
+}
+.is-file-over #agCanvasAiForm {border-style:dashed}
+#agCanvasAiInput {
+    display:block;box-sizing:border-box;width:100%;min-height:30px;max-height:min(22dvh,165px);
+    resize:none;padding:3px 4px;border:none;outline:none;background:transparent;
+    color:inherit;font:inherit;font-size:14px;line-height:1.45;box-shadow:none;scrollbar-width:thin;
+}
+#agCanvasAiInput::placeholder {color:var(--muted)}
+#canvasAttach {border:1px solid var(--line)}
+#agCanvasAiSend {background:var(--ink);color:var(--paper);border-radius:50%}
+#agCanvasAiSend:disabled {opacity:.3;cursor:default}
+#agCanvasAiSend:not(:disabled):hover {opacity:.83}
+#agCanvasAiSend.is-stopping {font-size:12px}
+#canvasFiles {display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:1px}
+.canvas-file {
+    display:flex;align-items:center;gap:7px;padding:4px 5px;flex:none;max-width:90%;
+    border:1px solid var(--line);border-radius:11px;background:var(--paper);font-size:12px;
+}
+.canvas-file img {width:36px;height:36px;object-fit:cover;border-radius:7px}
+.canvas-file>i {margin:0 6px;font-size:16px}
+.canvas-file span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.canvas-file small {display:block;color:var(--muted);font-size:10px}
+.canvas-file button {width:22px;height:22px;font-size:12px}
+.canvas-sent-file {display:inline-flex;align-items:center;gap:5px;max-width:100%;font-size:11px;overflow-wrap:anywhere;color:var(--muted);margin:4px 5px 0 0}
+.canvas-sent-file img {width:44px;height:44px;object-fit:cover;border-radius:7px}
+.ag-canvas-workspace {container-type:inline-size;position:relative}
+@container (max-width:620px) {
+    .ag-canvas-ai-pane {position:absolute;inset:0;z-index:4;border:0}
+    #agCanvasAiInput {font-size:16px}
 }
 
-.ag-canvas-ai-msg.assistant {
-    align-self: flex-start;
-    border-bottom-left-radius: 4px;
-    background: var(--white, #141414);
-}
-
-.ag-canvas-ai-msg.is-loading {
-    color: var(--muted, #9ca3af);
-    font-style: italic;
-}
-
-html[data-theme="light"] .ag-canvas-ai-msg.user {
-    background: rgba(0, 0, 0, 0.07);
-}
-
-.ag-canvas-ai-form {
-    display: flex;
-    align-items: flex-end;
-    gap: 8px;
-    margin: 8px 10px 10px;
-    padding: 7px 8px 7px 12px;
-    border-radius: 13px;
-    border: 1px solid var(--line, rgba(255, 255, 255, 0.16));
-    background: var(--white, #141414);
-    transition: border-color 0.18s ease;
-}
-
-.ag-canvas-ai-form:focus-within {
-    border-color: rgba(255, 255, 255, 0.36);
-}
-
-html[data-theme="light"] .ag-canvas-ai-form:focus-within {
-    border-color: rgba(0, 0, 0, 0.34);
-}
-
-.ag-canvas-ai-form textarea {
-    flex: 1;
-    min-height: 22px;
-    max-height: 110px;
-    resize: none;
-    padding: 4px 0;
-    border: 0;
-    background: transparent;
-    color: var(--ink, #f5f5f5);
-    font: inherit;
-    font-size: 12.5px;
-    line-height: 1.4;
-    outline: none;
-}
-
-.ag-canvas-ai-send {
-    width: 30px;
-    height: 30px;
-    flex: 0 0 30px;
-    border-radius: 50%;
-    border: 0;
-    background: var(--ink, #f5f5f5);
-    color: var(--paper, #0a0a0a);
-    cursor: pointer;
-    display: grid;
-    place-items: center;
-    transition: opacity 0.16s ease, transform 0.14s ease;
-}
-
-.ag-canvas-ai-send:hover:not(:disabled) {
-    transform: translateY(-1px);
-}
-
-.ag-canvas-ai-send:disabled {
-    opacity: 0.4;
-    cursor: wait;
-}
-
-/* Interactive Tables (Sort, Filter, Cell Copy) */
-.rich-table-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 6px;
-    margin-bottom: 6px;
-}
-
-.rich-table-filter {
-    height: 26px;
-    width: 170px;
-    padding: 0 8px;
-    border-radius: 7px;
-    border: 1px solid var(--line, rgba(255, 255, 255, 0.14));
-    background: transparent;
-    color: var(--ink, #f5f5f5);
-    font-size: 11px;
-    outline: none;
-}
-
+/* Interactive Tables (Sort, Cell Copy) */
 .rich-table-wrap th[data-sortable] {
     cursor: pointer;
     user-select: none;
@@ -947,6 +869,31 @@ html[data-theme="light"] .drawer-extra-section {
 .annotate-attachment:hover {
     opacity: 1;
 }
+
+.style-review {
+    color:var(--ink); background:var(--paper,#171717); border:1px solid var(--line);
+    width:min(510px,94vw); max-height:88dvh; padding:22px; border-radius:18px;
+    box-shadow:0 16px 80px #0005; margin:auto; overflow:auto;
+}
+.style-review::backdrop {background:#0009}
+.style-review form,.style-review label {display:grid;gap:10px;min-width:0}
+.style-review form {gap:16px;grid-template-columns:minmax(0,1fr)}
+.style-review h2,.style-review p {margin:0}
+.style-review h2 {font-size:19px}
+.style-review p,.style-review label,.style-review summary {font-size:13px}
+.style-review small {line-height:1.5;opacity:.78}
+.style-review select,.style-review textarea,.style-review button,.style-chip {
+    font:inherit;color:inherit;background:transparent;border:1px solid var(--line);
+    border-radius:9px;padding:9px;min-width:0;
+}
+.style-review select,.style-review textarea {width:100%;background:var(--paper,#171717)}
+.style-review footer {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;font-size:13px}
+.style-review button,.style-chip,.style-review summary {cursor:pointer}
+.style-review pre {max-height:150px;overflow:auto;font-size:12px;white-space:pre-wrap}
+.style-review button[value=ok] {background:var(--ink);color:var(--paper)}
+.style-review button:disabled {opacity:.45}
+.style-chip {font-size:11px;white-space:nowrap;padding:4px 7px}
+.style-chip:hover {background:color-mix(in srgb,var(--ink) 10%,transparent)}
 
 #agCanvasAiInput {
     caret-color: currentColor;

@@ -517,6 +517,7 @@
         canvasBtn.addEventListener("click", () => {
             if (typeof window.openCodeCanvas === "function") {
                 window.openCodeCanvas({
+                    button: canvasBtn,
                     language: "svg",
                     source: svgMarkup,
                     title: `Canvas · ${kindLabel}`

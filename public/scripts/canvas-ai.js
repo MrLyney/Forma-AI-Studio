@@ -96,7 +96,7 @@
         aiBtn?.setAttribute("aria-pressed", String(open));
         if (open) {
             const curW = drawer.getBoundingClientRect().width || DEFAULT_CANVAS_W;
-            if (curW < 760) applyCanvasWidth(Math.min(820, window.innerWidth - 340), false);
+            if (curW < 760) applyCanvasWidth(Math.min(940, window.innerWidth - 300), false);
             aiInput?.focus();
         }
     }
@@ -166,8 +166,8 @@
                 ops.push({ type: "add", text: midB[j++] });
             }
         }
-        while (i < n) ops.push({ type: "del", text: midA[i++] });
-        while (j < m) ops.push({ type: "add", text: midB[j++] });
+        while (i < midA.length) ops.push({ type: "del", text: midA[i++] });
+        while (j < midB.length) ops.push({ type: "add", text: midB[j++] });
         for (let k = aEnd + 1; k < a.length; k++) ops.push({ type: "same", text: a[k] });
         return ops;
     }
@@ -258,14 +258,50 @@
     tabPreview?.addEventListener("click", () => { if (diffPane) diffPane.hidden = true; tabDiff?.classList.remove("is-active"); });
     tabCode?.addEventListener("click", () => { if (diffPane) diffPane.hidden = true; tabDiff?.classList.remove("is-active"); });
 
-    diffAcceptBtn?.addEventListener("click", () => {
-        if (!pendingAfterCode) return;
+    const saveLabel = document.getElementById("canvasSaveLabel");
+    const bridge = window.formaCanvasBridge;
+    let saving = false;
+    window.addEventListener("forma:canvas-open", () => {
+        pendingBeforeCode = pendingAfterCode = "";
+        canvasHistory = [];
+        aiMessages?.replaceChildren();
+        if (tabDiff) tabDiff.hidden = true;
+        if (diffPane) diffPane.hidden = true;
+        tabDiff?.classList.remove("is-active");
+    });
+    async function savePatch(target,code) {
+        saving = true;
+        if (diffRevertBtn) diffRevertBtn.disabled = true;
+        if (diffAcceptBtn) diffAcceptBtn.disabled = true;
+        if (bridge.getState().target===target) saveLabel.textContent="Сохраняю…";
+        try {
+            await bridge.persist(target,code);
+            return true;
+        } catch (err) {
+            if (bridge.getState().target===target) saveLabel.textContent="Не сохранено";
+            window.formaShowToast?.(err.message || "Ошибка сохранения Canvas");
+            return false;
+        } finally {
+            saving=false;
+            sync();
+            if (diffRevertBtn) diffRevertBtn.disabled=false;
+            if (diffAcceptBtn) diffAcceptBtn.disabled=false;
+        }
+    }
+    diffAcceptBtn?.addEventListener("click", async () => {
+        if (!pendingAfterCode || saving || aiBusy) return;
+        const {target}=bridge.getState();
+        if (target?.code!==pendingAfterCode && !await savePatch(target,pendingAfterCode)) return;
+        if (target!==bridge.getState().target) return;
         window.formaCanvasBridge?.setCode(pendingAfterCode, { runPreview: true });
         if (tabDiff) tabDiff.hidden = true;
         hideDiffTabAndShow("preview");
     });
 
-    diffRevertBtn?.addEventListener("click", () => {
+    diffRevertBtn?.addEventListener("click", async () => {
+        if (saving || aiBusy || !pendingBeforeCode) return;
+        const {target}=bridge.getState();
+        if (!await savePatch(target,pendingBeforeCode) || target!==bridge.getState().target) return;
         window.formaCanvasBridge?.setCode(pendingBeforeCode, { runPreview: true });
         if (tabDiff) tabDiff.hidden = true;
         hideDiffTabAndShow("preview");
@@ -313,82 +349,216 @@
         return div;
     }
 
-    async function runCanvasInstruction(instruction) {
-        if (aiBusy) return;
-        const cleanInstr = String(instruction || "").trim();
-        const bridge = window.formaCanvasBridge;
-        const state = bridge?.getState?.();
-        const currentCode = state?.editorValue ?? "";
-        if (!cleanInstr || !currentCode.trim()) return;
-        if (window.formaUser?.isGuest) {
-            window.formaShowToast?.("Ассистент Canvas доступен после входа в аккаунт.");
-            window.dispatchEvent(new CustomEvent("forma:require-account"));
-            return;
+    const picker = document.getElementById("canvasPicker");
+    const attach = document.getElementById("canvasAttach");
+    const strip = document.getElementById("canvasFiles");
+    const empty = aiMessages.querySelector(".ag-canvas-ai-empty").cloneNode(true);
+    const urls = new Map();
+    const MAX = 8 * 1024 * 1024;
+    let files = [], serial = 0, active = null;
+    picker.accept = bridge.accept;
+    const warn = message => window.formaShowToast?.(tr(message));
+    function sync() {
+        const ready = Boolean(files.length || aiInput.value.trim());
+        const stop = Boolean(active);
+        aiForm.classList.toggle("has-content",ready);
+        aiSend.disabled = !stop && (!ready || saving || aiBusy);
+        aiSend.classList.toggle("is-stopping", stop);
+        aiSend.title = tr(stop ? "Остановить" : "Отправить");
+        aiSend.setAttribute("aria-label", aiSend.title);
+        aiSend.firstElementChild.className = stop ? "fa-solid fa-stop" : "fa-solid fa-arrow-up";
+        aiInput.style.height = "auto";
+        aiInput.style.height = Math.min(aiInput.scrollHeight,165) + "px";
+    }
+    function fileView(file, sent) {
+        const card = document.createElement("div");
+        card.className = sent ? "canvas-sent-file" : "canvas-file";
+        if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+            const img = document.createElement("img");
+            img.alt = "";
+            if (!urls.has(file)) urls.set(file,URL.createObjectURL(file));
+            img.src = urls.get(file);
+            card.append(img);
+        } else {
+            const icon = document.createElement("i");
+            icon.className = "fa-regular fa-file-lines";
+            card.append(icon);
         }
-        aiBusy = true;
-        if (aiSend) aiSend.disabled = true;
-        if (aiPane?.hidden) setAiPaneOpen(true);
-        appendCanvasMsg("user", cleanInstr);
-        canvasHistory.push({ role: "user", text: cleanInstr });
-        const pendingEl = appendCanvasMsg("assistant", tr("Обновляю код…"), "is-loading");
+        const name = document.createElement("span");
+        name.textContent = name.title = file.name;
+        card.append(name);
+        if (!sent) {
+            const size = document.createElement("small");
+            size.textContent = Math.ceil(file.size/1024)+" KB";
+            name.append(size);
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.setAttribute("aria-label",tr("Убрать файл")+" "+file.name);
+            remove.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+            remove.onclick = () => {
+                files = files.filter(f=>f!==file);
+                if (urls.has(file)) URL.revokeObjectURL(urls.get(file));
+                urls.delete(file);
+                renderFiles();
+                aiInput.focus();
+            };
+            card.append(remove);
+        }
+        return card;
+    }
+    function renderFiles() {
+        strip.replaceChildren(...files.map(f=>fileView(f,false)));
+        strip.hidden = !files.length;
+        sync();
+    }
+    function addFiles(list) {
+        if(aiBusy) return warn("Дождись ответа или останови генерацию.");
+        let bytes = files.reduce((sum,f)=>sum+f.size,0);
+        for (let f of list) {
+            if(!f || !f.size) {warn("Пустой файл");continue;}
+            if(files.length>=10 || bytes+f.size>MAX) {warn("До 10 файлов, суммарно до 8 МБ.");break;}
+            const ext = f.name.toLowerCase().split(".").pop();
+            const mime = {png:"image/png",jpg:"image/jpeg",jpeg:"image/jpeg",gif:"image/gif",webp:"image/webp"}[ext];
+            if(typeof mime==="string" && !f.type.startsWith("image/")) f=new File([f],f.name,{type:mime});
+            const image = /^image\/(png|jpeg|gif|webp)$/.test(f.type);
+            if(!image && !picker.accept.split(",").includes("."+ext)) {warn("Неподдерживаемый формат файла");continue;}
+            if(image && f.size>MAX/2) {warn("Изображение должно быть меньше 4 МБ.");continue;}
+            bytes+=f.size;
+            files.push(f);
+        }
+        renderFiles();
+        strip.scrollLeft=strip.scrollWidth;
+        aiInput.focus();
+    }
+    attach.onclick=()=>picker.click();
+    picker.onchange=()=>{addFiles([...picker.files]);picker.value="";};
+    aiForm.onclick=e=>{if(!e.target.closest("button"))aiInput.focus();};
+    aiPane.addEventListener("paste", e=>{
+        const data=e.clipboardData;
+        if(!data)return;
+        let list=Array.from(data.files || []);
+        if(!list.length) list=Array.from(data.items || []).filter(i=>i.kind==="file").map(i=>i.getAsFile()).filter(Boolean);
+        if(list.length) {e.preventDefault();addFiles(list);return;}
+        const text=data.getData("text/plain");
+        if(bridge.pasteAsTextFile(text)) {
+            e.preventDefault();
+            addFiles([new File([text],"canvas-"+(++serial)+".txt",{type:"text/plain"})]);
+        } else if(text.length+aiInput.value.length-(aiInput.selectionEnd-aiInput.selectionStart)>aiInput.maxLength) {
+            e.preventDefault();
+            warn("В поле помещается до 12 000 символов. Раздели текст на части.");
+        }
+    });
+    for (const type of ["dragenter","dragover","dragleave","drop"]) aiPane.addEventListener(type,e=>{
+        if(!Array.from(e.dataTransfer?.types || []).includes("Files"))return;
+        e.stopPropagation();e.preventDefault();
+        bridge.clearDrop();
+        if(type==="dragover") e.dataTransfer.dropEffect="copy";
+        if(type!=="dragleave" || !aiPane.contains(e.relatedTarget))aiPane.classList.toggle("is-file-over",type==="dragenter"||type==="dragover");
+        if(type==="drop")addFiles([...e.dataTransfer.files]);
+    });
+
+    function stop(restore=true) {
+        if(!active) return;
+        const job=active;
+        active=null;
+        job.controller.abort();
+        job.pending.remove();
+        if(restore) {
+            job.row.remove();
+            aiInput.value=job.text;
+            files=job.files;
+            aiInput.focus();
+        }
+        aiBusy=false;
+        aiInput.readOnly=false;
+        attach.disabled=false;
+        renderFiles();
+    }
+    window.addEventListener("forma:canvas-open",()=>{
+        stop(false);
+        for(const url of urls.values())URL.revokeObjectURL(url);
+        urls.clear();
+        files=[];
+        aiInput.value="";
+        aiMessages.replaceChildren(empty.cloneNode(true));
+        renderFiles();
+    });
+    window.addEventListener("forma:canvas-close",()=>{
+        stop(false);
+        for (const url of urls.values()) URL.revokeObjectURL(url);
+        urls.clear();
+        files=[];
+        strip.replaceChildren();
+        aiMessages.replaceChildren();
+        canvasHistory=[];
+    });
+    async function runCanvasInstruction() {
+        if(active) {stop();return;}
+        if(aiBusy || saving)return;
+        const state=bridge.getState();
+        const code=state.editorValue;
+        if(!code.trim())return warn("Открой код для редактирования.");
+        if(window.formaUser?.isGuest)return window.dispatchEvent(new CustomEvent("forma:require-account"));
+        if(!state.target)return warn("Дождитесь окончания ответа и откройте Canvas ещё раз.");
+        const text=aiInput.value.trim();
+        if(!text && !files.length)return;
+        const instruction=text || "Изучи вложения и примени их к текущему коду. Если задача неоднозначна, уточни её перед изменениями.";
+        const row=appendCanvasMsg("user",text);
+        if(files.length && text)row.append(document.createElement("br"));
+        for(const file of files)row.append(fileView(file,true));
+        const pending=appendCanvasMsg("assistant",tr(files.length?"Изучаю вложения…":"Обновляю код…"),"is-loading");
+        const job=active={controller:new AbortController(),row,pending,text,files};
+        aiBusy=true;
+        files=[];
+        aiInput.value="";
+        aiInput.readOnly=true;
+        attach.disabled=true;
+        renderFiles();
         try {
-            const activeModel = window.formaComposerState?.model || window.formaUser?.preferences?.model || "auto";
-            const activeStrength = window.formaComposerState?.thinkingStrength || "medium";
-            const mainMsgs = [...document.querySelectorAll("#messages .message")].slice(-4).map((el) => ({
-                role: el.classList.contains("user") ? "user" : "assistant",
-                text: (el.querySelector(".message-text")?.textContent || "").trim().slice(0, 450)
-            })).filter((m) => m.text);
-            const resp = await fetch("/api/canvas/chat", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    instruction: cleanInstr,
-                    code: currentCode,
-                    language: state?.language || "html",
-                    history: canvasHistory.slice(-10),
-                    chatContext: mainMsgs,
-                    model: activeModel,
-                    thinkingStrength: activeStrength,
-                    languageUi: typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru"
-                })
+            const attachments=await Promise.all(job.files.map(bridge.encode));
+            if(active!==job)return;
+            const resp=await fetch("/api/canvas/chat",{
+                method:"POST",headers:{"Content-Type":"application/json"},signal:job.controller.signal,
+                body:JSON.stringify({instruction,code,attachments,language:state.language,history:canvasHistory.slice(-10),
+                    model:window.formaComposerState?.model || window.formaUser?.preferences?.model || "auto",
+                    languageUi:window.formaGetLang?.() || "ru"})
             });
-            const data = await resp.json().catch(() => ({}));
-            if (!resp.ok) throw new Error(data.error || tr("Ошибка выполнения запроса."));
-            const replyText = data.explanation || tr("Готово.");
-            pendingEl?.remove();
-            appendCanvasMsg("assistant", replyText);
-            canvasHistory.push({ role: "assistant", text: replyText });
-            if (data.updatedCode && data.updatedCode.trim() && data.updatedCode.trim() !== currentCode.trim()) {
-                showDiffView(currentCode, data.updatedCode);
-                bridge?.setCode(data.updatedCode, { runPreview: true });
+            const data=await resp.json().catch(()=>({}));
+            if(active!==job)return;
+            if(!resp.ok || !data.explanation || data.failed)throw Error(data.error || data.explanation || tr("Ошибка выполнения запроса."));
+            if(bridge.getState().target!==state.target || bridge.getState().editorValue!==code)
+                throw Error("Код изменился во время генерации. Повтори запрос для новой версии.");
+            active=null;
+            pending.remove();
+            sync();
+            appendCanvasMsg("assistant",data.explanation);
+            canvasHistory.push({role:"user",text:instruction+" "+job.files.map(f=>f.name).join(", ")},{role:"assistant",text:data.explanation});
+            if(data.updatedCode?.trim() && data.updatedCode!==code) {
+                showDiffView(code,data.updatedCode);
+                bridge.setCode(data.updatedCode,{runPreview:true});
+                if(drawer.getBoundingClientRect().width<=620)setAiPaneOpen(false);
+                await savePatch(state.target,data.updatedCode);
             }
-        } catch (err) {
-            pendingEl?.remove();
-            appendCanvasMsg("assistant", err?.message || tr("Ошибка"));
+        } catch(err) {
+            if(active!==job)return;
+            stop();
+            appendCanvasMsg("assistant",err.message || tr("Ошибка"));
         } finally {
-            aiBusy = false;
-            if (aiSend) aiSend.disabled = false;
+            if(!active){
+                aiBusy=false;
+                aiInput.readOnly=false;
+                attach.disabled=false;
+                sync();
+            }
         }
     }
-
-    aiForm?.addEventListener("submit", (e) => {
-        e.preventDefault();
-        const text = aiInput?.value || "";
-        if (!text.trim()) return;
-        aiInput.value = "";
-        aiInput.style.height = "auto";
-        runCanvasInstruction(text);
-    });
-
-    aiInput?.addEventListener("input", () => {
-        aiInput.style.height = "auto";
-        aiInput.style.height = Math.min(aiInput.scrollHeight, 110) + "px";
-    });
-
-    aiInput?.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" && !e.shiftKey) {
+    aiForm.onsubmit=e=>{e.preventDefault();runCanvasInstruction();};
+    aiInput.oninput=sync;
+    aiInput.onkeydown=e=>{
+        if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){
             e.preventDefault();
-            aiForm?.requestSubmit();
+            if(!active)aiForm.requestSubmit();
         }
-    });
+    };
+    sync();
 })();

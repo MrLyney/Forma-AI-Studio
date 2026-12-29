@@ -37,18 +37,15 @@
         }
     });
 
-    // 3. Hands-Free Voice Dialogue Toggle (Native 3-Language SpeechRecognition + Human 3F/3M Voices + TTS Barge-In)
+    // 3. Hands-Free Voice Dialogue Toggle (Native 3-Language SpeechRecognition + Human 3F/3M Voices)
     const voiceBtn = document.getElementById("voiceInputBtn");
     let handsFreeEnabled = false;
     let handsFreeBtn = null;
     let activeRec = null;
     let recEpoch = 0;
-    let submitTimer = 0;
     let restartTimer = 0;
     let ttsSpeaking = false;
-    let ttsText = "";
-    let ttsStartedAt = 0;
-    let ttsEndedAt = 0;
+    let micReadyAt = 0;
     let lastVoiceSubmitText = "";
     let lastVoiceSubmitAt = 0;
     let detectedVoiceLang = "";
@@ -56,7 +53,6 @@
     let cachedVoicesList = [];
 
     const STOP_VOICE_ONLY_RE = /^(?:стоп|хватит|подожди|стой|перебиваю|замолчи|тише|отмена|stop|wait|cancel|quiet|hold on|зупинись|досить|почекай|скасуй)[.!?\s]*$/i;
-    const BARGE_IN_TRIGGER_RE = /(?:^|\s)(?:стоп|хватит|подожди|стой|перебиваю|замолчи|тише|отмена|stop|wait|cancel|quiet|hold on|зупинись|досить|почекай|скасуй)(?=\s|$|[.,!?])/i;
     const UKRAINIAN_SPEECH_RE = /(?:^|[^\p{L}\p{N}])(?:що|шо|як|чи|це|він|вона|вони|будь ласка|дякую|привіт|привит|доброго|ранок|вечір|справи|можна|чому|коли|де|скільк\p{L}*|скильк\p{L}*|треба|немає|нічого|зараз|сьогодні|українськ\p{L}*|будь|хочу|скажи|розкажи|покажи|знайди|порівняй|переклади)(?=$|[^\p{L}\p{N}])/iu;
     const EN_PHONETIC_CYRILLIC_RE = /(?:^|[^\p{L}\p{N}])(?:хеллоу|хелло|хай|хау\s+ар\s+ю|вот\s+ис|вотс\s+зе|тенк\s+ю|гуд\s+морнинг|гуд\s+бай|плиз|сорри|ай\s+вонт|ай\s+нид|кэн\s+ю|телл\s+ми|спик\s+инглиш|по-?английски|английск\p{L}*\s+язык)(?=$|[^\p{L}\p{N}])/iu;
     const EXPLICIT_LANG_CMD_RE = {
@@ -100,8 +96,8 @@
         atlas: "maxim",
         pulse: "artem"
     };
-    const FEMALE_VOICE_RE = /svetlana|dariya|irina|polina|kateryna|lesya|alyona|tatyana|elena|milena|natasha|aria|jenny|emma|ava|sonia|libby|michelle|clara|samantha|victoria|karen|tessa|hazel|zira|katya|female|женск/i;
-    const MALE_VOICE_RE = /dmitry|ostap|pavel|maxim|artem|yuri|alex|guy|andrew|brian|christopher|eric|ryan|george|daniel|david|mark|thomas|arthur|male|мужск/i;
+    const FEMALE_VOICE_RE = /^(?:svetlana|dariya|irina|polina|kateryna|lesya|alyona|tatyana|elena|milena|natasha|aria|jenny|emma|ava|sonia|libby|michelle|clara|samantha|victoria|karen|tessa|hazel|zira|katya|female|женск|ирина|алиcа|алиса|татьяна|милена|елена|светлана|наталья|ксения|женский|женская|katja|alyona|ekaterina|googlefemale)$/i;
+    const MALE_VOICE_RE = /^(?:dmitry|ostap|pavel|maxim|artem|yuri|alex|guy|andrew|brian|christopher|eric|ryan|george|daniel|david|mark|thomas|arthur|male|мужск|павел|дмитрий|дмитро|максим|артём|остап|юрий|мужской|мужчина|yuri|alex|aleksandr|milovan)$/i;
     const NATURAL_VOICE_RE = /natural|online|neural|wavenet|studio|enhanced|premium|google/i;
 
     // 3 Female + 3 Male natural-toned profiles (minimal pitch shift to preserve human timbre)
@@ -121,10 +117,9 @@
                 uk: "Привіт! Я Аліса. Готова обговорити будь-які питання та допомогти.",
                 en: "Hello! I am Alisa. Ask me anything and let us talk naturally."
             },
-            pitch: 1.01,
-            rate: 0.99,
+            pitch: 1,
+            rate: 1.07,
             voiceHints: ["svetlana", "aria", "lesya", "polina", "irina", "google русский"],
-            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="10.5" r="4.2"/><path d="M7.2 23.5c1.5-4 4.1-5.6 6.8-5.6s5.3 1.6 6.8 5.6"/><path d="M8.5 9.8c0-3.3 2.4-5.6 5.5-5.6s5.5 2.3 5.5 5.6"/></svg>`
         },
         {
             id: "sofia",
@@ -141,10 +136,9 @@
                 uk: "Привіт! Мене звати Софія. Розберімо все по черзі та зрозуміло.",
                 en: "Hi! I am Sofia. Let us break everything down clearly together."
             },
-            pitch: 1.03,
-            rate: 1.02,
+            pitch: 1.1,
+            rate: 1.19,
             voiceHints: ["dariya", "jenny", "kateryna", "emma", "ava", "elena"],
-            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="11" r="4"/><path d="M7 23.5c1.6-3.8 4.2-5.4 7-5.4s5.4 1.6 7 5.4"/><path d="M10 6.5c1.2-1.6 2.6-2.3 4-2.3s2.8.7 4 2.3"/><circle cx="7.5" cy="13" r="1"/><circle cx="20.5" cy="13" r="1"/></svg>`
         },
         {
             id: "polina",
@@ -161,10 +155,9 @@
                 uk: "Вітаю! Я Поліна. Озвучу факти, висновки та головні деталі.",
                 en: "Greetings! I am Polina. Here to deliver verified facts clearly."
             },
-            pitch: 0.98,
-            rate: 1.0,
+            pitch: 0.94,
+            rate: 1.15,
             voiceHints: ["polina", "sonia", "milena", "katya", "zira", "samantha"],
-            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="10.5" r="4"/><path d="M7.5 23.5c1.4-3.7 3.8-5.3 6.5-5.3s5.1 1.6 6.5 5.3"/><path d="M9.5 14.5h9"/></svg>`
         },
         {
             id: "dmitry",
@@ -181,10 +174,9 @@
                 uk: "Привіт, на зв’язку Дмитро. Спокійно розберемо код та архітектуру.",
                 en: "Hello, Dmitry speaking. Ready for deep technical discussions."
             },
-            pitch: 0.96,
-            rate: 0.98,
+            pitch: 0.86,
+            rate: 1.05,
             voiceHints: ["dmitry", "andrew", "george", "david", "daniel"],
-            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9.5" y="6" width="9" height="9.5" rx="4.5"/><path d="M6.8 23.5c1.6-3.9 4.2-5.5 7.2-5.5s5.6 1.6 7.2 5.5"/><path d="M11 20.5l3 2.5 3-2.5"/></svg>`
         },
         {
             id: "maxim",
@@ -201,10 +193,9 @@
                 uk: "Привіт! Це Максим. Запитуй про що завгодно — відповім по суті.",
                 en: "Hey there, I am Maxim. Ask anything and we will figure it out fast."
             },
-            pitch: 0.99,
-            rate: 1.01,
+            pitch: 0.97,
+            rate: 1.12,
             voiceHints: ["pavel", "guy", "ostap", "mark", "ryan"],
-            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="10.5" r="4.3"/><path d="M6.8 23.5c1.6-3.9 4.2-5.5 7.2-5.5s5.6 1.6 7.2 5.5"/><path d="M10.5 6.8l3.5-2.3 3.5 2.3"/></svg>`
         },
         {
             id: "artem",
@@ -221,17 +212,16 @@
                 uk: "Привіт! Я Артем. Підкажу свіжі новини, ціни та ідеї за мить.",
                 en: "Hi! I am Artem. Here to help with fresh news and everyday answers."
             },
-            pitch: 1.0,
-            rate: 1.03,
+            pitch: 1.05,
+            rate: 1.21,
             voiceHints: ["maxim", "brian", "christopher", "eric", "ostap", "dmitry"],
-            avatarSvg: `<svg width="26" height="26" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="14" cy="10.5" r="4.2"/><path d="M7 23.5c1.5-3.8 4.1-5.4 7-5.4s5.5 1.6 7 5.4"/><path d="M6 12.5v-2a8 8 0 0 1 16 0v2"/></svg>`
         }
     ];
 
     function refreshVoicesCache() {
         try {
             const list = window.speechSynthesis?.getVoices?.();
-            if (Array.isArray(list) && list.length) cachedVoicesList = list;
+            if (Array.isArray(list)) cachedVoicesList = list;
         } catch {}
         return cachedVoicesList;
     }
@@ -266,52 +256,144 @@
     }
 
     function selectNaturalBrowserVoice(profile, replyLang) {
-        const allVoices = refreshVoicesCache();
-        const langVoices = allVoices.filter((v) => String(v.lang || "").toLowerCase().startsWith(replyLang));
-        if (!langVoices.length) return null;
-
-        const sameGenderIndex = FORMA_VOICE_PROFILES
-            .filter((p) => p.gender === profile.gender)
-            .findIndex((p) => p.id === profile.id);
-
-        const scored = langVoices.map((voice, idx) => {
-            const name = String(voice.name || "").toLowerCase();
-            let score = 0;
-            if (NATURAL_VOICE_RE.test(name)) score += 120;
-            if (/microsoft|google|apple/i.test(name)) score += 25;
-            if (/espeak|fest|robot/i.test(name)) score -= 80;
-            const isFemale = FEMALE_VOICE_RE.test(name);
-            const isMale = MALE_VOICE_RE.test(name);
-            if (profile.gender === "female") {
-                if (isFemale) score += 60;
-                else if (isMale) score -= 70;
-            } else {
-                if (isMale) score += 60;
-                else if (isFemale) score -= 70;
-            }
-            const hintMatchIdx = profile.voiceHints.findIndex((h) => name.includes(h));
-            if (hintMatchIdx >= 0) score += 45 - hintMatchIdx * 4;
-            return { voice, score, idx };
-        }).sort((a, b) => b.score - a.score || a.idx - b.idx);
-
-        // Spread among top matching natural voices of the same gender when available
-        const sameTier = scored.filter((item) => item.score >= scored[0].score - 18);
-        return sameTier[Math.max(0, sameGenderIndex) % sameTier.length]?.voice || scored[0].voice;
+        const candidates = refreshVoicesCache().filter(v => v.lang?.split(/[-_]/)[0].toLowerCase() === replyLang)
+            .filter(v => {
+                const name = v.name.toLowerCase().split(/[^\p{L}]+/u);
+                const female = name.some(x => FEMALE_VOICE_RE.test(x));
+                const male = name.some(x => MALE_VOICE_RE.test(x));
+                return profile.gender === "female" ? female && !male : male && !female;
+            });
+        const used = new Set();
+        for (const p of FORMA_VOICE_PROFILES.filter(p=>p.gender===profile.gender)) {
+            const score = v => {
+                const hint = p.voiceHints.findIndex(h=>v.name.toLowerCase().includes(h));
+                return (hint < 0 ? 0 : 80-hint*4) + (NATURAL_VOICE_RE.test(v.name) ? 25 : 0)
+                    - (used.has(v.voiceURI || v.name) ? 200 : 0);
+            };
+            const voice = candidates.sort((a,b)=>score(b)-score(a))[0];
+            if (!voice || p.id === profile.id) return voice;
+            used.add(voice.voiceURI || voice.name);
+        }
     }
 
-    function applyVoiceProfileToUtterance(utter, text, preferredLang = "") {
-        const profile = getActiveVoiceProfile();
-        const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
-        const replyLang = detectVoiceSpeechLang(text, preferredLang || uiLang);
-        utter.lang = voiceLangToBcp47(replyLang);
-        utter.pitch = profile.pitch;
-        utter.rate = profile.rate;
+    let currentAudio, context;
+    const samples = new Map();
+    // Suppress the microphone across all chunks, device speech and the speaker tail.
+    function micBlocked() {
+        return Boolean(currentAudio) || Date.now() < micReadyAt;
+    }
+    window.formaMicBlocked = micBlocked;
+    function endAudio(job) {
+        if (currentAudio !== job) return;
+        currentAudio = null;
+        micReadyAt = Date.now() + 650;
+        job.finish?.();
+        if (handsFreeEnabled) scheduleListenRestart(650);
+    }
+    function stopAudio(owner) {
+        const job = currentAudio;
+        if (!job || (owner && owner !== job.owner)) return;
+        job.controller.abort();
+        job.source?.stop();
+        if (job.native) window.speechSynthesis?.cancel();
+        endAudio(job);
+    }
+    window.formaStopAudio = stopAudio;
+    window.formaUnlockAudio = () => {
         try {
-            const chosen = selectNaturalBrowserVoice(profile, replyLang);
-            if (chosen) utter.voice = chosen;
+            context ||= new (window.AudioContext || window.webkitAudioContext)();
+            context.resume().catch(()=>{});
         } catch {}
-        return { profile, lang: replyLang };
+    };
+
+    async function loadSpeech(job, text) {
+        const key = job.profile.id + ":" + text;
+        if (job.owner === "preview" && samples.has(key)) return samples.get(key);
+        const timeout = new AbortController();
+        const cancel = () => timeout.abort();
+        job.controller.signal.addEventListener("abort",cancel);
+        const timer = setTimeout(cancel, 24000);
+        try {
+            const res = await fetch("/api/voice/speak", {
+                method:"POST", headers:{"Content-Type":"application/json"},
+                body:JSON.stringify({profile:job.profile.id,text}), signal:timeout.signal
+            });
+            if (!res.ok || !res.headers.get("content-type")?.startsWith("audio/")) throw Error();
+            const data = await res.arrayBuffer();
+            let buffer;
+            if (res.headers.get("content-type").includes("wav")) buffer = await context.decodeAudioData(data);
+            else {
+                const pcm = new Int16Array(data);
+                buffer = context.createBuffer(1,pcm.length,24000);
+                const out = buffer.getChannelData(0);
+                for (let i=0;i<pcm.length;i++) out[i]=pcm[i]/32768;
+            }
+            if (job.owner==="preview") samples.set(key,buffer);
+            return buffer;
+        } finally {
+            clearTimeout(timer);
+            job.controller.signal.removeEventListener("abort",cancel);
+        }
     }
+
+    function playSpeech(job,buffer) {
+        return new Promise(resolve=>{
+            const source=context.createBufferSource();
+            job.source=source;
+            source.buffer=buffer;
+            source.playbackRate.value=1.04;
+            source.connect(context.destination);
+            source.onended=()=>{source.disconnect();job.source=null;resolve();};
+            source.start();
+        });
+    }
+
+    window.formaSpeak = async (owner,text,lang,finish,profile=getActiveVoiceProfile()) => {
+        stopAudio();
+        stopActiveRecognition();
+        window.formaAbortDictation?.();
+        const job = currentAudio = {owner,profile,finish,controller:new AbortController()};
+        window.formaUnlockAudio();
+        const parts=[];
+        let rest=text.trim();
+        while(rest.length>520) {
+            const start=rest.slice(0,520);
+            const end=Math.max(start.lastIndexOf(". "),start.lastIndexOf("? "),start.lastIndexOf("! "));
+            const cut=end>170 ? end+1 : start.lastIndexOf(" ")>150 ? start.lastIndexOf(" ") : 520;
+            parts.push(rest.slice(0,cut));
+            rest=rest.slice(cut).trimStart();
+        }
+        if(rest) parts.push(rest);
+        let i=0;
+        try {
+            if(!context || context.state==="closed") throw Error();
+            const load = n=>loadSpeech(job,parts[n]).catch(()=>null);
+            let next=load(0);
+            for(;i<parts.length;i++) {
+                const buffer=await next;
+                if(currentAudio!==job) return;
+                if(!buffer || context.state!=="running") throw Error();
+                if(i+1<parts.length) next=load(i+1);
+                await playSpeech(job,buffer);
+                if(currentAudio!==job) return;
+            }
+        } catch {
+            if(currentAudio!==job) return;
+            job.controller.abort();
+            const msg=(ru,uk,en)=>window.formaShowToast?.(({ru,uk,en})[window.formaGetLang?.()]||ru);
+            const voice=selectNaturalBrowserVoice(profile,detectVoiceSpeechLang(text,lang));
+            if(voice && window.SpeechSynthesisUtterance) {
+                msg("Временно используется голос устройства","Тимчасово використовується голос пристрою","Using device voice temporarily");
+                const utter=new SpeechSynthesisUtterance(parts.slice(i).join(" "));
+                Object.assign(utter,{voice,lang:voice.lang,pitch:profile.pitch,rate:profile.rate});
+                job.native=true;
+                utter.onend=utter.onerror=()=>{endAudio(job);};
+                try { window.speechSynthesis.speak(utter); return; } catch {}
+            }
+            msg("Выбранный голос временно недоступен","Обраний голос тимчасово недоступний","Selected voice temporarily unavailable");
+        }
+        endAudio(job);
+    };
 
     function syncHandsFreeBtnTooltip() {
         if (!handsFreeBtn) return;
@@ -324,7 +406,6 @@
     window.formaVoiceProfiles = FORMA_VOICE_PROFILES;
     window.formaGetActiveVoiceProfile = getActiveVoiceProfile;
     window.formaSetVoiceProfile = setActiveVoiceProfileId;
-    window.formaApplyVoiceProfile = applyVoiceProfileToUtterance;
     window.addEventListener("forma:account-ready", (ev) => {
         const pref = ev?.detail?.user?.preferences?.voiceProfile;
         if (pref) setActiveVoiceProfileId(pref);
@@ -343,36 +424,12 @@
         badge.textContent = label;
     }
 
-    function normalizeSpeechCompare(value) {
-        return String(value || "")
-            .toLowerCase()
-            .replace(/[^\p{L}\p{N}\s]+/gu, " ")
-            .replace(/\s+/g, " ")
-            .trim();
-    }
-
-    function isLikelyTtsEcho(spoken, reference) {
-        const spokenNorm = normalizeSpeechCompare(spoken);
-        const refNorm = normalizeSpeechCompare(reference);
-        if (spokenNorm.length < 3) return true;
-        if (BARGE_IN_TRIGGER_RE.test(spokenNorm)) return false;
-        if (!refNorm) return false;
-        if (refNorm.includes(spokenNorm)) return true;
-        const spokenWords = spokenNorm.split(" ").filter((w) => w.length >= 2);
-        if (spokenWords.length <= 1) return true;
-        const refWords = new Set(refNorm.split(" ").filter((w) => w.length >= 2));
-        const matched = spokenWords.filter((w) => refWords.has(w)).length;
-        return spokenWords.length <= 6 && (matched / spokenWords.length) >= 0.78;
-    }
-
     function isCurrentlyGenerating() {
         return Boolean(document.querySelector("#composer .is-stop"));
     }
 
     function stopActiveRecognition() {
         recEpoch += 1;
-        clearTimeout(submitTimer);
-        submitTimer = 0;
         clearTimeout(restartTimer);
         restartTimer = 0;
         if (activeRec) {
@@ -388,15 +445,8 @@
     }
 
     function cancelTts() {
-        if (ttsSpeaking) ttsEndedAt = Date.now();
         ttsSpeaking = false;
-        ttsText = "";
-        ttsStartedAt = 0;
-        try {
-            if (window.speechSynthesis?.speaking || window.speechSynthesis?.pending) {
-                window.speechSynthesis.cancel();
-            }
-        } catch {}
+        stopAudio("live");
     }
 
     function disableHandsFree() {
@@ -411,15 +461,20 @@
 
     function scheduleListenRestart(delay = 220) {
         clearTimeout(restartTimer);
+        if (!handsFreeEnabled || currentAudio) return;
         restartTimer = setTimeout(() => {
             restartTimer = 0;
-            if (handsFreeEnabled && !ttsSpeaking && !isCurrentlyGenerating()) {
-                startHandsFreeListen({ bargeIn: false });
-            }
-        }, delay);
+            if (handsFreeEnabled && !ttsSpeaking && !isCurrentlyGenerating()) startHandsFreeListen();
+        }, Math.max(delay, micReadyAt - Date.now()));
     }
 
+    document.getElementById("composer")?.addEventListener("submit", () => {
+        stopActiveRecognition();
+        window.formaAbortDictation?.();
+    }, true);
+
     function submitVoiceQuestion(questionText, voiceLang = "") {
+        if (micBlocked()) return;
         const clean = String(questionText || "").trim();
         const msgInput = document.getElementById("messageInput");
         const composer = document.getElementById("composer");
@@ -458,16 +513,10 @@
         composer.requestSubmit();
     }
 
-    if (voiceBtn?.parentElement) {
-        handsFreeBtn = document.createElement("button");
-        handsFreeBtn.type = "button";
-        handsFreeBtn.id = "voiceHandsFreeBtn";
-        handsFreeBtn.className = "voice-handsfree-pill";
-        handsFreeBtn.setAttribute("aria-pressed", "false");
-        handsFreeBtn.innerHTML = `<i class="fa-solid fa-headset" aria-hidden="true"></i><span>${tr("Живой диалог")}</span><span class="voice-lang-tag" title="RU / UA / EN">AUTO</span>`;
+    handsFreeBtn = document.getElementById("voiceHandsFreeBtn");
+    if (handsFreeBtn) {
         syncHandsFreeBtnTooltip();
-        voiceBtn.insertAdjacentElement("afterend", handsFreeBtn);
-
+        handsFreeBtn.insertAdjacentHTML("beforeend", '<span class="voice-lang-tag" title="AUTO / RU / UA / EN">AUTO</span>');
         handsFreeBtn.addEventListener("click", (ev) => {
             const langTag = ev.target.closest(".voice-lang-tag");
             if (langTag && handsFreeEnabled) {
@@ -478,7 +527,7 @@
                 if (pinnedVoiceLang) detectedVoiceLang = pinnedVoiceLang;
                 updateVoiceLangBadge(detectedVoiceLang);
                 if (!ttsSpeaking && !isCurrentlyGenerating()) {
-                    startHandsFreeListen({ bargeIn: false });
+                    startHandsFreeListen();
                 }
                 return;
             }
@@ -491,21 +540,20 @@
                 disableHandsFree();
                 return;
             }
+            window.formaUnlockAudio();
+            window.formaAbortDictation?.();
             handsFreeEnabled = true;
             handsFreeBtn.classList.add("is-active");
             handsFreeBtn.setAttribute("aria-pressed", "true");
             updateVoiceLangBadge(detectedVoiceLang || "");
             window.formaShowToast?.(tr("Живой диалог включён: говорите — я отвечу голосом."));
             if (!isCurrentlyGenerating() && !ttsSpeaking) {
-                startHandsFreeListen({ bargeIn: false });
+                startHandsFreeListen();
             }
         });
 
         voiceBtn.addEventListener("click", () => {
-            if (handsFreeEnabled) {
-                stopActiveRecognition();
-                cancelTts();
-            }
+            if (handsFreeEnabled) stopActiveRecognition();
         });
 
         window.addEventListener("forma:language-changed", () => {
@@ -516,13 +564,15 @@
         });
     }
 
-    function startHandsFreeListen({ bargeIn = false } = {}) {
-        if (!handsFreeEnabled) return;
+    function startHandsFreeListen() {
+        if (!handsFreeEnabled || currentAudio || ttsSpeaking || isCurrentlyGenerating()) return;
+        if (micBlocked()) return scheduleListenRestart(0);
+        if (voiceBtn?.classList.contains("is-listening")) return;
         const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
         const msgInput = document.getElementById("messageInput");
         const composer = document.getElementById("composer");
         if (!SpeechRec || !msgInput || !composer) return;
-        if (!bargeIn && isCurrentlyGenerating()) return;
+
 
         stopActiveRecognition();
         const myEpoch = recEpoch;
@@ -532,14 +582,13 @@
         const listenLang = pinnedVoiceLang || detectedVoiceLang || uiLang;
         rec.lang = voiceLangToBcp47(listenLang);
         rec.interimResults = true;
-        rec.continuous = bargeIn;
+        rec.continuous = false;
 
         let capturedText = "";
-        let bargeInTriggered = !bargeIn;
         let resultOffset = 0;
 
         rec.onresult = (ev) => {
-            if (myEpoch !== recEpoch || !handsFreeEnabled) return;
+            if (myEpoch !== recEpoch || !handsFreeEnabled || micBlocked() || isCurrentlyGenerating()) return;
             let raw = "";
             for (let i = resultOffset; i < ev.results.length; i++) {
                 raw += `${ev.results[i][0].transcript} `;
@@ -547,30 +596,11 @@
             const cur = raw.trim();
             if (!cur) return;
 
-            if (!bargeInTriggered && ttsSpeaking) {
-                if (Date.now() - ttsStartedAt < 280 && cur.split(/\s+/).length <= 1) {
-                    return;
-                }
-                if (isLikelyTtsEcho(cur, ttsText)) {
-                    return;
-                }
-                bargeInTriggered = true;
-                cancelTts();
-            }
-
             if (STOP_VOICE_ONLY_RE.test(cur)) {
                 capturedText = "";
                 msgInput.value = "";
                 msgInput.dispatchEvent(new Event("input"));
-                clearTimeout(submitTimer);
-                submitTimer = setTimeout(() => {
-                    if (myEpoch !== recEpoch || !handsFreeEnabled) return;
-                    resultOffset = ev.results.length;
-                    if (bargeIn) {
-                        stopActiveRecognition();
-                        scheduleListenRestart(180);
-                    }
-                }, 380);
+                resultOffset = ev.results.length;
                 return;
             }
 
@@ -586,17 +616,6 @@
             msgInput.value = capturedText;
             msgInput.dispatchEvent(new Event("input"));
 
-            if (bargeIn) {
-                clearTimeout(submitTimer);
-                const lastRes = ev.results[ev.results.length - 1];
-                const debounceMs = lastRes?.isFinal ? 500 : 950;
-                submitTimer = setTimeout(() => {
-                    if (myEpoch !== recEpoch || !handsFreeEnabled) return;
-                    if (capturedText.length >= 2) {
-                        submitVoiceQuestion(capturedText, pinnedVoiceLang || detectedVoiceLang || listenLang);
-                    }
-                }, debounceMs);
-            }
         };
 
         rec.onerror = (ev) => {
@@ -618,14 +637,9 @@
         rec.onend = () => {
             if (myEpoch !== recEpoch) return;
             activeRec = null;
-            clearTimeout(submitTimer);
-            submitTimer = 0;
             if (!handsFreeEnabled) return;
-            if (ttsSpeaking && bargeIn) {
-                try { startHandsFreeListen({ bargeIn: true }); } catch {}
-                return;
-            }
-            if (bargeInTriggered && capturedText.length >= 2 && !isCurrentlyGenerating()) {
+            if (micBlocked()) return;
+            if (capturedText.length >= 2 && !isCurrentlyGenerating()) {
                 submitVoiceQuestion(capturedText, pinnedVoiceLang || detectedVoiceLang || listenLang);
                 return;
             }
@@ -646,7 +660,7 @@
         }
     }
 
-    let lastSpokenReplyKey = "";
+    const spokenReplies = new WeakSet();
 
     function cleanTextForSpeech(rawText) {
         return String(rawText || "")
@@ -671,49 +685,30 @@
             detectedVoiceLang = detectedReplyLang;
             updateVoiceLangBadge(detectedReplyLang);
         }
-        if (!handsFreeEnabled || !("speechSynthesis" in window)) return;
-        const replyKey = `${ev.detail?.chatId || ""}:${clean.slice(0, 96)}`;
-        if (lastSpokenReplyKey === replyKey) {
-            if (!isEarlyReady) lastSpokenReplyKey = "";
+        if (!handsFreeEnabled) return;
+        const token = ev.detail?.speechToken;
+        if (token && spokenReplies.has(token)) {
+            if (!isEarlyReady && !ttsSpeaking) scheduleListenRestart(180);
             return;
         }
-        lastSpokenReplyKey = replyKey;
-        if (!isEarlyReady) {
-            // Reset key cleanly if reply_ready hadn't started it
-            setTimeout(() => { if (lastSpokenReplyKey === replyKey) lastSpokenReplyKey = ""; }, 2000);
-        }
+        if (token) spokenReplies.add(token);
         stopActiveRecognition();
         cancelTts();
         try {
-            const utter = new SpeechSynthesisUtterance(clean);
             const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
-            applyVoiceProfileToUtterance(utter, clean, pinnedVoiceLang || detectedVoiceLang || uiLang);
             ttsSpeaking = true;
-            ttsText = clean;
-            ttsStartedAt = Date.now();
             const finishPlayback = () => {
                 if (!ttsSpeaking) return;
-                ttsEndedAt = Date.now();
                 ttsSpeaking = false;
-                ttsText = "";
-                ttsStartedAt = 0;
                 stopActiveRecognition();
                 if (handsFreeEnabled && !isCurrentlyGenerating()) {
                     scheduleListenRestart(180);
                 }
             };
-            utter.onend = finishPlayback;
-            utter.onerror = finishPlayback;
-            window.speechSynthesis.speak(utter);
-            setTimeout(() => {
-                if (handsFreeEnabled && ttsSpeaking) {
-                    startHandsFreeListen({ bargeIn: true });
-                }
-            }, 220);
+            window.formaSpeak("live",clean,pinnedVoiceLang || detectedVoiceLang || uiLang,finishPlayback);
         } catch {
             ttsSpeaking = false;
-            ttsText = "";
-            if (handsFreeEnabled) scheduleListenRestart(220);
+            if (handsFreeEnabled) scheduleListenRestart(260);
         }
     }
 
@@ -722,7 +717,6 @@
 
     const recoverVoiceAfterStop = () => {
         if (!handsFreeEnabled) return;
-        lastSpokenReplyKey = "";
         cancelTts();
         stopActiveRecognition();
         lastVoiceSubmitText = "";
@@ -735,25 +729,37 @@
     // 4. `#` File Mention Autocomplete (User chat files + safe workspace files)
     const msgInputEl = document.getElementById("messageInput");
     const hashMenu = document.getElementById("hashFileMenu");
-    let cachedIndex = { chatFiles: [], workspaceFiles: [] };
+    let chatFiles = [];
     let hashFiltered = [];
     let hashActiveIdx = 0;
     let hashRange = null;
     let lastIndexFetch = 0;
 
+    let indexGeneration = 0;
+    function clearAccountState() {
+        indexGeneration++;
+        lastIndexFetch = 0;
+        chatFiles = [];
+        closeHashMenu();
+        hashMenu?.replaceChildren();
+        incognitoBtn?.classList.remove("is-active");
+        incognitoBtn?.setAttribute("aria-pressed", "false");
+    }
+    window.addEventListener("forma:account-logout", clearAccountState);
+    window.addEventListener("forma:account-ready", clearAccountState);
+
     async function refreshFileIndex() {
+        const generation = indexGeneration;
         if (window.formaUser?.isGuest) return;
         const now = Date.now();
-        if (now - lastIndexFetch < 12000 && (cachedIndex.chatFiles.length || cachedIndex.workspaceFiles.length)) return;
+        if (now - lastIndexFetch < 12000 && chatFiles.length) return;
         lastIndexFetch = now;
         try {
             const resp = await fetch("/api/files/index");
             if (!resp.ok) return;
             const data = await resp.json();
-            cachedIndex = {
-                chatFiles: Array.isArray(data.chatFiles) ? data.chatFiles : [],
-                workspaceFiles: Array.isArray(data.workspaceFiles) ? data.workspaceFiles : []
-            };
+            if (generation !== indexGeneration) return;
+            chatFiles = Array.isArray(data.chatFiles) ? data.chatFiles : [];
         } catch {}
     }
 
@@ -772,13 +778,7 @@
         }
         closeHashMenu();
         try {
-            if (entry.source === "workspace") {
-                const resp = await fetch(`/api/files/read?path=${encodeURIComponent(entry.path)}`);
-                if (!resp.ok) throw new Error(tr("Не удалось прочитать файл."));
-                const fileData = await resp.json();
-                const fileObj = new File([fileData.text || ""], fileData.name || entry.name, { type: "text/plain" });
-                window.formaAttachFiles?.([fileObj]);
-            } else if (typeof entry.text === "string" && entry.text) {
+            if (typeof entry.text === "string" && entry.text) {
                 const fileObj = new File([entry.text], entry.name, { type: "text/plain" });
                 window.formaAttachFiles?.([fileObj]);
             } else if (entry.url) {
@@ -795,12 +795,8 @@
     function renderHashMenu(query) {
         if (!hashMenu) return;
         const q = String(query || "").toLowerCase();
-        const combined = [
-            ...cachedIndex.chatFiles.map((f) => ({ ...f, source: "chat", display: f.name, sub: f.kind==="image"?[f.attachedAt&&new Date(f.attachedAt).toLocaleDateString(window.formaGetLang?.()||"ru"),f.size&&new Intl.NumberFormat(window.formaGetLang?.()||"ru",{style:"unit",unit:"kilobyte",maximumFractionDigits:1}).format(f.size/1024)].filter(Boolean).join(" · "):f.chatTitle })),
-            ...cachedIndex.workspaceFiles.map((f) => ({ ...f, source: "workspace", display: f.path, sub: `${Math.max(1, Math.round(f.size / 1024))} KB` }))
-        ];
-        hashFiltered = combined
-            .filter((item) => item.display.toLowerCase().includes(q) || item.name.toLowerCase().includes(q))
+        hashFiltered = chatFiles
+            .filter((item) => item.name.toLowerCase().includes(q))
             .slice(0, 10);
         if (!hashFiltered.length) {
             closeHashMenu();
@@ -814,10 +810,13 @@
             btn.className = "slash-item" + (idx === hashActiveIdx ? " is-active" : "");
             btn.setAttribute("role", "option");
             const codeEl = document.createElement("code");
-            codeEl.textContent = item.source === "workspace" ? item.path : item.name;
+            codeEl.textContent = item.name;
             const metaEl = document.createElement("span");
             metaEl.className = "hash-file-item-meta";
-            metaEl.textContent = item.sub || "";
+            metaEl.textContent = item.kind==="image"
+                ? [item.attachedAt && new Date(item.attachedAt).toLocaleDateString(window.formaGetLang?.()||"ru"),
+                    item.size && new Intl.NumberFormat(window.formaGetLang?.()||"ru",{style:"unit",unit:"kilobyte",maximumFractionDigits:1}).format(item.size/1024)].filter(Boolean).join(" · ")
+                : item.chatTitle || "";
             btn.append(codeEl, metaEl);
             btn.addEventListener("mousedown", (e) => {
                 e.preventDefault();
@@ -891,7 +890,7 @@
         return collected;
     };
 
-    // 6. Interactive Tables (Sort by Column + Search Filter for >=4 rows + Click Cell Copy)
+    // 6. Interactive Tables (Sort by Column + Click Cell Copy)
     function enhanceTableWrap(wrap) {
         if (!wrap || wrap.dataset.v2Enhanced) return;
         const table = wrap.querySelector("table");
@@ -907,7 +906,7 @@
             th.dataset.sortable = "1";
             const arrow = document.createElement("span");
             arrow.className = "table-sort-arrow";
-            th.appendChild(arrow);
+            (th.querySelector(".table-header-label") || th).appendChild(arrow);
             let dir = 0;
             th.addEventListener("click", () => {
                 dir = dir === 1 ? -1 : 1;
@@ -939,24 +938,6 @@
                 window.formaShowToast?.("Скопировано");
             }).catch(() => {});
         });
-
-        const rowsNow = bodyRows();
-        if (rowsNow.length >= 4) {
-            const bar = document.createElement("div");
-            bar.className = "rich-table-toolbar";
-            const fInput = document.createElement("input");
-            fInput.type = "search";
-            fInput.className = "rich-table-filter";
-            fInput.placeholder = tr("Фильтр по таблице…");
-            fInput.addEventListener("input", () => {
-                const q = fInput.value.toLowerCase().trim();
-                bodyRows().forEach((trEl) => {
-                    trEl.hidden = q ? !(trEl.textContent || "").toLowerCase().includes(q) : false;
-                });
-            });
-            bar.appendChild(fInput);
-            wrap.prepend(bar);
-        }
     }
 
     const tableObserver = new MutationObserver(() => {

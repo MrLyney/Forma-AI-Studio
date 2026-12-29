@@ -69,6 +69,7 @@ window.formaUpdatePreferences = async (preferences) => {
 
 function setCurrentUser(user) {
     window.formaUser = user;
+    window.formaPhoto.refresh(user);
     const isGuest = user?.isGuest === true;
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     document.body.classList.toggle("guest-mode", isGuest);
@@ -134,7 +135,7 @@ function showAuth(register = false) {
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
     document.getElementById("accountDialogTitle").textContent = tr(register ? "Создай аккаунт" : "С возвращением");
     document.getElementById("authDescription").textContent = tr(register
-        ? "Аккаунт и данные Forma хранятся локально на этом компьютере."
+        ? "Создайте профиль для сохранения чатов и настроек."
         : "Войдите, чтобы открыть свои диалоги и настройки.");
     accountDialog.setAttribute("aria-labelledby", "accountDialogTitle");
     document.getElementById("accountDialogClose")?.setAttribute("aria-label", tr(register ? "Закрыть окно регистрации" : "Закрыть окно входа"));
@@ -441,6 +442,7 @@ accountMenu.addEventListener("click", async (event) => {
 
 (async () => {
     try {
+        await window.formaSocial();
         const me = await accountRequest("/api/auth/me");
         migrateLegacyLocalData(me.user, me.isOnlyAccount);
         if (!me.user) {
@@ -475,7 +477,7 @@ window.addEventListener("forma:language-changed", () => {
         const tr = window.formaT || ((s) => s);
         document.getElementById("accountDialogTitle").textContent = tr(registering ? "Создай аккаунт" : "С возвращением");
         document.getElementById("authDescription").textContent = tr(registering
-            ? "Аккаунт и данные Forma хранятся локально на этом компьютере."
+            ? "Создайте профиль для сохранения чатов и настроек."
             : "Войдите, чтобы открыть свои диалоги и настройки.");
     }
 });

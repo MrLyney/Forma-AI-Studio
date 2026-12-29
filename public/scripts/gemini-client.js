@@ -152,6 +152,22 @@ const themes = [
 window.formaAccentThemes = themes;
 let chats = [];
 let activeId = null;
+const drafts=draftStore(localStorage,()=>window.formaUser?.id);
+function rememberDraft(){
+    if(incognitoMode)return;
+    const value=input.value;
+    drafts.set(activeId,value);
+    if(activeId){
+        const row=historyList.querySelector('[data-id="'+CSS.escape(activeId)+'"]');
+        row?.classList.toggle("has-draft",Boolean(value.trim()));
+    }
+}
+function restoreDraft(){
+    input.value=incognitoMode?"":drafts.get(activeId);
+    input.dispatchEvent(new Event("input"));
+}
+input.addEventListener("input",rememberDraft);
+miniChat({input,messages,send:sendButton});
 let themeIndex = 0;
 let toastTimer;
 const activeGenerations = new Map();
@@ -237,37 +253,42 @@ function cacheChats() {
 
 let startupMemorySyncKey = "";
 
+let explicitNew=false, historyRequest=0;
+function chooseConversation(list,id,fresh){
+    if(!id&&fresh)return null;
+    return list.some(c=>c.id===id)?id:list[0]?.id||null;
+}
 async function loadChats() {
+    const owner=window.formaUser?.id, request=++historyRequest;
+    const obsolete=()=>owner!==window.formaUser?.id||request!==historyRequest;
+    function restoreHistory(list){
+        if(obsolete())return;
+        const inFlight=new Map(chats.filter(c=>activeGenerations.has(c.id)).map(c=>[c.id,c]));
+        chats=[...inFlight.values(),...list.filter(c=>!inFlight.has(c.id))];
+        document.getElementById("agBootLoader")?.remove();
+        if(incognitoMode||pendingNewChatJob||activeGenerations.has(activeId)){
+            renderHistory();return;
+        }
+        activeId=chooseConversation(chats,activeId,explicitNew||drafts.get(null));
+        renderHistory();
+        if(activeId)openChat(activeId,false);
+        else showWelcome();
+    }
     if (!window.formaUser) return;
     const localChats = readLocalChats();
     try {
         const serverChats = await api("/api/chats");
-        chats = [...serverChats]
-            .filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0)
-            .sort((first, second) =>
-                Number(second.pinned) - Number(first.pinned) ||
-                Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
-            );
-        activeId = chats.some((chat) => chat.id === activeId)
-            ? activeId
-            : chats[0]?.id || null;
+        if(obsolete())return;
+        restoreHistory([...serverChats].filter(c=>c.messages?.length).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updatedAt-a.updatedAt));
         cacheChats();
-        renderHistory();
-        document.getElementById("agBootLoader")?.remove();
-        if (activeId) openChat(activeId, false);
-        else showWelcome();
         const userSyncToken = window.formaUser?.id || "";
         if (!window.formaUser?.isGuest && chats.length > 0 && userSyncToken && startupMemorySyncKey !== userSyncToken) {
             startupMemorySyncKey = userSyncToken;
             rebuildMemoryFromAllChats({ silent: true });
         }
     } catch (error) {
-        chats = localChats.filter((chat) => Array.isArray(chat.messages) && chat.messages.length > 0);
-        activeId = chats.some((chat) => chat.id === activeId) ? activeId : chats[0]?.id || null;
-        renderHistory();
-        document.getElementById("agBootLoader")?.remove();
-        if (activeId) openChat(activeId, false);
-        else showWelcome();
+        if(obsolete())return;
+        restoreHistory(localChats.filter(c=>c.messages?.length));
         showToast("Не удалось загрузить серверную историю: " + error.message);
     }
 }
@@ -297,8 +318,10 @@ function formatStrengthBadge(strength) {
 function renderHistory() {
     historyList.replaceChildren();
     const uniqueChats = [...new Map(chats.filter((chat) => chat?.id).map((chat) => [chat.id, chat])).values()];
+    const order=window.studio71?.order()||[];
     const sortedChats = uniqueChats.sort((first, second) =>
         Number(second.pinned) - Number(first.pinned) ||
+        (order.includes(first.id)?order.indexOf(first.id):Infinity)-(order.includes(second.id)?order.indexOf(second.id):Infinity)||
         Number(second.updatedAt || 0) - Number(first.updatedAt || 0)
     );
     const historyCountEl = document.getElementById("historyCount");
@@ -346,9 +369,11 @@ function renderHistory() {
         openButton.className = "chat-item";
         openButton.dataset.action = "open";
         openButton.dataset.id = chat.id;
+        openButton.classList.toggle("has-draft",Boolean(drafts.get(chat.id).trim()));
         openButton.title = chat.title;
         const icon = document.createElement("i");
         icon.className = "fa-regular fa-message";
+        openButton.classList.toggle("unread71",window.studio71?.unread.has(chat.id)===true);
         const title = document.createElement("span");
         title.className = "chat-title";
         title.textContent = chat.title;
@@ -391,6 +416,7 @@ function renderHistory() {
         deleteButton.innerHTML = '<i class="fa-solid fa-trash-can"></i>';
         actions.append(pinButton, renameButton, deleteButton);
         row.append(openButton, actions);
+        window.studio71?.bindRow(row,chat);
         historyList.appendChild(row);
     }
 
@@ -401,8 +427,7 @@ function showWelcome() {
     activeId = null;
     messages.replaceChildren();
     welcome.hidden = false;
-    input.value = "";
-    input.style.height = "auto";
+    restoreDraft();
     conversation.scrollTop = 0;
     updateHeading();
     syncSendState();
@@ -998,14 +1023,18 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         if (table === root) root = wrap;
         table.replaceWith(wrap);
         wrap.appendChild(table);
-        if (window.FormaDiagrams?.serializeTableToCsv) {
+        const header = table.querySelector("tr:first-child th:last-child");
+        if (header && window.FormaDiagrams?.serializeTableToCsv) {
             const csvBtn = document.createElement("button");
             csvBtn.type = "button";
             csvBtn.className = "table-csv-btn";
             csvBtn.title = "Скачать таблицу как CSV (Excel)";
-            csvBtn.innerHTML = '<i class="fa-solid fa-table"></i><span>CSV</span>';
-            csvBtn.addEventListener("click", () => {
-                const csv = window.FormaDiagrams.serializeTableToCsv(table);
+            csvBtn.innerHTML = '<i class="fa-solid fa-download" aria-hidden="true"></i><span>CSV</span>';
+            csvBtn.addEventListener("click", (event) => {
+                event.stopPropagation();
+                const copy = table.cloneNode(true);
+                copy.querySelectorAll(".table-csv-btn, .table-sort-arrow").forEach(el => el.remove());
+                const csv = window.FormaDiagrams.serializeTableToCsv(copy);
                 const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement("a");
@@ -1014,7 +1043,13 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
             });
-            wrap.appendChild(csvBtn);
+            const group = document.createElement("span");
+            group.className = "table-header-export";
+            const label = document.createElement("span");
+            label.className = "table-header-label";
+            label.append(...header.childNodes);
+            group.append(label, csvBtn);
+            header.appendChild(group);
         }
     });
 
@@ -1091,7 +1126,7 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         canvasBtn.innerHTML = '<i class="fa-solid fa-table-columns"></i> Canvas';
         canvasBtn.addEventListener("click", () => {
             openCodeCanvas({
-                language,
+                button: canvasBtn, language,
                 source: code.textContent,
                 title: `Canvas · ${language.toUpperCase()}`
             });
@@ -1562,6 +1597,28 @@ function createRunnerElements(language, source) {
 function buildRunnerDocument(language, source) {
     const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; object-src 'none';\">";
     const bridge = `<script>(() => {
+        let picking=false,marked,oldOutline;
+        function unmark(){if(marked)marked.style.outline=oldOutline;marked=null}
+        addEventListener("message",e=>{
+            if(e.source!==parent||e.data?.type!=="forma-pick")return;
+            picking=e.data.enabled===true;
+            if(!picking)unmark();
+        });
+        addEventListener("pointerover",e=>{
+            if(!picking||!e.target.style)return;
+            unmark();marked=e.target;oldOutline=marked.style.outline;marked.style.outline="2px solid #648aff";
+        },true);
+        addEventListener("click",e=>{
+            if(!picking||!e.isTrusted)return;
+            e.preventDefault();e.stopImmediatePropagation();picking=false;unmark();
+            const el=e.target.closest("button,a,input,select,textarea,[role=button]")||e.target;
+            const path=[];
+            for(let n=el;n&&n.nodeType===1&&path.length<7;n=n.parentElement){
+                path.unshift(n.localName+(n.id?"#"+CSS.escape(n.id):":nth-child("+(Array.from(n.parentNode.children).indexOf(n)+1)+")"));
+                if(n.id)break;
+            }
+            parent.postMessage({type:"forma-picked",path:path.join(" > ").slice(0,350),label:(el.getAttribute("aria-label")||el.textContent||"").trim().slice(0,65)},"*");
+        },true);
         const report = (...args) => parent.postMessage({
             type: "forma-code-output",
             text: args.map((value) => {
@@ -1891,6 +1948,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
         const icon = document.createElement("i");
         icon.className = "fa-solid fa-user";
         avatar.append(icon);
+        window.formaPhoto.paint(avatar,window.formaUser);
     } else {
         avatar.innerHTML = GEMINI_SPARK_SVG;
     }
@@ -1916,7 +1974,12 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
             replyText: text
         });
     }
-    else if (role === "assistant") body.textContent = text;
+    else if (role === "assistant") {
+        body.textContent = text;
+        if (searchResults?.sources?.length) {
+            linkifyPlainUrlsAndCitations(body, searchResults.sources, {maxInlineCitations:14});
+        }
+    }
     else {
         body.textContent = text;
         if (attachments.length) {
@@ -1967,7 +2030,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
             const voiceBadge = document.createElement("span");
             voiceBadge.className = "message-voice-badge";
             const voiceLabel = typeof window.formaT === "function" ? window.formaT("Введено голосом") : "Введено голосом";
-            voiceBadge.title = voiceLabel;
+            voiceBadge.setAttribute("role", "img");
             voiceBadge.setAttribute("aria-label", voiceLabel);
             voiceBadge.innerHTML = VOICE_WAVE_SVG;
             body.appendChild(voiceBadge);
@@ -2042,6 +2105,7 @@ function renderMessage(role, text, { incomplete = false, chatId = activeId, atta
         const ask=currentChat()?.messages?.[messageIndex-1]?.text || "";
         if(ask) suggestNext(content,chatId,ask,text);
     }
+    if(role==="assistant"&&!incomplete)window.studio71?.enhance(body,searchResults);
     item.append(avatar, content);
     messages.appendChild(item);
 }
@@ -2085,7 +2149,7 @@ function suggestNext(content,chatId,question,answer){
 let activeSpeechBtn = null;
 function stopSpeechSynthesis() {
     try {
-        window.speechSynthesis?.cancel();
+        window.formaStopAudio?.("read");
     } catch {}
     if (activeSpeechBtn) {
         activeSpeechBtn.classList.remove("is-active");
@@ -2222,7 +2286,7 @@ function buildMessageActionsBar({ role, text, chatId, messageIndex, variants, ac
         bar.appendChild(regenBtn);
     }
 
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (typeof window !== "undefined" && ("AudioContext" in window || "speechSynthesis" in window)) {
         const speakBtn = document.createElement("button");
         speakBtn.type = "button";
         speakBtn.className = "message-action-btn";
@@ -2236,21 +2300,12 @@ function buildMessageActionsBar({ role, text, chatId, messageIndex, variants, ac
             const spoken = stripMarkdownForSpeech(text);
             if (!spoken) return;
             stopSpeechSynthesis();
-            const utter = new SpeechSynthesisUtterance(spoken.slice(0, 6000));
-            const langMap = { ru: "ru-RU", uk: "uk-UA", en: "en-US" };
-            const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
-            if (typeof window.formaApplyVoiceProfile === "function") {
-                window.formaApplyVoiceProfile(utter, spoken, uiLang);
-            } else {
-                utter.lang = /[іїєґ]/i.test(spoken) ? "uk-UA" : /[а-яё]/i.test(spoken) ? "ru-RU" : (langMap[uiLang] || "en-US");
-                utter.rate = 1.02;
-            }
             activeSpeechBtn = speakBtn;
             speakBtn.classList.add("is-active");
             speakBtn.innerHTML = '<i class="fa-solid fa-stop"></i><span>Стоп</span>';
-            utter.onend = () => { if (activeSpeechBtn === speakBtn) stopSpeechSynthesis(); };
-            utter.onerror = () => { if (activeSpeechBtn === speakBtn) stopSpeechSynthesis(); };
-            window.speechSynthesis.speak(utter);
+            window.formaSpeak("read",spoken.slice(0,6000),window.formaGetLang?.() || "ru",()=>{
+                if(activeSpeechBtn===speakBtn) stopSpeechSynthesis();
+            });
         });
         bar.appendChild(speakBtn);
     }
@@ -2636,7 +2691,20 @@ function renderPendingAttachments() {
             syncSendState();
         });
         if (file.type.startsWith("image/")) chip.append(openBtn, annotateBtn, remove);
-        else chip.append(openBtn, remove);
+        else if (/\.txt$/i.test(file.name) && !incognitoMode) {
+            const styleBtn = document.createElement("button");
+            styleBtn.type="button";
+            styleBtn.className="style-chip";
+            styleBtn.textContent="Мой стиль";
+            styleBtn.title="Настроить стиль общения по TXT";
+            styleBtn.addEventListener("click",event=>{
+                event.stopPropagation();
+                if(!window.formaStyle.intent(input.value,true)) input.value=("Общайся как я по этой переписке. "+input.value).trim();
+                input.dispatchEvent(new Event("input"));
+                input.focus();
+            });
+            chip.append(openBtn,styleBtn,remove);
+        } else chip.append(openBtn, remove);
         attachmentList.appendChild(chip);
     });
 }
@@ -2667,7 +2735,7 @@ function addPendingAttachments(files) {
             showToast(`Формат файла «${file.name}» не поддерживается.`);
             continue;
         }
-        const maxMb = 100;
+        const maxMb = 8;
         const fileLimit = maxMb * 1024 * 1024;
         if (file.size === 0 || file.size > fileLimit) {
             showToast(`Файл «${file.name}» пуст или превышает ${maxMb} МБ.`);
@@ -2678,8 +2746,8 @@ function addPendingAttachments(files) {
             break;
         }
         const totalBytes = [...pendingAttachments, file].reduce((total, attachment) => total + attachment.size, 0);
-        if (totalBytes > 100 * 1024 * 1024) {
-            showToast("Общий размер вложений превышает 100 МБ.");
+        if (totalBytes > 8 * 1024 * 1024) {
+            showToast("Общий размер вложений превышает 8 МБ.");
             continue;
         }
         pendingAttachments.push(file);
@@ -2719,7 +2787,10 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
     const chat = chats.find((item) => item.id === id);
     if (!chat) return;
     stopSpeechSynthesis();
+    explicitNew=false;
     activeId = chat.id;
+    window.studio71?.read(chat.id);
+    restoreDraft();
     messages.replaceChildren();
     welcome.hidden = chat.messages.length > 0;
     chat.messages.forEach((message, index) => {
@@ -2805,6 +2876,7 @@ function replayWelcomeAnimation() {
 }
 
 async function createChat() {
+    explicitNew=true;
     showWelcome();
     renderHistory();
     syncScrollToBottomButton();
@@ -2866,7 +2938,13 @@ async function confirmDeleteChat() {
     const id = deleteDialog.dataset.chatId;
     if (!id) return;
     try {
+        const owner=window.formaUser?.id;
+        deleteDialog.close();
+        if(!await window.studio71.confirmRemoval(id)||owner!==window.formaUser?.id)return;
         await api("/api/chats/" + encodeURIComponent(id), { method: "DELETE" });
+        if(owner!==window.formaUser?.id)return;
+        drafts.set(id,"");
+        window.studioRevisions?.clear(id);
         chats = chats.filter((item) => item.id !== id);
         if (activeId === id) {
             activeId = [...chats].sort((first, second) => second.updatedAt - first.updatedAt)[0]?.id || null;
@@ -2875,7 +2953,6 @@ async function confirmDeleteChat() {
         }
         cacheChats();
         renderHistory();
-        deleteDialog.close();
     } catch (error) {
         showToast("Не удалось удалить диалог: " + error.message);
     }
@@ -3004,7 +3081,24 @@ async function sendMessage(raw) {
         return;
     }
 
-    const outgoingFiles = [...pendingAttachments];
+    const files = [...pendingAttachments];
+    const txt = files.find(f=>/\.txt$/i.test(f.name));
+    const styleType = window.formaStyle.intent(text,Boolean(txt));
+    let writingStyle;
+    if (styleType) {
+        if (incognitoMode || window.formaUser?.isGuest) return showToast("Стиль можно настроить в обычном чате после входа.");
+        if (files.length && (files.length !== 1 || !txt)) return showToast("Прикрепи один TXT для настройки стиля.");
+        writingStyle = {type:styleType};
+        if (styleType==="learn") {
+            const before=activeId;
+            try {
+                const selection=await window.formaStyle.prepare(txt);
+                if(!selection || activeId!==before || incognitoMode || isChatGenerating(activeId)) return;
+                Object.assign(writingStyle,selection);
+            } catch(err) {return showToast(err.message || "Не удалось прочитать TXT.");}
+        }
+    }
+    const outgoingFiles = writingStyle ? [] : files;
     const isIncogSend = incognitoMode === true;
     const existingChat = currentChat();
     if (isIncogSend && !incognitoChat) {
@@ -3038,14 +3132,14 @@ async function sendMessage(raw) {
     const isVoiceInput = window.formaPendingVoiceInput === true;
     window.formaPendingVoiceInput = false;
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
-    const isCompareActive = document.getElementById("agCompareToggle")?.classList.contains("active") && !window.formaUser?.isGuest && outgoingFiles.length === 0 && Boolean(text);
     const job = {
         chatId: existingChat?.id || "",
         controller: new AbortController(),
+        writingStyle,
         optimisticUserMsg: { role: "user", text: visibleText, attachments: optimisticAttachments, ...(isVoiceInput ? { voiceInput: true } : {}) },
         continuation: false,
-        task: isCompareActive ? "routing" : "thinking",
-        label: isCompareActive ? "Сравниваю две модели параллельно…" : tr("Анализирую запрос…"),
+        task: "thinking",
+        label: writingStyle ? "Анализирую стиль общения…" : tr("Анализирую запрос…"),
         domains: [],
         thoughts: "",
         thoughtDurationMs: 0,
@@ -3054,8 +3148,11 @@ async function sendMessage(raw) {
         routedStrength: ""
     };
 
-    // Instant zero-latency UI update on Enter / submit
-    input.value = "";
+    // Keep unrelated typed text when a suggestion starts a request.
+    if(input.value.trim()===text||!input.value.trim()){
+        input.value = "";
+        rememberDraft();
+    }
     input.style.height = "auto";
     pendingAttachments = [];
     renderPendingAttachments();
@@ -3103,38 +3200,18 @@ async function sendMessage(raw) {
                 chats.unshift({ ...createdChat, title: createdChat.title || visibleText.slice(0, 32) });
             }
             activeGenerations.set(chatId, job);
+            window.studio71?.adopt(job,chatId);
             const stillViewingPendingNew = activeId === null;
             if (stillViewingPendingNew) {
                 activeId = chatId;
+                drafts.set(null,"");
+                rememberDraft();
                 const lastMsgEl = messages.lastElementChild?.previousElementSibling;
                 if (lastMsgEl?.classList?.contains("user")) lastMsgEl.dataset.chatId = chatId;
             }
             cacheChats();
             renderHistory();
             syncSendState();
-        }
-        if (isCompareActive) {
-            const composerState = window.formaComposerState || {};
-            const compareData = await api("/api/chat/compare", {
-                method: "POST",
-                body: JSON.stringify({
-                    chatId,
-                    message: text,
-                    ...(composerState.model && composerState.model !== "auto" ? { modelA: composerState.model } : {})
-                })
-            });
-            activeGenerations.delete(chatId);
-            document.getElementById("typing")?.remove();
-            if (compareData?.chat) {
-                const idx = chats.findIndex((c) => c.id === chatId);
-                if (idx >= 0) chats[idx] = compareData.chat;
-                else chats.unshift(compareData.chat);
-                cacheChats();
-                renderHistory();
-                syncSendState();
-                if (activeId === chatId) openChat(chatId, false, { skipRise: true });
-            }
-            return;
         }
         await requestChat(chatId, { message: text, attachments: encodedAttachments, job, incognito: isIncogSend, optimisticAttachments, voiceInput: isVoiceInput });
     } catch (error) {
@@ -3161,18 +3238,19 @@ async function sendMessage(raw) {
             } else {
                 welcome.hidden = false;
             }
-            pendingAttachments = outgoingFiles;
+            pendingAttachments = files;
             renderPendingAttachments();
-            if (!input.value.trim()) input.value = text;
+            if (!input.value.trim()){ input.value = text; rememberDraft(); }
             input.style.height = "auto";
             input.style.height = input.scrollHeight + "px";
         }
         if (error?.name !== "AbortError") {
             window.dispatchEvent(new CustomEvent("forma:reply-error", { detail: { chatId, message: error?.message || "" } }));
-            showToast("Ошибка");
+            showToast(writingStyle ? error.message : "Ошибка");
         }
     } finally {
         if (pendingNewChatJob === job) pendingNewChatJob = null;
+        window.studio71?.settled(job);
         syncSendState();
         if (activeId === chatId || !chatId) input.focus();
     }
@@ -3200,8 +3278,9 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
         incognitoChat.updatedAt = Date.now();
         if (activeId === "incognito") {
             messages.replaceChildren();
-            for (const item of incognitoChat.messages) {
+            for (const [messageIndex,item] of incognitoChat.messages.entries()) {
                 renderMessage(item.role, item.text, {
+                    messageIndex,
                     chatId: "incognito",
                     incomplete: item.incomplete === true,
                     attachments: item.attachments || [],
@@ -3236,6 +3315,7 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
 async function requestChat(chatId, { message = "", attachments = [], continuation = false, regenerate = false, targetMessageIndex = null, incognito = false, optimisticAttachments = [], voiceInput = false, onStatus, onChunk, job = null } = {}) {
     const previousPhoto=incognito&&!attachments.length&&/картин|изображен|фото|рисуно|морал|в ней|на ней|логотип|духовн|зображен|picture|image|photo|symbolism|screenshot|painting/i.test(message)?incognitoChat?.messages?.slice(-8).reverse().find(m=>m.attachments?.some(a=>a.kind==="image")):null;
     await Promise.all([...variantWrites].filter(([key])=>key.startsWith(chatId+":")).map(([,q])=>q.pending));
+    const speechToken = {};
     const composerState = window.formaComposerState || {};
     const jobState = job || getActiveJob(chatId) || {
         chatId,
@@ -3268,6 +3348,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
             body: JSON.stringify({
                 chatId,
                 message,
+                writingStyle: jobState.writingStyle,
                 attachments,
                 continuation,
                 ...(incognito ? { incognito: true, history: (incognitoChat?.messages || []).slice(-20).map((m) => ({
@@ -3287,7 +3368,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
             })
         });
     } catch (err) {
-        if (err?.name === "AbortError") {
+        if (err?.name === "AbortError" && !jobState.writingStyle) {
             await handleChatAbortStop({
                 chatId,
                 message,
@@ -3412,7 +3493,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                         }
                     }
                     if (eventName === "reply_ready" && typeof payload.reply === "string") {
-                        window.dispatchEvent(new CustomEvent("forma:reply-ready", { detail: { text: payload.reply, chatId, incognito } }));
+                        window.dispatchEvent(new CustomEvent("forma:reply-ready", { detail: { speechToken, text: payload.reply, chatId, incognito } }));
                     }
                     if (eventName === "final") finalData = payload;
                     if (eventName === "error") throw new Error(payload.error || "Ошибка");
@@ -3464,8 +3545,9 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         syncSendState();
         if (activeId === "incognito") {
             messages.replaceChildren();
-            for (const item of incognitoChat.messages) {
+            for (const [messageIndex,item] of incognitoChat.messages.entries()) {
                 renderMessage(item.role, item.text, {
+                    messageIndex,
                     chatId: "incognito",
                     isLastMessage:messageIndex===incognitoChat.messages.length-1,
                     attachments: item.attachments || [],
@@ -3478,8 +3560,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
             }
             setMode(responseData.mode, responseData.model);
         }
-        window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { text: responseData.reply || "", chatId: "incognito", incognito: true } }));
-        window.dispatchEvent(new CustomEvent("forma:usage-updated"));
+        window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { speechToken, text: responseData.reply || "", chatId: "incognito", incognito: true } }));
         return;
     }
     const index = chats.findIndex((chat) => chat.id === chatId);
@@ -3492,9 +3573,8 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         openChat(chatId, false, { preservedFigures, skipRise: true });
         setMode(responseData.mode, responseData.model);
     }
-    window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { text: responseData.reply || "", chatId, incognito: false } }));
-    window.dispatchEvent(new CustomEvent("forma:usage-updated"));
-    if (!continuation && !window.formaUser?.isGuest && !incognito && message) {
+    window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { speechToken, text: responseData.reply || "", chatId, incognito: false } }));
+    if (!responseData.styleControl && !continuation && !window.formaUser?.isGuest && !incognito && message) {
         const currentMemory = localStorage.getItem(scopedStorageKey(memoryKey)) || "";
         fetch("/api/memory/synthesize", {
             method: "POST",
@@ -3601,22 +3681,30 @@ function setMode(mode, model) {
 async function initialize() {
     const user = await window.formaAccountReady;
     if (!user) return;
-    activeId = localStorage.getItem(scopedStorageKey(activeChatKey));
+    activeId = explicitNew ? null : localStorage.getItem(scopedStorageKey(activeChatKey));
     try {
         const health = await api("/api/health");
         setMode(health.mode, user.preferences?.model || health.model);
     } catch {
         document.getElementById("modeLabel").textContent = "Сервер недоступен";
     }
-    await loadChats();
+    if(user.id===window.formaUser?.id&&!historyRequest)await loadChats();
 }
 
 window.addEventListener("forma:account-ready", () => {
+    incognitoChat = null;
+    incognitoMode = false;
+    document.body.classList.remove("incognito-active");
     chats = [];
-    activeId = localStorage.getItem(scopedStorageKey(activeChatKey));
+    activeId = explicitNew ? null : localStorage.getItem(scopedStorageKey(activeChatKey));
     loadChats();
 });
 window.addEventListener("forma:account-logout", () => {
+    incognitoChat = null;
+    incognitoMode = false;
+    document.body.classList.remove("incognito-active");
+    explicitNew=false;
+    input.value="";
     startupMemorySyncKey = "";
     chats = [];
     activeId = null;
@@ -3655,7 +3743,6 @@ const imageDrawerCaption = document.getElementById("agImageDrawerCaption");
 const imageDrawerMeta = document.getElementById("agImageDrawerMeta");
 const imageDrawerArticle = document.getElementById("agImageDrawerArticle");
 const imageDrawerRelated = document.getElementById("agImageDrawerRelated");
-const imageDrawerCopyText = document.getElementById("agImageDrawerCopyText");
 const imageDrawerClose = document.getElementById("agImageDrawerClose");
 const drawerPrevBtn = document.getElementById("agDrawerPrev");
 const drawerNextBtn = document.getElementById("agDrawerNext");
@@ -4171,11 +4258,48 @@ async function runCanvasCode() {
     }
 }
 
-function openCodeCanvas({ language = "html", source = "", title = "Canvas" } = {}) {
+function canvasTarget(button) {
+    const el = button?.closest(".message");
+    const chat = currentChat();
+    const index = Number(el?.dataset.messageIndex);
+    const message = chat?.messages[index];
+    const block = el ? [...el.querySelectorAll(".canvas-code-btn")].indexOf(button) : -1;
+    if (!message || el.dataset.chatId !== chat.id || block < 0) return null;
+    const variant = message.activeVariant || 0;
+    const key = variant + "-" + block;
+    const saved = message.canvasEdits?.[key];
+    return { chatId: chat.id, index, block, variant, key, original: message.text, revision: saved?.revision || 0, code: saved?.code, message };
+}
+
+const canvasSaveLabel = document.getElementById("canvasSaveLabel");
+async function persistCanvas(target, code) {
+    if (!target) throw new Error("Откройте Canvas из готового сообщения.");
+    const {chatId, index, block, variant, original, revision, key} = target;
+    const temporary = chatId === "incognito";
+    const previous=target.code??target.initial;
+    const next = temporary ? revision + 1 : (await api("/api/canvas/save", {
+        method: "POST", body: JSON.stringify({chatId,index,block,variant,original,revision,code})
+    })).revision;
+    window.studioRevisions?.remember(target,previous,revision);
+    target.revision = next;
+    target.code = code;
+    const message = (temporary ? incognitoChat : chats.find(c=>c.id===chatId))?.messages[index];
+    if (message?.text === original || message === target.message) {
+        (message.canvasEdits ||= {})[key] = {code, revision:next};
+        if (!temporary) cacheChats();
+    }
+    if (canvasState.target === target) canvasSaveLabel.textContent = temporary ? "До закрытия чата" : "Сохранено";
+}
+
+function openCodeCanvas({ button, language = "html", source = "", title = "Canvas" } = {}) {
     if (!canvasDrawer) return;
     closeImageSidePanel();
     const lang = String(language || "text").toLowerCase();
-    canvasState = { language: lang, source: String(source || ""), title: title || "Canvas" };
+    const target = canvasTarget(button);
+    if(target)target.initial=String(source||"");
+    canvasState = { target, language: lang, source: target?.code ?? String(source || ""), title: title || "Canvas" };
+    canvasSaveLabel.textContent = target?.revision ? (target.chatId==="incognito" ? "До закрытия чата" : "Сохранено") : "";
+    window.dispatchEvent(new Event("forma:canvas-open"));
     if (canvasDrawerTitle) canvasDrawerTitle.textContent = canvasState.title;
     if (canvasLangBadge) canvasLangBadge.textContent = lang.toUpperCase();
     if (canvasEditor) canvasEditor.value = canvasState.source;
@@ -4189,6 +4313,7 @@ function openCodeCanvas({ language = "html", source = "", title = "Canvas" } = {
 }
 
 function closeCanvasDrawer() {
+    window.dispatchEvent(new Event("forma:canvas-close"));
     if (!canvasDrawer) return;
     document.body.classList.remove("canvas-drawer-open");
     canvasDrawer.setAttribute("aria-hidden", "true");
@@ -4222,7 +4347,20 @@ if (voiceInputBtn) {
         voiceInputBtn.title = active ? "Остановить запись" : "Голосовой ввод";
         voiceInputBtn.innerHTML = `<i class="fa-solid ${active ? "fa-microphone-lines" : "fa-microphone"}"></i>`;
     };
+    window.formaAbortDictation = () => {
+        if (!recognition) return;
+        const old = recognition;
+        recognition = null;
+        old.onresult = old.onend = old.onerror = null;
+        try { old.abort(); } catch { try { old.stop(); } catch {} }
+        setListeningUi(false);
+    };
     voiceInputBtn.addEventListener("click", () => {
+        if (window.formaMicBlocked?.()) {
+            window.formaStopAudio?.();
+            showToast("Озвучка остановлена. Нажмите микрофон ещё раз для записи.");
+            return;
+        }
         if (!SpeechRec) {
             showToast("Голосовой ввод поддерживается в Chrome, Edge и Safari.");
             return;
@@ -4232,18 +4370,20 @@ if (voiceInputBtn) {
             setListeningUi(false);
             return;
         }
-        recognition = new SpeechRec();
+        window.formaAbortDictation();
+        const session = recognition = new SpeechRec();
         const uiLang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
         recognition.lang = uiLang === "en" ? "en-US" : uiLang === "uk" ? "uk-UA" : "ru-RU";
         recognition.interimResults = true;
         recognition.continuous = false;
         baseTextBeforeVoice = input.value ? `${input.value.replace(/\s+$/, "")} ` : "";
         recognition.onresult = (event) => {
+            if (recognition !== session || window.formaMicBlocked?.()) return;
             let transcript = "";
             for (let i = 0; i < event.results.length; i++) {
                 transcript += event.results[i][0].transcript;
             }
-            input.value = `${baseTextBeforeVoice}${transcript.trimStart()}`.slice(0, 4000);
+            input.value = `${baseTextBeforeVoice}${transcript.trimStart()}`.slice(0, 12000);
             if (transcript.trim()) window.formaPendingVoiceInput = true;
             input.dispatchEvent(new Event("input"));
         };
@@ -4258,24 +4398,6 @@ if (voiceInputBtn) {
     });
 }
 attachmentViewer?.addEventListener("close", stopAttachmentViewerMedia);
-imageDrawerCopyText?.addEventListener("click", async () => {
-    const parts = [
-        (imageDrawerCaption?.textContent || "").trim(),
-        (imageDrawerArticle?.innerText || imageDrawerArticle?.textContent || "").trim()
-    ].filter(Boolean);
-    const fullText = parts.join("\n\n");
-    if (!fullText) return;
-    try {
-        await navigator.clipboard.writeText(fullText);
-        imageDrawerCopyText.innerHTML = '<i class="fa-solid fa-check"></i><span>Скопировано</span>';
-        setTimeout(() => {
-            imageDrawerCopyText.innerHTML = '<i class="fa-regular fa-copy"></i><span>Копировать описание</span>';
-        }, 1400);
-    } catch {
-        showToast("Браузер не разрешил копирование.");
-    }
-});
-
 const sidebarCollapseBtn = document.getElementById("sidebarCollapseBtn");
 const sidebarExpandBtn = document.getElementById("sidebarExpandBtn");
 const sidebarResizer = document.getElementById("sidebarResizer");
@@ -4454,6 +4576,8 @@ attachmentInput.addEventListener("change", () => {
     }
     addPendingAttachments(selected);
 });
+// Shared by the conversation and Canvas; line breaks do not change this threshold.
+const pasteAsTextFile = text => text.length >= 6000;
 input.addEventListener("paste", (event) => {
     const clipboardItems = [...(event.clipboardData?.items || [])];
     const pastedImages = clipboardItems
@@ -4471,8 +4595,7 @@ input.addEventListener("paste", (event) => {
         .filter(Boolean);
     if (!pastedImages.length) {
         const pastedText = event.clipboardData?.getData("text/plain") || "";
-        const lineCount = pastedText ? pastedText.split(/\r?\n/).length : 0;
-        if ((pastedText.length >= 1200 || lineCount >= 20) && !window.formaUser?.isGuest) {
+        if (pasteAsTextFile(pastedText) && !window.formaUser?.isGuest) {
             event.preventDefault();
             const count = pendingAttachments.filter((f) => f.name.startsWith("pasted-text-")).length + 1;
             const textFile = new File(
@@ -4481,6 +4604,9 @@ input.addEventListener("paste", (event) => {
                 { type: "text/plain", lastModified: Date.now() }
             );
             addPendingAttachments([textFile]);
+        } else if (input.value.length - (input.selectionEnd-input.selectionStart) + pastedText.length > input.maxLength) {
+            event.preventDefault();
+            showToast("В поле помещается до 12 000 символов. Раздели текст на части.");
         }
         return;
     }
@@ -4564,6 +4690,7 @@ window.formaIncognito = {
         if (incognitoMode) {
             incognitoChat = { id: "incognito", title: "Инкогнито (временный чат)", messages: [], updatedAt: Date.now(), incognito: true };
             activeId = "incognito";
+            restoreDraft();
             messages.replaceChildren();
             welcome.hidden = false;
             updateHeading();
@@ -4591,6 +4718,11 @@ window.formaReplacePendingAttachment = (idx, nextFile) => {
 };
 window.formaRefreshChatsFromServer = () => loadChats();
 window.formaCanvasBridge = {
+    pasteAsTextFile,
+    accept: ALL_FILE_ACCEPT+",.png,.jpg,.jpeg,.jfif,.webp,.gif",
+    encode: encodeAttachment,
+    clearDrop: () => { fileDragDepth = 0; setDropOverlayVisible(false); },
+    persist: persistCanvas,
     getState: () => ({ ...canvasState, editorValue: canvasEditor?.value ?? canvasState.source }),
     setCode: (nextCode, { runPreview = true } = {}) => {
         canvasState.source = String(nextCode ?? "");
@@ -4606,6 +4738,7 @@ input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         if (!isChatGenerating(activeId)) sendMessage(input.value);
+        else window.studio71?.enqueue();
     }
 });
 function syncSendState() {
@@ -4905,6 +5038,8 @@ window.formaClearAllChats = async () => {
     if (window.formaUser && !window.formaUser.isGuest) {
         await api("/api/chats", { method: "DELETE" });
     }
+    for(const chat of chats){drafts.set(chat.id,"");window.studioRevisions?.clear(chat.id)}
+    drafts.set(null,"");
     chats = [];
     activeId = null;
     localStorage.removeItem(scopedStorageKey(chatsKey));

@@ -48,7 +48,7 @@ let voicePreviewPlayingId = "";
 
 function stopVoiceProfilePreview() {
     voicePreviewPlayingId = "";
-    try { window.speechSynthesis?.cancel(); } catch {}
+    window.formaStopAudio?.("preview");
     document.querySelectorAll(".voice-profile-preview-btn.is-playing").forEach((btn) => {
         const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
         btn.classList.remove("is-playing");
@@ -81,7 +81,7 @@ function renderVoiceProfilesGrid() {
 
         card.innerHTML = `
             <div class="voice-profile-head">
-                <div class="voice-profile-avatar">${profile.avatarSvg}</div>
+                <div class="voice-profile-avatar"><img src="/static/voices/${profile.id}.png" width="56" height="56" alt=""></div>
                 <div class="voice-profile-meta">
                     <div class="voice-profile-name-row">
                         <strong></strong>
@@ -118,6 +118,7 @@ function renderVoiceProfilesGrid() {
             selectProfile();
         });
         card.addEventListener("keydown", (ev) => {
+            if (ev.target !== card) return;
             if (ev.key === "Enter" || ev.key === " ") {
                 ev.preventDefault();
                 selectProfile();
@@ -127,35 +128,20 @@ function renderVoiceProfilesGrid() {
         const previewBtn = card.querySelector(".voice-profile-preview-btn");
         previewBtn.addEventListener("click", (ev) => {
             ev.stopPropagation();
-            if (!("speechSynthesis" in window)) return;
             if (voicePreviewPlayingId === profile.id) {
                 stopVoiceProfilePreview();
                 return;
             }
             stopVoiceProfilePreview();
-            selectProfile();
             const sampleText = profile.sample[uiLang] || profile.sample.ru;
-            const utter = new SpeechSynthesisUtterance(sampleText);
-            window.formaApplyVoiceProfile?.(utter, sampleText, uiLang);
             voicePreviewPlayingId = profile.id;
             renderVoiceProfilesGrid();
-            utter.onend = () => {
-                if (voicePreviewPlayingId === profile.id) {
-                    voicePreviewPlayingId = "";
+            window.formaSpeak("preview",sampleText,uiLang,()=>{
+                if(voicePreviewPlayingId===profile.id){
+                    voicePreviewPlayingId="";
                     renderVoiceProfilesGrid();
                 }
-            };
-            utter.onerror = () => {
-                if (voicePreviewPlayingId === profile.id) {
-                    voicePreviewPlayingId = "";
-                    renderVoiceProfilesGrid();
-                }
-            };
-            try {
-                window.speechSynthesis.speak(utter);
-            } catch {
-                stopVoiceProfilePreview();
-            }
+            },profile);
         });
 
         grid.appendChild(card);

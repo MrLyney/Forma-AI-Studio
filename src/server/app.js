@@ -2,6 +2,7 @@ import {collectLabels} from "../services/ui-catalog.js";
 import {interfaceAI} from "../services/interface-ai.js";
 import {visualPolicy,requiresVisualSearch,loadVisualContext} from "../services/vision-context.js";
 import { titleInstruction, titleStream, subjectTitle } from "../services/chat-title.js";
+import { styleInstruction, changeStyle } from "../services/writing-style.js";
 import "dotenv/config";
 import express from "express";
 import { createLlmService, detectSupportedVoiceLang, fallbackTitle } from "../services/llm-service.js";
@@ -1157,6 +1158,10 @@ function parsePreferences(value) {
             webSearchEnabled: parsed.webSearchEnabled !== false,
             researchMode: ["auto", "quick", "extended", "deep"].includes(parsed.researchMode) ? parsed.researchMode : "auto",
             voiceProfile: VOICE_PROFILE_IDS.includes(mappedVoice) ? mappedVoice : "alisa",
+            avatar: typeof parsed.avatar === "string" && /^data:image\/(?:jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]{1,80000}$/.test(parsed.avatar) ? parsed.avatar : "",
+            ...(parsed.writingStyle && typeof parsed.writingStyle.rules === "string" && parsed.writingStyle.rules.trim()
+                ? { writingStyle: { rules: parsed.writingStyle.rules.slice(0, 6000), count: Number(parsed.writingStyle.count) || 0 } }
+                : {}),
             projects: Array.isArray(parsed.projects)
                 ? parsed.projects
                     .filter((p) => p && typeof p.id === "string" && typeof p.name === "string")
@@ -1389,6 +1394,10 @@ function validatePreferences(source) {
     if (source.voiceProfile !== undefined) {
         if (!VOICE_PROFILE_IDS.includes(source.voiceProfile)) return null;
         result.voiceProfile = source.voiceProfile;
+    }
+    if (source.avatar !== undefined) {
+        if (typeof source.avatar !== "string" || (source.avatar !== "" && !/^data:image\/(?:jpeg|png|webp|avif);base64,[A-Za-z0-9+/=]{1,80000}$/.test(source.avatar))) return null;
+        result.avatar = source.avatar;
     }
     if (source.projects !== undefined) {
         if (!Array.isArray(source.projects) || source.projects.length > 20) return null;
@@ -2343,10 +2352,18 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
     const instruction = typeof req.body?.instruction === "string" ? req.body.instruction.trim() : "";
     const code = typeof req.body?.code === "string" ? req.body.code : "";
     const language = typeof req.body?.language === "string" ? req.body.language.trim().slice(0, 32) : "html";
-    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-8) : [];
+    const history = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
     const responseLanguage = ["ru", "uk", "en"].includes(String(req.body?.languageUi || "").toLowerCase())
         ? String(req.body.languageUi).toLowerCase()
         : "ru";
+    const { attachments, error: attachError } = parseChatAttachments(req.body?.attachments);
+    if (attachError) return res.status(400).json({ error: attachError });
+    if (attachments.reduce((n, f) => n + f.size, 0) > 8 * 1024 * 1024) {
+        return res.status(413).json({ error: "Вложения превышают 8 МБ." });
+    }
+    if (attachments.reduce((n, f) => n + (f.kind === "code" ? f.text?.length || 0 : 0), 0) > 220000) {
+        return res.status(413).json({ error: "Слишком много текста во вложениях. Прикрепи до 220 000 символов за один раз." });
+    }
     const rawModelReq = typeof req.body?.model === "string" ? req.body.model.trim() : "";
     const prefModel = req.user.preferences.model || MODEL;
     const requestedModel = rawModelReq === "auto"
@@ -2361,7 +2378,7 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
     }
     const availableModels = requestedModel === "auto" ? await llmService.getCachedAvailableModels() : [];
     const targetStrength = Object.hasOwn(CANVAS_BUDGETS, rawStrength) ? rawStrength : "high";
-    const routing = llmService.selectOptimalResources(`${instruction}\n${code.slice(0, 600)}`, [], availableModels, MODEL, requestedModel, targetStrength, true, {});
+    const routing = llmService.selectOptimalResources(`${instruction}\n${code.slice(0, 600)}`, attachments, availableModels, MODEL, requestedModel, targetStrength, true, {});
     const thinkingBudget = CANVAS_BUDGETS[routing.thinkingStrength] || 8192;
     const candidateModels = llmService.getCandidateQueue({
         autoModel: requestedModel === "auto",
@@ -2371,6 +2388,7 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
     });
     recordGeminiUsageCall(1);
     const result = await llmService.generateCanvasEdit({
+        attachments,
         code,
         language,
         instruction,
@@ -2542,6 +2560,36 @@ app.post("/api/chats/:id/stop", async (req, res) => {
     });
     if (!updatedChat) return res.status(404).json({ error: "Диалог не найден." });
     res.json({ chat: updatedChat });
+});
+
+app.post("/api/canvas/save", async (req, res) => {
+    const { chatId, index, variant, block, revision, original, code } = req.body || {};
+    if (req.user.isGuest || chatId === "incognito" || typeof chatId !== "string" || !UUID_PATTERN.test(chatId) ||
+        ![index, variant, block, revision].every((n) => Number.isSafeInteger(n) && n >= 0) ||
+        typeof code !== "string" || !code.trim() || code.length > 200000 || typeof original !== "string") {
+        return res.status(400).json({ error: "Не удалось сохранить этот блок Canvas." });
+    }
+    let result = null;
+    await updateChats(req.user.id, (chats) => {
+        const chat = chats.find((c) => c.id === chatId);
+        const message = chat?.messages?.[index];
+        if (!message || message.text !== original || (message.activeVariant || 0) !== variant) return null;
+        const key = `${variant}-${block}`;
+        const previous = message.canvasEdits?.[key];
+        if (previous?.code === code) {
+            result = { revision: previous.revision };
+            return chat;
+        }
+        if ((previous?.revision || 0) !== revision) return null;
+        (message.canvasEdits ||= {})[key] = { code, revision: revision + 1 };
+        chat.updatedAt = Date.now();
+        result = { revision: revision + 1 };
+        return chat;
+    });
+    if (!result) {
+        return res.status(409).json({ error: "Код изменился в другом окне. Обновите чат перед сохранением." });
+    }
+    res.json(result);
 });
 
 app.post("/api/voice/transcribe", async (req, res) => {
@@ -2785,6 +2833,49 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
     if (req.user.isGuest && !isContinuation && guestRequestIsRestricted(message)) {
         return res.status(403).json({ error: guestRestrictedReply });
     }
+    if (req.body?.writingStyle && typeof req.body.writingStyle === "object") {
+        try {
+            const payload = await changeStyle({
+                body: req.body,
+                user: req.user,
+                loadChats,
+                updateChats,
+                generate: llmService.interfaceGenerate,
+                model: fallbackModel,
+                signal: req.signal,
+                save: async (profile) => {
+                    if (supabaseStore) {
+                        const existing = await supabaseStore.getUserById(req.user.id);
+                        const prefs = parsePreferences(existing?.preferences);
+                        if (prefs.writingStyle?.rules !== req.user.preferences.writingStyle?.rules) {
+                            const err = new Error("Стиль уже изменён в другом окне.");
+                            err.status = 409;
+                            err.isUserFacing = true;
+                            throw err;
+                        }
+                        if (profile) prefs.writingStyle = profile;
+                        else delete prefs.writingStyle;
+                        await supabaseStore.updateUserPreferences(req.user.id, prefs);
+                    } else {
+                        const existing = authDatabase.prepare("SELECT preferences FROM users WHERE id = ?").get(req.user.id);
+                        const prefs = parsePreferences(existing?.preferences);
+                        if (prefs.writingStyle?.rules !== req.user.preferences.writingStyle?.rules) {
+                            const err = new Error("Стиль уже изменён в другом окне.");
+                            err.status = 409;
+                            err.isUserFacing = true;
+                            throw err;
+                        }
+                        if (profile) prefs.writingStyle = profile;
+                        else delete prefs.writingStyle;
+                        authDatabase.prepare("UPDATE users SET preferences = ? WHERE id = ?").run(JSON.stringify(prefs), req.user.id);
+                    }
+                }
+            });
+            return res.json(payload);
+        } catch (styleErr) {
+            return res.status(styleErr.status || 400).json({ error: styleErr.isUserFacing ? styleErr.message : "Не удалось обновить стиль." });
+        }
+    }
     let requestModel = fallbackModel;
     try {
         await writeQueue;
@@ -3021,7 +3112,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 : "";
             let requestSystemPrompt = req.user.isGuest
                 ? `${contextualSystemPrompt}\n\nОГРАНИЧЕННЫЙ ГОСТЕВОЙ РЕЖИМ: отвечай только обычным связным текстом для непринуждённого диалога. Не создавай и не выдавай код, таблицы, списки, Markdown-разметку, JSON, схемы, инструкции по шагам, документы, файлы или другие структурированные материалы. Не используй заголовки, маркеры, нумерацию, обратные кавычки или программные примеры. Если пользователь просит что-либо из этого, коротко скажи, что эта функция доступна после входа в аккаунт. Правила о генерации кода, перечисленные выше, для гостевого режима не применяются.${searchRequest ? "\n\nДля этого запроса используй найденное в досье и Google Search, если он доступен. Дай краткое изложение найденного простым текстом и укажи URL источников без списков и Markdown." : ""}`
-                : contextualSystemPrompt + searchInstructions;
+                : contextualSystemPrompt + searchInstructions + (!isIncognito ? styleInstruction(preferences.writingStyle) : "");
             if(hasImages){
                 requestSystemPrompt+="\n"+visualPolicy;
                 if(!attachments.length && history.at(-1)?.role==="model")history.pop();
@@ -3956,7 +4047,7 @@ const page = `<!doctype html>
 <meta name="theme-color" content="#0a0a0a">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20">
 <title>Forma AI Studio</title>
 <link rel="stylesheet" href="/vendor/fontawesome/css/all.min.css">
 <link rel="stylesheet" href="/vendor/highlight/styles/github-dark.min.css">
@@ -4060,7 +4151,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="ag-heading-pill" id="chatHeading">Новый диалог</div>
                 <div class="crumb">Studio / <strong>Новый диалог</strong></div>
             </div>
-            <div class="top-right"><div class="ag-usage-wrap" id="agUsageWrap"><button class="ag-usage-btn" id="agUsageBtn" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="agUsagePopover" title="Проверить минутный и дневной лимит API"><svg class="ag-usage-mini-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle class="ag-ring-track" cx="10" cy="10" r="7" fill="none" stroke-width="2.4"/><circle class="ag-ring-fill" id="agUsageBtnRing" cx="10" cy="10" r="7" fill="none" stroke-width="2.4" stroke-dasharray="43.98" stroke-dashoffset="0" transform="rotate(-90 10 10)"/></svg><span id="agUsageBtnText">Лимиты</span></button><div class="ag-usage-popover" id="agUsagePopover" role="dialog" aria-label="Лимиты API" hidden><div class="ag-usage-cap" id="agUsageCap">Usage</div><div class="ag-usage-head"><strong id="agUsageProviderTitle">Gemini Models</strong><span class="ag-usage-keys-pill" id="agUsageKeysPill">3 ключа</span></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageDailyLabel">Дневной лимит</span><span class="ag-usage-row-sub" id="agUsageDailyReset">Сброс через 24ч 0м</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageDailyPct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageDailyRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div><div class="ag-usage-row"><div class="ag-usage-row-left"><span class="ag-usage-row-title" id="agUsageMinuteLabel">Минутный лимит</span><span class="ag-usage-row-sub" id="agUsageMinuteReset">Сброс через 60с</span></div><div class="ag-usage-row-right"><span class="ag-usage-pct" id="agUsageMinutePct">100% осталось</span><svg class="ag-usage-ring" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle class="ag-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="2.5"/><circle class="ag-ring-fill" id="agUsageMinuteRing" cx="12" cy="12" r="9" fill="none" stroke-width="2.5" stroke-dasharray="56.55" stroke-dashoffset="0" transform="rotate(-90 12 12)"/></svg></div></div></div></div></div>
+            <div class="top-right"><button id="miniChat" type="button" title="Открыть мини-чат" aria-label="Открыть мини-чат" aria-pressed="false"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1.3" fill="currentColor"/></svg></button></div>
         </header>
         <section class="chat-area">
             <div class="conversation" id="conversation" aria-live="polite">
@@ -4095,7 +4186,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 </section>
                 <div class="messages" id="messages"></div>
             </div>
-            <div class="composer-wrap"><button class="scroll-to-bottom-btn" id="scrollToBottomButton" type="button" aria-label="Прокрутить к последнему сообщению" title="В конец диалога" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-arrow-down"></i></button><form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="4000" placeholder="Опиши задачу, вставь код или задай вопрос" aria-label="Сообщение"></textarea><div class="attachment-list" id="attachmentList" hidden></div><div class="composer-tools"><div class="composer-left-tools">
+            <div class="composer-wrap"><button class="scroll-to-bottom-btn" id="scrollToBottomButton" type="button" aria-label="Прокрутить к последнему сообщению" title="В конец диалога" aria-hidden="true" tabindex="-1"><i class="fa-solid fa-arrow-down"></i></button><form class="composer" id="composer"><textarea id="messageInput" rows="1" maxlength="12000" placeholder="Опиши задачу, вставь код или задай вопрос" aria-label="Сообщение"></textarea><div class="attachment-list" id="attachmentList" hidden></div><div class="composer-tools"><div class="composer-left-tools">
                 <div class="attachment-picker account-feature"><button class="attach-button" id="attachButton" type="button" title="Прикрепить файл или изображение" aria-label="Прикрепить файл или изображение" aria-haspopup="menu" aria-expanded="false" aria-controls="attachmentMenu"><i class="fa-solid fa-paperclip"></i></button><div class="attachment-menu" id="attachmentMenu" role="menu" aria-label="Тип вложения" hidden><button type="button" class="attachment-menu-option" id="attachFileOption" role="menuitem"><i class="fa-solid fa-file-code"></i><span>Файл</span></button><button type="button" class="attachment-menu-option" id="attachImageOption" role="menuitem"><i class="fa-regular fa-image"></i><span>Изображение</span></button></div></div><button class="attach-button voice-input-btn" id="voiceInputBtn" type="button" title="Голосовой ввод" aria-label="Голосовой ввод" aria-pressed="false"><i class="fa-solid fa-microphone"></i></button><input id="attachmentInput" type="file" accept=".py,.pyw,.pyi,.c,.h,.cc,.cpp,.cxx,.hpp,.hxx,.hh,.cs,.fs,.vb,.java,.kt,.kts,.scala,.groovy,.rs,.go,.rb,.erb,.php,.phtml,.js,.mjs,.cjs,.jsx,.ts,.tsx,.mts,.cts,.html,.htm,.xhtml,.css,.scss,.sass,.less,.json,.jsonc,.json5,.jsonl,.ndjson,.md,.mdx,.rst,.txt,.log,.csv,.tsv,.sql,.sqlite,.sh,.bash,.zsh,.fish,.ps1,.bat,.cmd,.yml,.yaml,.xml,.svg,.toml,.ini,.cfg,.conf,.properties,.env,.swift,.dart,.vue,.svelte,.astro,.prisma,.graphql,.gql,.proto,.tf,.tfvars,.hcl,.lua,.r,.rmd,.jl,.pl,.ex,.exs,.erl,.hs,.clj,.zig,.nim,.srt,.vtt,.tex,.bib,.ics,.eml,.pdf,.docx,.xlsx,.pptx,.odt,.ods,.odp,.epub,.rtf,.ipynb" multiple hidden>
                 <div class="ag-dropdown" id="agModelDropdown">
                     <button class="ag-tool-pill ag-model-pill" id="agModelButton" type="button" data-ag-trigger aria-expanded="false" aria-haspopup="menu" title="Модель и уровень мышления">
@@ -4133,10 +4224,17 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     </div>
                 </div>
                 <button class="ag-tool-pill active" id="agThinkingToggle" type="button" aria-pressed="true" title="Показывать ход рассуждений модели"><i class="fa-solid fa-brain"></i><span>Мышление</span></button>
-                <button class="ag-tool-pill account-feature" id="agCompareToggle" type="button" aria-pressed="false" title="Сравнить ответы 2 моделей рядом"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="12" y1="4" x2="12" y2="20"/></svg><span>Сравнить</span></button>
                 <div class="slash-menu" id="slashCommandMenu" role="listbox" aria-label="Слэш-команды и шаблоны" hidden></div>
-                <div class="slash-menu hash-file-menu" id="hashFileMenu" role="listbox" aria-label="Файлы проекта и диалогов" hidden></div>
-                </div><div class="composer-right-tools"><button class="send" id="sendButton" type="submit" title="Отправить" aria-label="Отправить"><i class="fa-solid fa-arrow-up"></i></button></div></div></form><p class="footnote"><span id="agFootnoteDisclaimer">Forma может ошибаться. Проверяйте важную информацию.</span><span id="modeLabel" hidden></span></p></div>
+                <div class="slash-menu hash-file-menu" id="hashFileMenu" role="listbox" aria-label="Прикреплённые файлы" hidden></div>
+                </div><div class="composer-right-tools">
+                    <button class="voice-handsfree-btn" id="voiceHandsFreeBtn" type="button" aria-pressed="false" aria-label="Живой диалог" title="Живой голосовой диалог (авто-отправка и озвучивание)">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M3 15v-3a9 9 0 0 1 18 0v3"/>
+                            <rect x="3" y="12" width="5" height="9" rx="2"/>
+                            <rect x="16" y="12" width="5" height="9" rx="2"/>
+                        </svg>
+                    </button>
+                    <button class="send" id="sendButton" type="submit" title="Отправить" aria-label="Отправить"><i class="fa-solid fa-arrow-up"></i></button></div></div></form><p class="footnote"><span id="agFootnoteDisclaimer">Forma может ошибаться. Проверяйте важную информацию.</span><span id="modeLabel" hidden></span></p></div>
         </section>
     </main>
     <aside class="ag-image-drawer" id="agImageDrawer" aria-hidden="true" aria-labelledby="agImageDrawerTitle">
@@ -4162,9 +4260,6 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
             <div class="ag-drawer-article" id="agImageDrawerArticle"></div>
             <section class="ag-drawer-related" id="agImageDrawerRelated" hidden></section>
         </div>
-        <footer class="ag-image-drawer-foot">
-            <button type="button" class="settings-action-btn" id="agImageDrawerCopyText"><i class="fa-regular fa-copy"></i><span>Копировать описание</span></button>
-        </footer>
     </aside>
     <aside class="ag-image-drawer ag-canvas-drawer" id="agCanvasDrawer" aria-hidden="true" aria-labelledby="agCanvasDrawerTitle" hidden>
         <div class="canvas-resizer" id="agCanvasResizer" role="separator" aria-orientation="vertical" aria-label="Изменить ширину Canvas" title="Потяните, чтобы изменить ширину (двойной клик — сброс)"></div>
@@ -4172,6 +4267,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
             <div class="ag-canvas-title-wrap">
                 <h2 id="agCanvasDrawerTitle" class="ag-image-drawer-title">Canvas</h2>
                 <span class="ag-canvas-lang-badge" id="agCanvasLangBadge">HTML</span>
+                <small id="canvasSaveLabel" role="status" style="font-size:11px;color:var(--muted)"></small>
             </div>
             <div class="ag-canvas-tabs" role="tablist" aria-label="Режим Canvas">
                 <button type="button" class="ag-canvas-tab is-active" id="agCanvasTabPreview" role="tab" aria-selected="true"><i class="fa-solid fa-eye"></i><span>Превью</span></button>
@@ -4209,12 +4305,17 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     <strong>Ассистент Canvas</strong>
                     <button type="button" class="ag-canvas-ai-close" id="agCanvasAiClose" aria-label="Скрыть ассистента" title="Скрыть"><i class="fa-solid fa-xmark"></i></button>
                 </div>
-                <div class="ag-canvas-ai-messages" id="agCanvasAiMessages">
-                    <p class="ag-canvas-ai-empty"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <strong>Воплотите свои мысли в коде</strong></p>
+                <div class="ag-canvas-ai-messages" id="agCanvasAiMessages" role="log" aria-live="polite">
+                    <div class="ag-canvas-ai-empty"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> <strong>Воплотите свои мысли в коде</strong></div>
                 </div>
                 <form class="ag-canvas-ai-form" id="agCanvasAiForm">
-                    <textarea id="agCanvasAiInput" rows="1" maxlength="1500" placeholder="Опишите правку кода…"></textarea>
-                    <button type="submit" class="ag-canvas-ai-send" id="agCanvasAiSend" title="Применить правку" aria-label="Применить правку"><i class="fa-solid fa-arrow-up"></i></button>
+                    <div id="canvasFiles" hidden></div>
+                    <textarea id="agCanvasAiInput" rows="1" maxlength="12000" placeholder="Опиши правку…" aria-label="Запрос в Canvas"></textarea>
+                    <div class="canvas-controls">
+                        <input type="file" id="canvasPicker" multiple hidden>
+                        <button type="button" id="canvasAttach" title="Прикрепить файлы" aria-label="Прикрепить файлы"><i class="fa-solid fa-paperclip"></i></button>
+                        <button type="submit" class="ag-canvas-ai-send" id="agCanvasAiSend" aria-label="Отправить" title="Отправить" disabled><i class="fa-solid fa-arrow-up"></i></button>
+                    </div>
                 </form>
             </aside>
         </div>
@@ -4234,6 +4335,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
         <section id="authView">
             <h1 id="accountDialogTitle">С возвращением</h1>
             <p class="account-description" id="authDescription">Войдите, чтобы открыть свои диалоги и настройки.</p>
+            <div id="socialButtons" hidden></div>
             <form id="loginForm" class="account-form" autocomplete="on">
                 <label>Электронная почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
                 <label>Пароль<div class="password-field"><input name="password" type="password" autocomplete="current-password" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" title="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
@@ -4489,6 +4591,10 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     </div>
                     <div class="settings-theme-grid" id="settingsAccentGrid"></div>
                 </div>
+                <div class="settings-card s72-reading">
+                    <label>Размер текста <select id="readingSize"><option value="14">14 px</option><option value="">Обычный</option><option value="17">17 px</option><option value="19">19 px</option></select></label>
+                    <label>Компактные сообщения <input type="checkbox" id="readingDense"></label>
+                </div>
             </section>
             <section class="settings-view" data-view="voice">
                 <div class="settings-card">
@@ -4505,6 +4611,12 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <div class="account-panel-section">
                     <h3 class="account-section-heading" id="accountInfoHeading">Информация об учётной записи</h3>
                     <div class="account-flat-list">
+                        <div class="account-flat-row" id="photoRow">
+                            <span class="account-flat-label">Аватар</span><span class="account-avatar"><i class="fa-solid fa-user"></i></span>
+                            <div><input id="avatarFile" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden>
+                            <button class="account-edit-btn" type="button" id="photoPick">Выбрать</button>
+                            <button class="account-edit-btn" type="button" id="photoDelete" hidden>Убрать</button></div>
+                        </div>
                         <div class="account-flat-row">
                             <span class="account-flat-label" id="accountSetNameTitle">Имя пользователя</span>
                             <span class="account-flat-value" id="accountCurrentNameValue">—</span>
@@ -4561,7 +4673,7 @@ function currentChat(){return chats.find((chat)=>chat.id===activeId)}
 function updateHeading(){heading.textContent=currentChat()?.title||"НОВЫЙ ДИАЛОГ"}
 function renderHistory(){historyList.replaceChildren();const sorted=[...chats].sort((a,b)=>b.updatedAt-a.updatedAt);document.getElementById("historyCount").textContent=String(sorted.length);if(!sorted.length){const empty=document.createElement("p");empty.className="history-empty";empty.textContent="Твои диалоги будут появляться здесь.";historyList.appendChild(empty);return}for(const chat of sorted){const button=document.createElement("button");button.type="button";button.className="chat-item"+(chat.id===activeId?" active":"");button.dataset.id=chat.id;const icon=document.createElement("i");icon.className="fa-regular fa-message";const title=document.createElement("span");title.className="chat-title";title.textContent=chat.title;button.append(icon,title);historyList.appendChild(button)}}
 function toast(text){document.querySelector(".toast")?.remove();const item=document.createElement("div");item.className="toast";item.textContent=text;document.body.appendChild(item);clearTimeout(toastTimer);toastTimer=setTimeout(()=>item.remove(),3000)}
-function renderMarkdown(target,text){target.innerHTML=DOMPurify.sanitize(marked.parse(text));target.querySelectorAll("blockquote").forEach((quote)=>quote.classList.add("quote-card"));target.querySelectorAll("pre").forEach((pre)=>{const code=pre.querySelector("code");if(!code)return;const match=code.className.match(/language-([\\w#+.-]+)/);const language=match?match[1]:"code";if(match&&hljs.getLanguage(language))hljs.highlightElement(code);else if(!match)hljs.highlightElement(code);const card=document.createElement("section");card.className="code-card";const bar=document.createElement("div");bar.className="code-head";const label=document.createElement("span");label.textContent=language.toUpperCase();const copy=document.createElement("button");copy.type="button";copy.title="Копировать код";copy.setAttribute("aria-label","Копировать код");const icon=document.createElement("i");icon.className="fa-regular fa-copy";copy.append(icon,document.createTextNode(" Копировать"));copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(code.textContent);copy.innerHTML="<i class=\\\"fa-solid fa-check\\\"></i> Скопировано";setTimeout(()=>{copy.replaceChildren(icon,document.createTextNode(" Копировать"))},1500)}catch{toast("Браузер не разрешил копирование.")}});bar.append(label,copy);pre.replaceWith(card);card.append(bar,pre)})}
+function renderMarkdown(target,text){target.innerHTML=DOMPurify.sanitize(marked.parse(text));target.querySelectorAll("blockquote").forEach((quote)=>quote.classList.add("quote-card"));target.querySelectorAll("pre").forEach((pre)=>{const code=pre.querySelector("code");if(!code)return;const match=code.className.match(/language-([\\w#+.-]+)/);const language=match?match[1]:"code";if(match&&hljs.getLanguage(language))hljs.highlightElement(code);else if(!match)hljs.highlightElement(code);const card=document.createElement("section");card.className="code-card";const bar=document.createElement("div");bar.className="code-head";const label=document.createElement("span");label.textContent=language.toUpperCase();const copy=document.createElement("button");copy.type="button";copy.title="Копировать код";copy.setAttribute("aria-label","Копировать код");const icon=document.createElement("i");icon.className="fa-regular fa-copy";copy.append(icon,document.createTextNode(" Копировать"));copy.addEventListener("click",async()=>{try{await navigator.clipboard.writeText(code.textContent);copy.innerHTML="<i class=\\"fa-solid fa-check\\"></i> Скопировано";setTimeout(()=>{copy.replaceChildren(icon,document.createTextNode(" Копировать"))},1500)}catch{toast("Браузер не разрешил копирование.")}});bar.append(label,copy);pre.replaceWith(card);card.append(bar,pre)})}
 function renderMessage(chatId,role,text,save=true){const chat=chats.find((item)=>item.id===chatId);if(!chat)return;if(save){if(role==="user"&&!chat.messages.length){chat.title=text.replace(/\\s+/g," ").trim().slice(0,42)||"Новый диалог"}chat.messages.push({role,text});chat.updatedAt=Date.now();persist()}if(activeId!==chatId)return;welcome.hidden=true;const item=document.createElement("article");item.className="message "+role;const avatar=document.createElement("span");avatar.className="avatar";const icon=document.createElement("i");icon.className=role==="user"?"fa-solid fa-user":"fa-solid fa-wand-magic-sparkles";avatar.append(icon);const content=document.createElement("div");content.className="message-content";const meta=document.createElement("p");meta.className="message-meta";meta.textContent=role==="user"?"ТЫ":"GEMINI";const body=document.createElement("div");body.className="message-text";if(role==="assistant")renderMarkdown(body,text);else body.textContent=text;content.append(meta,body);item.append(avatar,content);messages.append(item);conversation.scrollTop=conversation.scrollHeight}
 function openChat(id,focus=true){const chat=chats.find((item)=>item.id===id);if(!chat)return;activeId=id;messages.replaceChildren();welcome.hidden=chat.messages.length>0;for(const message of chat.messages)renderMessage(id,message.role,message.text,false);persist();conversation.scrollTop=conversation.scrollHeight;if(focus)input.focus()}
 function newChat(){if(!currentChat()||currentChat().messages.length){const chat={id:crypto.randomUUID?.()||String(Date.now()),title:"Новый диалог",messages:[],updatedAt:Date.now()};chats.unshift(chat);activeId=chat.id;persist()}messages.replaceChildren();welcome.hidden=false;input.value="";input.style.height="auto";conversation.scrollTop=0;updateHeading();input.focus()}
@@ -4629,18 +4741,25 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
         <p class="account-settings-msg is-error" id="accountActionError" hidden></p>
     </div>
 </dialog>
-<script src="/static/scripts/settings.js?v=27" defer></script>
+<script src="/static/scripts/settings.js?v=31" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
-<script src="/static/scripts/accounts.js?v=8" defer></script>
-<script src="/static/scripts/diagrams.js?v=2" defer></script>
-<script src="/static/scripts/gemini-client.js?v=83" defer></script>
+<link rel="stylesheet" href="/static/styles/workspace70.css?v=1">
+<script src="/static/scripts/mini-chat.js?v=1" defer></script>
+<script src="/static/scripts/profile70.js?v=1" defer></script>
+<script src="/static/scripts/accounts.js?v=70" defer></script>
+<script src="/static/scripts/diagrams.js?v=4" defer></script>
+<script src="/static/scripts/writing-style.js?v=1" defer></script>
+<script src="/static/scripts/gemini-client.js?v=86" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=62" defer></script>
-<script src="/static/scripts/workspace-tools.js?v=3" defer></script>
-<script src="/static/scripts/ui-controls.js?v=83" defer></script>
+<script src="/static/scripts/workspace-tools.js?v=4" defer></script>
+<script src="/static/scripts/ui-controls.js?v=85" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=83" defer></script>
 <script src="/static/scripts/interface-effects.js?v=63" defer></script>
 <script src="/static/scripts/i18n.js?v=83" defer></script>
-<script type="module" src="/static/scripts/forma-3d.js?v=6" defer></script>
+<script type="module" src="/static/scripts/forma-3d.js?v=7" defer></script>
+<link rel="stylesheet" href="/static/styles/studio.css?v=72">
+<script src="/static/scripts/studio.js?v=72" defer></script>
+<script src="/static/scripts/revisions.js?v=71" defer></script>
 </body>
 </html>`;
 

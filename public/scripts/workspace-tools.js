@@ -75,20 +75,6 @@
         }
     ];
 
-    // 1. Compare Mode Toggle
-    const compareToggle = document.getElementById("agCompareToggle");
-    compareToggle?.addEventListener("click", () => {
-        if (window.formaUser?.isGuest) {
-            const msg = "Сравнение двух моделей доступно после входа в аккаунт.";
-            window.formaShowToast?.(window.formaT ? window.formaT(msg) : msg);
-            window.dispatchEvent(new CustomEvent("forma:require-account"));
-            return;
-        }
-        const next = !compareToggle.classList.contains("active");
-        compareToggle.classList.toggle("active", next);
-        compareToggle.setAttribute("aria-pressed", String(next));
-    });
-
     // 2. Ctrl+K / Cmd+K focuses the single unified sidebar search input
     document.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {

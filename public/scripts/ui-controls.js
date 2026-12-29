@@ -275,6 +275,12 @@
                 selectModel(m.id, m.name, true);
                 closeAllDropdowns();
             });
+            const sub=btn.querySelector("small");
+            if(m.id!=="auto"){
+                btn.querySelector("strong").textContent=m.id.replace(/^gemini-/i,"Gemini ").replace(/-flash-lite/i," Flash Lite").replace(/-flash/i," Flash").replace(/-pro/i," Pro");
+                sub.textContent=/lite/i.test(m.id)?"Короткие вопросы и повседневные задачи":/flash/i.test(m.id)?"Анализ, код и работа с файлами":"Сложные задачи и подробный разбор";
+                btn.title=m.id;
+            }
             modelList.appendChild(btn);
         });
         const active = withAuto.find((m) => m.id === composerState.model) || withAuto[0];
@@ -964,146 +970,6 @@
         if (event.key === "Escape" && !ctxMenu.hidden) closeContextMenu();
     });
     window.addEventListener("blur", closeContextMenu);
+    window.addEventListener("forma:language-changed", closeContextMenu);
     window.addEventListener("scroll", closeContextMenu, true);
-
-    // API Usage Limits Popover (Minute / Daily quotas matching reference UI)
-    const usageWrap = document.getElementById("agUsageWrap");
-    const usageBtn = document.getElementById("agUsageBtn");
-    const usagePopover = document.getElementById("agUsagePopover");
-    const usageBtnRing = document.getElementById("agUsageBtnRing");
-    const usageKeysPill = document.getElementById("agUsageKeysPill");
-    const usageDailyPct = document.getElementById("agUsageDailyPct");
-    const usageDailyReset = document.getElementById("agUsageDailyReset");
-    const usageDailyRing = document.getElementById("agUsageDailyRing");
-    const usageMinutePct = document.getElementById("agUsageMinutePct");
-    const usageMinuteReset = document.getElementById("agUsageMinuteReset");
-    const usageMinuteRing = document.getElementById("agUsageMinuteRing");
-    let usageSnapshot = null;
-    let usageTimer = 0;
-
-    function formatResetCountdown(secTotal, lang = "ru") {
-        const s = Math.max(0, Math.round(Number(secTotal) || 0));
-        const units = lang === "en"
-            ? { d: "d", h: "h", m: "m", s: "s" }
-            : lang === "uk"
-                ? { d: "д", h: "г", m: "хв", s: "с" }
-                : { d: "д", h: "ч", m: "м", s: "с" };
-        if (s >= 86400) {
-            const d = Math.floor(s / 86400);
-            const h = Math.floor((s % 86400) / 3600);
-            return `${d}${units.d} ${h}${units.h}`;
-        }
-        if (s >= 3600) {
-            const h = Math.floor(s / 3600);
-            const m = Math.floor((s % 3600) / 60);
-            return `${h}${units.h} ${m}${units.m}`;
-        }
-        if (s >= 60) {
-            const m = Math.floor(s / 60);
-            const sec = s % 60;
-            return `${m}${units.m} ${sec}${units.s}`;
-        }
-        return `${s}${units.s}`;
-    }
-
-    function applyRingProgress(circleEl, pct, circumference) {
-        if (!circleEl) return;
-        const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
-        const offset = circumference * (1 - clamped / 100);
-        circleEl.style.strokeDasharray = String(circumference);
-        circleEl.style.strokeDashoffset = String(offset.toFixed(2));
-        circleEl.classList.toggle("is-warn", clamped <= 35 && clamped > 15);
-        circleEl.classList.toggle("is-low", clamped <= 15);
-    }
-
-    function renderUsageSnapshot(data) {
-        if (!data) return;
-        const elapsedSec = Math.max(0, Math.floor((Date.now() - (data.updatedAt || Date.now())) / 1000));
-        const minPct = data.minute?.remainingPct ?? 100;
-        const dayPct = data.daily?.remainingPct ?? 100;
-        const minReset = Math.max(0, (data.minute?.resetInSec ?? 60) - elapsedSec);
-        const dayReset = Math.max(0, (data.daily?.resetInSec ?? 86400) - elapsedSec);
-
-        const lang = typeof window.formaGetLang === "function" ? window.formaGetLang() : (document.documentElement.lang || "ru");
-        const isEn = lang === "en";
-        const isUk = lang === "uk";
-        const leftWord = isEn ? "left" : isUk ? "залишилось" : "осталось";
-        const resetPrefix = isEn ? "Resets in " : isUk ? "Скидання через " : "Сброс через ";
-
-        const btnTextEl = document.getElementById("agUsageBtnText");
-        const capEl = document.getElementById("agUsageCap");
-        const dailyLabelEl = document.getElementById("agUsageDailyLabel");
-        const minuteLabelEl = document.getElementById("agUsageMinuteLabel");
-        if (btnTextEl) btnTextEl.textContent = isEn ? "Limits" : isUk ? "Ліміти" : "Лимиты";
-        if (capEl) capEl.textContent = isEn ? "Usage · Beta" : isUk ? "Використання · Бета" : "Использование · Бета";
-        if (dailyLabelEl) dailyLabelEl.textContent = isEn ? "Daily limit" : isUk ? "Денний ліміт" : "Дневной лимит";
-        if (minuteLabelEl) minuteLabelEl.textContent = isEn ? "Minute limit" : isUk ? "Хвилинний ліміт" : "Минутный лимит";
-
-        if (usageKeysPill) {
-            const n = Number(data.keyCount || 1);
-            usageKeysPill.textContent = isEn
-                ? `${n} ${n === 1 ? "key" : "keys"}`
-                : isUk
-                    ? `${n} ${n === 1 ? "ключ" : n < 5 ? "ключі" : "ключів"}`
-                    : `${n} ${n === 1 ? "ключ" : n < 5 ? "ключа" : "ключей"}`;
-        }
-        if (usageDailyPct) usageDailyPct.textContent = `${dayPct}% ${leftWord}`;
-        if (usageMinutePct) usageMinutePct.textContent = `${minPct}% ${leftWord}`;
-        if (usageDailyReset) usageDailyReset.textContent = `${resetPrefix}${formatResetCountdown(dayReset, lang)}`;
-        if (usageMinuteReset) usageMinuteReset.textContent = `${resetPrefix}${formatResetCountdown(minReset, lang)}`;
-
-        applyRingProgress(usageDailyRing, dayPct, 56.55);
-        applyRingProgress(usageMinuteRing, minPct, 56.55);
-        applyRingProgress(usageBtnRing, Math.min(minPct, dayPct), 43.98);
-    }
-
-    async function refreshUsageLimits() {
-        try {
-            const res = await fetch("/api/limits");
-            if (!res.ok) return;
-            const json = await res.json();
-            usageSnapshot = { ...json, updatedAt: Date.now() };
-            renderUsageSnapshot(usageSnapshot);
-        } catch {}
-    }
-
-    function setUsagePopoverOpen(open) {
-        if (!usagePopover || !usageBtn) return;
-        usagePopover.hidden = !open;
-        usageBtn.setAttribute("aria-expanded", String(open));
-        if (usageTimer) {
-            clearInterval(usageTimer);
-            usageTimer = 0;
-        }
-        if (open) {
-            refreshUsageLimits();
-            usageTimer = setInterval(() => {
-                if (usageSnapshot) renderUsageSnapshot(usageSnapshot);
-            }, 1000);
-        }
-    }
-
-    usageBtn?.addEventListener("click", (event) => {
-        event.stopPropagation();
-        setUsagePopoverOpen(Boolean(usagePopover?.hidden));
-    });
-
-    document.addEventListener("click", (event) => {
-        if (usagePopover && !usagePopover.hidden && usageWrap && !usageWrap.contains(event.target)) {
-            setUsagePopoverOpen(false);
-        }
-    });
-
-    document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" && usagePopover && !usagePopover.hidden) {
-            setUsagePopoverOpen(false);
-        }
-    });
-
-    window.addEventListener("forma:usage-updated", refreshUsageLimits);
-    window.addEventListener("forma:language-changed", () => { if (usageSnapshot) renderUsageSnapshot(usageSnapshot); });
-    window.addEventListener("forma:lang-changed", () => { if (usageSnapshot) renderUsageSnapshot(usageSnapshot); });
-
-    // Initial background sync for the mini top-right ring
-    refreshUsageLimits();
 })();

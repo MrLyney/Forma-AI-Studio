@@ -1417,7 +1417,8 @@ test("39. v1.8.0 workspace tools: share links, projects/prompts prefs, folderId,
             const homeRes = await fetch(`${baseUrl}/`);
             assert.match(homeRes.headers.get("permissions-policy") || "", /microphone=\(self\)/);
             const html = await homeRes.text();
-            assert.match(html, /id="agCompareToggle"/);
+            assert.match(html, /id="voiceHandsFreeBtn"/);
+            assert.match(html, /id="miniChat"/);
             assert.match(html, /id="sidebarSearchKbd"/);
             assert.match(html, /id="slashCommandMenu"/);
             assert.match(html, /id="agFootnoteDisclaimer"/);
@@ -1426,7 +1427,12 @@ test("39. v1.8.0 workspace tools: share links, projects/prompts prefs, folderId,
             assert.doesNotMatch(html, /id="agProjectStrip"/);
             assert.doesNotMatch(html, /id="agShareChatBtn"/);
             assert.doesNotMatch(html, /id="agExportChatBtn"/);
+            assert.doesNotMatch(html, /id="agCompareToggle"/);
             assert.match(html, /workspace-tools\.js/);
+            assert.match(html, /studio\.js/);
+            assert.match(html, /studio\.css/);
+            assert.match(html, /writing-style\.js/);
+            assert.match(html, /revisions\.js/);
         } finally {
             server?.closeAllConnections?.();
             if (server) await new Promise((r) => server.close(r));
@@ -1655,8 +1661,8 @@ test("42. Cancel deduplication, server disconnect guard, and voice barge-in/canc
     assert.match(clientSrc, /async function handleChatAbortStop/);
     assert.match(clientSrc, /forma:reply-aborted/);
     assert.match(clientSrc, /forma:reply-error/);
-    assert.match(voiceSrc, /isLikelyTtsEcho/);
-    assert.match(voiceSrc, /bargeIn:\s*true/);
+    assert.match(voiceSrc, /micBlocked/);
+    assert.match(voiceSrc, /cancelTts/);
     assert.match(voiceSrc, /recoverVoiceAfterStop/);
 
     const { applyStopToChatMessages } = await import("../src/server/app.js");
@@ -1817,7 +1823,7 @@ test("45. 6 natural human AI voice profiles (3F/3M) and Incognito 3D emblem + cl
         assert.match(voiceSrc, new RegExp(`id:\\s*"${id}"`));
     }
     assert.match(voiceSrc, /selectNaturalBrowserVoice/);
-    assert.match(voiceSrc, /formaApplyVoiceProfile/);
+    assert.match(voiceSrc, /formaGetActiveVoiceProfile/);
     assert.match(settingsSrc, /renderVoiceProfilesGrid/);
     assert.match(cssSrc, /\.settings-voice-grid/);
     assert.match(cssSrc, /\.voice-profile-avatar/);
@@ -1905,7 +1911,7 @@ test("46. Minimal Canvas layout (no split/refine/footer/tier badge), active chat
     assert.match(themeCss, /body\.canvas-drawer-open:not\(\.sidebar-collapsed\)\s+\.app\s*\{[^}]*var\(--ag-canvas-w/);
     assert.match(v2Css, /\.ag-canvas-drawer\s*\{[^}]*width:\s*100%/);
     assert.doesNotMatch(llmSrc, /userFacingGeminiError/);
-    assert.match(canvasAiSrc, /model:\s*activeModel/);
+    assert.match(canvasAiSrc, /model:\s*window\.formaComposerState\?\.model/);
 
     const { createLlmService } = await import("../src/services/llm-service.js");
     let usedModel = "";
@@ -1990,7 +1996,7 @@ test("47. Surgical Canvas search/replace patches preserve untouched lines and ex
     const llmSrc = await readFile(resolvePath("src/services/llm-service.js"), "utf8");
     assert.match(canvasAiSrc, /diff-hunk-sep/);
     assert.match(canvasAiSrc, /formatSingleLineCode/);
-    assert.match(canvasAiSrc, /chatContext/);
+    assert.match(canvasAiSrc, /attachments/);
     assert.match(llmSrc, /DEEP INTENT & (?:CONSTRAINTS|SMART IMPROVISATION)/);
     assert.match(llmSrc, /thinkingBudget:\s*resolvedBudget/);
 });

@@ -1026,6 +1026,7 @@ RULES:
     }
 
     async function generateCanvasEdit({
+        attachments = [],
         code = "",
         language = "html",
         instruction = "",
@@ -1105,6 +1106,13 @@ NEVER minify code onto a single line. Write clean, readable, indented multi-line
         const candidates = rawList.filter((m, idx, arr) => m && arr.indexOf(m) === idx && !unavailableModels.has(m) && !isModelCoolingDown(m));
         if (!candidates.length) candidates.push(model || defaultModel);
 
+        const attachmentParts = [];
+        for (const file of Array.isArray(attachments) ? attachments : []) {
+            attachmentParts.push({ text: "Reference file: " + JSON.stringify(file.name) });
+            if (file.kind === "image" && file.data) attachmentParts.push({ inlineData: { mimeType: file.mimeType, data: file.data } });
+            else if (file.kind === "pdf" && file.rawData) attachmentParts.push({ inlineData: { mimeType: "application/pdf", data: file.rawData } });
+            else attachmentParts.push({ text: file.text || "(empty)" });
+        }
         const resolvedBudget = Number.isFinite(thinkingBudget) ? Math.max(0, Math.min(16384, thinkingBudget)) : 8192;
         let lastErr = null;
         for (const candidateModel of candidates) {
@@ -1137,10 +1145,12 @@ NEVER minify code onto a single line. Write clean, readable, indented multi-line
             try {
                 const brief = isGemma ? null : await canvasBrief(
                     opts=>runWithKeyPool(c=>c.models.generateContent({...opts,model:candidateModel})),
-                    [{text:promptText}],langName);
+                    [...attachmentParts, {text:promptText}],langName);
                 if(brief?.mode==="clarify" && brief.question)return {explanation:brief.question,updatedCode:""};
-                const task=promptText+"\n"+canvasReportRules+"\nBrief: "+JSON.stringify(brief);
-                const response = await invokeCandidate(task);
+                const taskParts = attachmentParts.length
+                    ? [{ role: "user", parts: [...attachmentParts, { text: promptText + "\n" + canvasReportRules + "\nBrief: " + JSON.stringify(brief) }] }]
+                    : promptText + "\n" + canvasReportRules + "\nBrief: " + JSON.stringify(brief);
+                const response = await invokeCandidate(taskParts);
                 const parsed = parseCanvasResponse(response?.text || "");
                 if (!parsed) continue;
                 let updatedCode = "";
