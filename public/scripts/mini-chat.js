@@ -15,8 +15,11 @@ function miniChat({input,messages,send}){
     const pip=window.documentPictureInPicture;
     const close=()=>{if(win&&!win.closed)win.close()};
     const tr=s=>window.formaT?.(s)||s;
-    const ARROW_SVG='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
-    const STOP_SVG='<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="2"/></svg>';
+    const ARROW_SVG='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>';
+    const STOP_SVG='<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5"/></svg>';
+    const ICON_SEARCH='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>';
+    const ICON_CODE='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>';
+    const ICON_SPARK='<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5C12.35 7.45 16.55 11.65 21.5 12C16.55 12.35 12.35 16.55 12 21.5C11.65 16.55 7.45 12.35 2.5 12C7.45 11.65 11.65 7.45 12 2.5Z"/></svg>';
     async function open(auto=false){
         if(!window.formaUser||win&&!win.closed)return;
         if(auto&&(!pip||window.formaIncognito?.isActive()||!document.hidden))return;
@@ -29,13 +32,22 @@ function miniChat({input,messages,send}){
             const doc=w.document;
             doc.title="Forma";
             doc.documentElement.lang=document.documentElement.lang;
-            doc.body.innerHTML='<main aria-live="polite"></main><form><textarea rows="1" maxlength="12000"></textarea><button type="submit"></button></form>';
+            doc.body.innerHTML='<header class="mini-head"><span class="mini-head-dot" aria-hidden="true"></span><span class="mini-head-title"></span></header><main aria-live="polite"></main><form><textarea rows="1" maxlength="12000"></textarea><button type="submit"></button></form>';
             const css=doc.createElement("link");
-            css.rel="stylesheet";css.href=new URL("/static/styles/mini.css?v=2",location.href).href;
+            css.rel="stylesheet";css.href=new URL("/static/styles/mini.css?v=3",location.href).href;
             doc.head.append(css);
-            const area=doc.querySelector("main"),box=doc.querySelector("textarea"),btn=doc.querySelector("button");
+            const headEl=doc.querySelector(".mini-head"),headTitle=doc.querySelector(".mini-head-title"),area=doc.querySelector("main"),box=doc.querySelector("textarea"),btn=doc.querySelector("button");
             box.placeholder=tr("Сообщение");
             box.setAttribute("aria-label",box.placeholder);
+            function syncTitle(){
+                const rawHeading=document.getElementById("chatHeading")?.textContent?.trim();
+                const titleText=window.formaIncognito?.isActive?.()
+                    ? tr("Инкогнито (временный чат)")
+                    : (rawHeading || tr("Новый диалог"));
+                if(headTitle && headTitle.textContent!==titleText) headTitle.textContent=titleText;
+                if(headTitle) headTitle.title=titleText;
+                if(headEl) headEl.classList.toggle("is-busy",send.classList.contains("is-stop"));
+            }
             function resizeBox(){
                 if(!box.value){
                     box.style.height="";
@@ -50,6 +62,7 @@ function miniChat({input,messages,send}){
             }
             function sync(){
                 doc.documentElement.dataset.theme=document.documentElement.dataset.theme||"dark";
+                syncTitle();
                 if(box.value!==input.value)box.value=input.value;
                 resizeBox();
                 btn.disabled=send.disabled;
@@ -115,12 +128,69 @@ function miniChat({input,messages,send}){
                         sp.textContent=labelText;
                         rb.append(sp);
                         rb.title=labelText;
-                        rb.onclick=()=>{item.click();render()};
+                        rb.onclick=()=>{item.click();render(true)};
                         recent.append(rb);
                     }
                     if(recent.childElementCount)boxEl.append(recent);
                 }
                 return boxEl;
+            }
+            function renderTypingRow(row,node){
+                node.className="assistant mini-status-wrap";
+                const isSearch=row.classList.contains("thinking-search");
+                const isCode=row.classList.contains("thinking-code");
+                const kind=isSearch?"search":isCode?"code":"thinking";
+                const labelText=row.querySelector(".task-label")?.textContent?.trim()||tr("Думаю…");
+                const favSrcs=[...row.querySelectorAll(".ag-search-favicons img")].map(img=>img.getAttribute("src")).filter(Boolean).slice(0,4);
+                const favSig=kind+"|"+labelText+"|"+favSrcs.join(",");
+                let pill=node.querySelector(".mini-status-pill");
+                if(!pill||pill.dataset.sig!==favSig){
+                    pill=doc.createElement("div");
+                    pill.className="mini-status-pill is-"+kind;
+                    pill.dataset.sig=favSig;
+                    const iconBox=doc.createElement("span");
+                    iconBox.className="mini-status-icon";
+                    iconBox.innerHTML=isSearch?ICON_SEARCH:isCode?ICON_CODE:ICON_SPARK;
+                    const labelEl=doc.createElement("span");
+                    labelEl.className="mini-status-label";
+                    labelEl.textContent=labelText;
+                    pill.append(iconBox,labelEl);
+                    if(isSearch&&favSrcs.length){
+                        const strip=doc.createElement("span");
+                        strip.className="mini-favicons";
+                        favSrcs.forEach((src,idx)=>{
+                            const img=doc.createElement("img");
+                            img.className="mini-favicon";
+                            img.style.setProperty("--i",String(idx));
+                            img.alt="";
+                            img.referrerPolicy="no-referrer";
+                            img.src=src;
+                            img.onerror=()=>{img.style.display="none"};
+                            strip.append(img);
+                        });
+                        pill.append(strip);
+                    }
+                    const trail=doc.createElement("span");
+                    trail.className="mini-trail";
+                    trail.innerHTML="<i></i><i></i><i></i>";
+                    pill.append(trail);
+                    const prevPreview=node.querySelector(".mini-live-preview");
+                    node.replaceChildren(pill);
+                    if(prevPreview)node.append(prevPreview);
+                }
+                const liveEl=row.querySelector(".live-response-preview");
+                const liveText=liveEl&&!liveEl.hidden?liveEl.innerText.trim():"";
+                let preview=node.querySelector(".mini-live-preview");
+                if(liveText){
+                    if(!preview){
+                        preview=doc.createElement("div");
+                        preview.className="mini-live-preview";
+                        node.append(preview);
+                    }
+                    if(preview.textContent!==liveText)preview.textContent=liveText;
+                }else{
+                    preview?.remove();
+                }
             }
             function render(forceWelcome=false){
                 const end=area.scrollHeight-area.scrollTop-area.clientHeight<55;
@@ -137,8 +207,12 @@ function miniChat({input,messages,send}){
                     let node=area.children[i];
                     if(!node){node=doc.createElement("article");area.append(node)}
                     node.source=row;
+                    if(row.id==="typing"||row.querySelector(".task-status")){
+                        renderTypingRow(row,node);
+                        return;
+                    }
                     node.className=row.classList.contains("user")?"user":"assistant";
-                    const content=[...row.querySelectorAll(".message-text")].map(el=>el.innerText).join("\n").trim()||row.querySelector(".task-label")?.textContent||"…";
+                    const content=[...row.querySelectorAll(".message-text")].map(el=>el.innerText).join("\n").trim()||"…";
                     if(node.textContent!==content)node.textContent=content;
                 });
                 while(area.children.length>rows.length)area.lastChild.remove();
@@ -150,23 +224,26 @@ function miniChat({input,messages,send}){
             doc.querySelector("form").onsubmit=e=>{e.preventDefault();send.click();sync();box.focus()};
             box.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!send.disabled&&!send.classList.contains("is-stop"))btn.click()}};
             const observer=new MutationObserver(()=>render(false));
-            observer.observe(messages,{childList:true,subtree:true,characterData:true});
+            observer.observe(messages,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["hidden","class"]});
             observer.observe(send,{attributes:true});
             observer.observe(document.documentElement,{attributeFilter:["data-theme"]});
-            const refreshIfEmpty=()=>{if(!messages.querySelector(".message"))render(true)};
+            const headingEl=document.getElementById("chatHeading");
+            const titleObserver=headingEl?new MutationObserver(syncTitle):null;
+            titleObserver?.observe(headingEl,{childList:true,characterData:true,subtree:true});
+            const refreshIfEmpty=()=>{syncTitle();if(!messages.querySelector(".message"))render(true)};
             for(const ev of ["forma:chats-updated","forma:account-ready","forma:incognito-changed","forma:language-changed"]){
                 window.addEventListener(ev,refreshIfEmpty);
             }
             input.addEventListener("input",sync);
             trigger.setAttribute("aria-pressed","true");
             w.addEventListener("pagehide",()=>{
-                observer.disconnect();input.removeEventListener("input",sync);
+                observer.disconnect();titleObserver?.disconnect();input.removeEventListener("input",sync);
                 for(const ev of ["forma:chats-updated","forma:account-ready","forma:incognito-changed","forma:language-changed"]){
                     window.removeEventListener(ev,refreshIfEmpty);
                 }
                 if(win===w){win=null;trigger.setAttribute("aria-pressed","false")}
             },{once:true});
-            render();box.focus();
+            render(true);box.focus();
         }catch{if(!auto)showToast("Браузер заблокировал мини-окно. Разрешите всплывающие окна для Forma.")}
     }
     trigger.onclick=()=>win&&!win.closed?close():open();

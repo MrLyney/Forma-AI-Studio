@@ -28,8 +28,8 @@ export const RESEARCH_MODE_CONFIG = {
         label: "Quick Search",
         maxAdditionalCycles: 0,
         maxPages: 4,
-        maxParallel: 3,
-        maxDurationMs: 14_000,
+        maxParallel: 4,
+        maxDurationMs: 7_500,
         maxExcerptChars: 2400,
         maxApiCalls: 2
     },
@@ -38,10 +38,10 @@ export const RESEARCH_MODE_CONFIG = {
         label: "Extended Search",
         maxAdditionalCycles: 1,
         maxPages: 6,
-        maxParallel: 4,
-        maxDurationMs: 18_000,
+        maxParallel: 5,
+        maxDurationMs: 11_000,
         maxExcerptChars: 3200,
-        maxApiCalls: 4
+        maxApiCalls: 3
     },
     deep: {
         mode: "deep",
@@ -49,9 +49,9 @@ export const RESEARCH_MODE_CONFIG = {
         maxAdditionalCycles: 3,
         maxPages: 20,
         maxParallel: 4,
-        maxDurationMs: 48_000,
+        maxDurationMs: 18_000,
         maxExcerptChars: 3800,
-        maxApiCalls: 6
+        maxApiCalls: 4
     }
 };
 
@@ -223,7 +223,8 @@ export async function runDeepResearch(query, {
     userId = "anonymous",
     rateLimiter = defaultResearchRateLimiter,
     searchRunner = runUniversalSearchPass,
-    onProgress = null
+    onProgress = null,
+    signal = null
 } = {}) {
     const cleanQuery = String(query || "").trim();
     const rate = rateLimiter.checkAndConsume(userId);
@@ -249,8 +250,8 @@ export async function runDeepResearch(query, {
             mode: "deep",
             label: "Deep Research",
             maxAdditionalCycles: 1,
-            maxPages: Math.min(20, decomposedQuestions.length * 2 + 2),
-            maxDurationMs: Math.min(35_000, 12_000 + decomposedQuestions.length * 1600)
+            maxPages: Math.min(16, decomposedQuestions.length * 2 + 2),
+            maxDurationMs: Math.min(22_000, 9_000 + decomposedQuestions.length * 1000)
         }
         : selectResearchMode(effectiveQuery, requestedMode, { shoppingSearch });
     const citations = registry || new CitationRegistry();
@@ -282,10 +283,10 @@ export async function runDeepResearch(query, {
         ? [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...decomposedQuestions])].slice(0, 14)
         : [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...buildCleanSearchQueries(effectiveQuery)])].slice(0, 4);
     let subTopics = isMultiQuestion ? [...decomposedQuestions] : [];
-    if (!isMultiQuestion && llmService?.planResearchQueries && apiCallsUsed < cfg.maxApiCalls) {
+    if (!isMultiQuestion && !signal?.aborted && llmService?.planResearchQueries && apiCallsUsed < cfg.maxApiCalls) {
         apiCallsUsed++;
         try {
-            const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode });
+            const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode, signal, timeoutMs: 5000 });
             if (Array.isArray(plan?.queries) && plan.queries.length) {
                 plannedQueries = [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...plan.queries])].slice(0, cfg.mode === "deep" ? 4 : 3);
             }
@@ -371,11 +372,21 @@ export async function runDeepResearch(query, {
         });
 
         await runWithConcurrencyPool(unopened, cfg.maxParallel, async (source) => {
-            if (Date.now() - startedAt > cfg.maxDurationMs) return;
+            if (signal?.aborted || Date.now() - startedAt > cfg.maxDurationMs) return;
             pagesOpenedCount++;
-            const page = await browserEngine.openUrl(source.url, {
-                query: effectiveQuery,
-                maxExcerptChars: cfg.maxExcerptChars
+            const remainingBudget = Math.max(1500, cfg.maxDurationMs - (Date.now() - startedAt));
+            const openTimeoutMs = Math.min(6500, remainingBudget);
+            let openTimer = null;
+            const page = await Promise.race([
+                browserEngine.openUrl(source.url, {
+                    query: effectiveQuery,
+                    maxExcerptChars: cfg.maxExcerptChars
+                }),
+                new Promise((resolve) => {
+                    openTimer = setTimeout(() => resolve({ ok: false }), openTimeoutMs);
+                })
+            ]).finally(() => {
+                if (openTimer) clearTimeout(openTimer);
             });
             if (!page?.ok) return;
             citations.addSource({
@@ -457,17 +468,18 @@ export async function runDeepResearch(query, {
     const totalExcerptCharsNow = () => citations.entries.reduce((acc, e) => acc + ((e.pageExcerpt || e.snippet || "").length), 0);
     const maxCyclesWithFallback = Math.min(3, Math.max(cfg.maxAdditionalCycles, 2));
     for (let cycle = 0; cycle < maxCyclesWithFallback; cycle++) {
-        if (Date.now() - startedAt > cfg.maxDurationMs - 3000) break;
+        if (signal?.aborted || Date.now() - startedAt > Math.round(cfg.maxDurationMs * 0.72)) break;
         const openedCount = citations.entries.filter((e) => e.opened).length;
         const distinctClusters = new Set(citations.entries.map((e) => e.syndicationClusterId)).size;
-        const sparseEvidence = openedCount < 3 || totalExcerptCharsNow() < 1500 || distinctClusters < 2;
+        const sparseEvidence = openedCount < 2 || totalExcerptCharsNow() < 1500 || distinctClusters < 2;
+        if (openedCount >= 2 && totalExcerptCharsNow() >= 2200 && distinctClusters >= 2 && cfg.mode !== "deep") break;
         if (isMultiQuestion && openedCount >= decomposedQuestions.length && citations.entries.length >= decomposedQuestions.length) break;
         if (cycle >= cfg.maxAdditionalCycles && !sparseEvidence) break;
-        if (pagesOpenedCount >= cfg.maxPages && openedCount >= 6) break;
+        if (pagesOpenedCount >= cfg.maxPages && openedCount >= 5) break;
 
         let followUpQueries = [];
 
-        if (llmService?.identifyResearchGaps && apiCallsUsed < cfg.maxApiCalls && citations.entries.length > 0) {
+        if (llmService?.identifyResearchGaps && apiCallsUsed < cfg.maxApiCalls && citations.entries.length > 0 && (Date.now() - startedAt < cfg.maxDurationMs * 0.6)) {
             apiCallsUsed++;
             try {
                 const gapResult = await llmService.identifyResearchGaps(
@@ -477,7 +489,7 @@ export async function runDeepResearch(query, {
                         domain: s.domain,
                         excerpt: (s.pageExcerpt || s.snippet || "").slice(0, 450)
                     })),
-                    { cycle, maxQueries: 2 }
+                    { cycle, maxQueries: 2, signal, timeoutMs: 4500 }
                 );
                 if (gapResult?.sufficient && openedCount >= 3 && distinctClusters >= 2 && totalExcerptCharsNow() >= 1500) {
                     break;

@@ -237,13 +237,23 @@ export function createLlmService({
     client = null,
     clients = null
 } = {}) {
+    const composeAbortSignal = (signal = null, timeoutMs = 0) => {
+        const parts = [];
+        if (signal && typeof AbortSignal !== "undefined") parts.push(signal);
+        if (timeoutMs > 0 && typeof AbortSignal?.timeout === "function") parts.push(AbortSignal.timeout(timeoutMs));
+        if (!parts.length) return undefined;
+        if (parts.length === 1) return parts[0];
+        if (typeof AbortSignal?.any === "function") return AbortSignal.any(parts);
+        return parts[0];
+    };
+
     const pool = Array.isArray(clients) && clients.length
         ? clients.map((c, idx) => ({ index: idx, client: c, cooldownUntil: 0 }))
         : client
             ? [{ index: 0, client, cooldownUntil: 0 }]
             : collectGeminiApiKeys({ apiKey, apiKeys }).map((key, idx) => ({
                 index: idx,
-                client: new GoogleGenAI({ apiKey: key }),
+                client: new GoogleGenAI({ apiKey: key, httpOptions: { timeout: 22_000 } }),
                 cooldownUntil: 0
             }));
     const ai = pool[0]?.client || null;
@@ -280,11 +290,16 @@ export function createLlmService({
         return [...healthy, ...cooling];
     }
 
-    async function runWithKeyPool(fn) {
+    async function runWithKeyPool(fn, { signal = null } = {}) {
         if (!pool.length) throw new Error("LLM service is not configured.");
         const ordered = pickOrderedSlots();
         let lastError = null;
         for (const slot of ordered) {
+            if (signal?.aborted) {
+                const abortErr = new Error("Aborted");
+                abortErr.name = "AbortError";
+                throw abortErr;
+            }
             try {
                 const res = await fn(slot.client, slot);
                 slot.cooldownUntil = 0;
@@ -292,6 +307,9 @@ export function createLlmService({
                 return res;
             } catch (err) {
                 lastError = err;
+                if (signal?.aborted || err?.name === "AbortError") {
+                    throw err;
+                }
                 const msg = `${err?.status || ""} ${err?.code || ""} ${err?.message || ""}`;
                 if (!isKeyRateOrTransientError(err) || ordered.length === 1) {
                     throw err;
@@ -570,7 +588,8 @@ export function createLlmService({
         useUrlContext = false,
         functionDeclarations = null,
         temperature = 0.75,
-        maxOutputTokens = 8192
+        maxOutputTokens = 8192,
+        signal = null
     }) {
         if (!pool.length) throw new Error("LLM service is not configured.");
         const serverTools = [];
@@ -589,10 +608,11 @@ export function createLlmService({
                 systemInstruction,
                 temperature,
                 maxOutputTokens,
+                ...(signal ? { abortSignal: signal } : {}),
                 ...(tools.length ? { tools } : {}),
                 ...(thinkingConfig ? { thinkingConfig } : {})
             }
-        }));
+        }), { signal });
     }
 
     async function decideSearchNeed(message, recentHistory = [], { hasImages = false } = {}) {
@@ -622,9 +642,10 @@ ${historySnippet ? `Контекст:\n${historySnippet}\n` : ""}Запрос: "
         }
     }
 
-    async function planResearchQueries(message, recentHistory = [], { mode = "quick" } = {}) {
+    async function planResearchQueries(message, recentHistory = [], { mode = "quick", signal = null, timeoutMs = 5500 } = {}) {
         if (!ai) return null;
         try {
+            const abortSignal = composeAbortSignal(signal, timeoutMs);
             const now = new Date();
             const enMonthYear = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
             const historySnippet = Array.isArray(recentHistory) && recentHistory.length
@@ -645,8 +666,13 @@ ${historySnippet ? `Контекст:\n${historySnippet}\n` : ""}Запрос: "
 4. Убирай лишние вводные слова ("ненене", "расскажи", "инфу", "прикрепи", "боковой панели", "почитал", "что ты знаешь").
 ${historySnippet ? `Контекст:\n${historySnippet}\n` : ""}Запрос: "${String(message || "").slice(0, 360)}"
 Ответь строго JSON: {"directions":["..."],"queries":["..."]}`,
-                config: { temperature: 0.1, maxOutputTokens: 260, responseMimeType: "application/json" }
-            }));
+                config: {
+                    temperature: 0.1,
+                    maxOutputTokens: 260,
+                    responseMimeType: "application/json",
+                    ...(abortSignal ? { abortSignal } : {})
+                }
+            }), { signal: abortSignal });
             const parsed = JSON.parse(String(response?.text || "{}").trim());
             const queries = Array.isArray(parsed.queries) ? parsed.queries.map((q) => String(q).trim()).filter(Boolean).slice(0, 4) : [];
             const directions = Array.isArray(parsed.directions) ? parsed.directions.map((d) => String(d).trim()).filter(Boolean).slice(0, 4) : [];
@@ -687,9 +713,10 @@ ${historyHint ? `Контекст:\n${historyHint}\n` : ""}Вопрос поль
         }
     }
 
-    async function identifyResearchGaps(query, sourceSummaries = [], { cycle = 0, maxQueries = 2 } = {}) {
+    async function identifyResearchGaps(query, sourceSummaries = [], { cycle = 0, maxQueries = 2, signal = null, timeoutMs = 5500 } = {}) {
         if (!ai || !sourceSummaries.length) return null;
         try {
+            const abortSignal = composeAbortSignal(signal, timeoutMs);
             const digest = sourceSummaries.map((s, i) => `[${i + 1}] ${s.title} (${s.domain}): ${s.excerpt}`).join("\n");
             const response = await runWithKeyPool((c) => c.models.generateContent({
                 model: defaultModel,
@@ -700,8 +727,13 @@ ${digest.slice(0, 3200)}
 Если ключевые цифры/факты уже подтверждены и пробелов нет, верни {"sufficient":true,"followUpQueries":[]}.
 Если не хватает первоисточника, актуальной даты или независимого подтверждения — предложи 1-${maxQueries} уточняющих поисковых запроса.
 Ответь строго JSON: {"sufficient":true/false,"followUpQueries":["..."]}`,
-                config: { temperature: 0.1, maxOutputTokens: 140, responseMimeType: "application/json" }
-            }));
+                config: {
+                    temperature: 0.1,
+                    maxOutputTokens: 140,
+                    responseMimeType: "application/json",
+                    ...(abortSignal ? { abortSignal } : {})
+                }
+            }), { signal: abortSignal });
             const parsed = JSON.parse(String(response?.text || "{}").trim());
             return {
                 sufficient: parsed.sufficient === true,
@@ -720,8 +752,10 @@ ${digest.slice(0, 3200)}
         systemInstruction = "",
         functionDeclarations = [],
         executeTool,
-        maxTurns = 3,
-        onToolCall = null
+        maxTurns = 2,
+        onToolCall = null,
+        signal = null,
+        timeoutMs = 10_000
     } = {}) {
         if (!ai || !functionDeclarations.length || typeof executeTool !== "function") {
             return { contents, toolCallsExecuted: 0, toolSummaries: [] };
@@ -731,8 +765,10 @@ ${digest.slice(0, 3200)}
         let toolCallsExecuted = 0;
 
         for (let turn = 0; turn < maxTurns; turn++) {
+            if (signal?.aborted) break;
             let response;
             try {
+                const abortSignal = composeAbortSignal(signal, timeoutMs);
                 response = await runWithKeyPool((c) => c.models.generateContent({
                     model,
                     contents: workingContents,
@@ -740,9 +776,10 @@ ${digest.slice(0, 3200)}
                         systemInstruction,
                         temperature: 0.2,
                         maxOutputTokens: 1024,
-                        tools: [{ functionDeclarations }]
+                        tools: [{ functionDeclarations }],
+                        ...(abortSignal ? { abortSignal } : {})
                     }
-                }));
+                }), { signal: abortSignal });
             } catch {
                 break;
             }
@@ -986,16 +1023,20 @@ ${digest.slice(0, 7200)}
         }
     }
 
-    async function extractGroundedClaims({ message = "", formattedSources = "", model = defaultModel } = {}) {
+    async function extractGroundedClaims({ message = "", formattedSources = "", model = defaultModel, signal = null, timeoutMs = 9500 } = {}) {
         if (!ai || !formattedSources) return null;
+        let timer = null;
         try {
+            const abortSignal = composeAbortSignal(signal, timeoutMs);
+            // Always run Step A on fast lite model so fact extraction finishes in ~1-3s instead of hanging on heavy models
+            const extractorModel = /lite/i.test(String(model || "")) ? model : defaultModel;
             const promptText = `You are a strict fact extractor (Step A).
 Extract ONLY facts, dates, metrics, technical specs, versions, and entity attributes explicitly supported by the source chunks [S1]..[Sn] below.
 
 User question: "${String(message || "").slice(0, 600)}"
 
 Sources:
-${String(formattedSources).slice(0, 28000)}
+${String(formattedSources).slice(0, 14000)}
 
 RULES:
 1. EVERY claim MUST reference an exact source_id (like "S1", "S2") and copy a VERBATIM substring from that source chunk into exact_quote (>= 12 characters, exact match).
@@ -1003,16 +1044,27 @@ RULES:
 3. NEVER use memory/prior weights and NEVER fabricate or modify exact_quote strings.
 4. Put anything asked by the user that is NOT explicitly stated in [S1]..[Sn] into missing_info.`;
 
-            const response = await runWithKeyPool((c) => c.models.generateContent({
-                model,
+            const apiPromise = runWithKeyPool((c) => c.models.generateContent({
+                model: extractorModel,
                 contents: promptText,
                 config: {
                     temperature: 0.0,
                     responseMimeType: "application/json",
                     responseSchema: FACT_EXTRACTION_SCHEMA,
-                    maxOutputTokens: 4096
+                    maxOutputTokens: 1600,
+                    ...(abortSignal ? { abortSignal } : {})
                 }
-            }));
+            }), { signal: abortSignal });
+            const timeoutPromise = timeoutMs > 0
+                ? new Promise((_, reject) => {
+                    timer = setTimeout(() => {
+                        const err = new Error(`Step A timed out after ${timeoutMs}ms`);
+                        err.name = "TimeoutError";
+                        reject(err);
+                    }, timeoutMs);
+                })
+                : null;
+            const response = timeoutPromise ? await Promise.race([apiPromise, timeoutPromise]) : await apiPromise;
             const rawText = String(response?.text || "").trim();
             const parsed = JSON.parse(rawText);
             return {
@@ -1022,6 +1074,8 @@ RULES:
         } catch (err) {
             console.warn("Step A claim extraction fallback:", err?.message || err);
             return null;
+        } finally {
+            if (timer) clearTimeout(timer);
         }
     }
 

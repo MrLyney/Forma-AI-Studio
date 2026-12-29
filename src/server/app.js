@@ -2992,8 +2992,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             res.setHeader("Connection", "keep-alive");
             res.flushHeaders?.();
             let clientAborted = false;
+            const requestAbort = new AbortController();
             const markClientAborted = () => {
-                if (!res.writableEnded) clientAborted = true;
+                if (!res.writableEnded) {
+                    clientAborted = true;
+                    requestAbort.abort();
+                }
             };
             req.on("aborted", markClientAborted);
             res.on("close", markClientAborted);
@@ -3183,6 +3187,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     llmService,
                     registry: citationRegistry,
                     userId: req.user.id,
+                    signal: requestAbort.signal,
                     onProgress: (evt) => {
                         if (!evt?.label) return;
                         sendEvent("status", {
@@ -3257,7 +3262,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 searchRequest &&
                 !isContinuation &&
                 !req.user.isGuest &&
-                (researchResult.mode === "deep" || researchResult.verification?.status !== "CONFIRMED" || (researchResult.sources?.length || 0) < 3)
+                !clientAborted &&
+                (researchResult.sources?.length || 0) < 3 &&
+                (researchResult.durationMs || 0) < 10_000 &&
+                (researchResult.mode === "deep" || researchResult.verification?.status !== "CONFIRMED")
             ) {
                 const toolExecutor = createResearchToolExecutor({
                     registry: citationRegistry,
@@ -3266,20 +3274,28 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         llmService,
                         registry: citationRegistry,
                         userId: req.user.id,
+                        signal: requestAbort.signal,
                         onProgress: (evt) => evt?.label && sendEvent("status", evt)
                     }),
                     onProgress: (evt) => {
                         if (evt?.label) sendEvent("status", evt);
                     }
                 });
-                sendEvent("status", { task: "search", stage: "tools", label: "Уточняю факты через исследовательские инструменты…" });
+                sendEvent("status", {
+                    task: "search",
+                    stage: "tools",
+                    label: "Уточняю факты через исследовательские инструменты…",
+                    domains: citationRegistry.entries.slice(0, 8).map((s) => s.domain).filter(Boolean)
+                });
                 const toolLoopResult = await llmService.runAgentToolLoop({
                     model: requestModel,
                     contents: generationContents,
                     systemInstruction: requestSystemPrompt,
                     functionDeclarations: RESEARCH_FUNCTION_DECLARATIONS,
                     executeTool: toolExecutor.execute,
-                    maxTurns: researchResult.mode === "deep" ? 3 : 2,
+                    maxTurns: 1,
+                    signal: requestAbort.signal,
+                    timeoutMs: 9_000,
                     onToolCall: ({ name }) => {
                         sendEvent("status", {
                             task: "search",
@@ -3353,22 +3369,30 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 searchRequest
                 && !isContinuation
                 && !req.user.isGuest
+                && !clientAborted
                 && citationRegistry.entries.length > 0
                 && typeof llmService.extractGroundedClaims === "function"
             ) {
                 const subQCount = decomposeSearchQuestions(contextualUserQuery, { maxQuestions: 14 }).length;
                 const chunkPack = buildNumberedSourceChunks(citationRegistry.entries, contextualUserQuery, {
-                    maxSources: subQCount >= 2 ? Math.min(24, subQCount * 2) : (researchResult.mode === "deep" ? 12 : 8),
-                    maxChunkChars: 1800,
+                    maxSources: subQCount >= 2 ? Math.min(12, subQCount * 2) : 6,
+                    maxChunkChars: 1400,
                     extractExcerptFn: extractRelevantExcerpts
                 });
                 if (chunkPack.formattedContext) {
                     const freshnessReport = assessSourceFreshness(chunkPack.orderedSources, originalUserMessage);
-                    sendEvent("status", { task: "search", stage: "verifying", label: "Проверяю факты по первоисточникам…" });
+                    sendEvent("status", {
+                        task: "search",
+                        stage: "verifying",
+                        label: "Проверяю факты по первоисточникам…",
+                        domains: chunkPack.orderedSources.map((s) => s.domain).filter(Boolean).slice(0, 8)
+                    });
                     const extracted = await llmService.extractGroundedClaims({
                         message: contextualUserQuery,
                         formattedSources: chunkPack.formattedContext,
-                        model: fallbackModel
+                        model: fallbackModel,
+                        signal: requestAbort.signal,
+                        timeoutMs: 9_500
                     });
                     recordGeminiUsageCall(1);
                     if (extracted) {
@@ -3457,7 +3481,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     thinkingConfig: resolveThinkingConfig(targetModel, thinkingMode),
                     useGoogleSearch: Boolean(useGoogleSearch && tryGoogleSearch),
                     useUrlContext: Boolean(useUrlContext && tryUrlContext),
-                    temperature: searchRequest ? 0.45 : 0.72
+                    temperature: searchRequest ? 0.45 : 0.72,
+                    signal: requestAbort.signal
                 });
                 };
                 const candidateQueue = llmService.getCandidateQueue({
@@ -4744,7 +4769,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/settings.js?v=31" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=9" defer></script>
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=1">
-<script src="/static/scripts/mini-chat.js?v=2" defer></script>
+<script src="/static/scripts/mini-chat.js?v=3" defer></script>
 <script src="/static/scripts/profile70.js?v=1" defer></script>
 <script src="/static/scripts/accounts.js?v=70" defer></script>
 <script src="/static/scripts/diagrams.js?v=4" defer></script>
