@@ -213,7 +213,7 @@ async function run(request,env,ctx){
             catch{return json([]);}
         }
         if(path==="/api/voice/speak")return synthesize(body,invoke,request.signal,keys);
-        const client={models:{
+        const client={branches:clients,models:{
             generateContentStream(options){
                 options.config.maxOutputTokens=Math.min(guest?1200:6000,options.config.maxOutputTokens);
                 return invoke(options,true);
@@ -221,6 +221,8 @@ async function run(request,env,ctx){
             generateContent:options=>invoke(options,false)
         }};
         const service=createLlmService({client,apiKey:"",defaultModel:model,fixedModels:ids});
+        service.getKeyPoolSize=()=>clients.length;
+        service.background=task=>ctx.waitUntil(task);
         service.searchInteractions=async(model,input,signal)=>{
             const response=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{
                 method:"POST",signal:AbortSignal.any([signal,AbortSignal.timeout(32000)]),

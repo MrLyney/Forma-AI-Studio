@@ -1,6 +1,10 @@
 // Search starting points, not a trust allowlist. Relevance and page evidence are
 // mandatory even for a recognized domain. Exact hosts or their subdomains only.
 const directories = [
+    [/\bgit\s+(?:fetch|pull|merge|diff|push|rebase|checkout|switch|restore|reset|log|status|branch|clone|commit|stash|worktree)\b/iu,"Git",["git-scm.com","docs.github.com","docs.gitlab.com"],"Prefer the manual for each command over landing pages. Separate downloading, inspecting and integrating changes. Mention configuration-dependent behavior."],
+    [/\b(?:python|pip|venv|pypi)\b/iu,"Python",["docs.python.org","packaging.python.org","pypi.org"],"Check the Python version and distinguish standard library behavior from third-party packages."],
+    [/\b(?:docker|compose.yaml|dockerfile)\b/iu,"Containers",["docs.docker.com","hub.docker.com"],"Check the specific product, command, version and operating system."],
+    [/\b(?:postgresql|postgres|sqlite)\b/iu,"SQL engines",["postgresql.org","sqlite.org"],"Use the manual of the requested engine and version for SQL syntax and guarantees."],
     [/дбд|dead by daylight|\bdbd\b/iu, "game patch notes and mechanics", ["deadbydaylight.com","forums.bhvr.com","deadbydaylight.wiki.gg"],"Use live patch notes over test builds. Check exact ability names and owners. The wiki is secondary."],
     [/\b(?:cs\s*2|counter[- ]strike 2)\b|кс\s*2(?!\d)/iu,"Counter-Strike",["counter-strike.net","store.steampowered.com"],"Look up Valve patch notes by date. Distinguish matchmaking changes from tournament rules."],
     [/\bdota\s*2\b|дот[аеуы]\s*2/iu,"Dota 2",["dota2.com","store.steampowered.com"],"Check the precise patch letter and hero or item's current tooltip."],

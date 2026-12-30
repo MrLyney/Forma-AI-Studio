@@ -120,19 +120,47 @@ function relevance(title,term){
 }
 export async function discover(opts,term,current,strict){
     if(!term||opts.signal.aborted||!opts.discover)return [];
-    const lists=await Promise.all(opts.discover(term,{signal:opts.signal,current,strict,lang:opts.lang})
-        .map(task=>within(task,opts.signal,opts.discoveryTimeout??1800,[])));
     const preferred=sourcePlan(opts.query,opts.signals.prior).flatMap(p=>p.domains);
+    const stop=new AbortController();
+    const signal=AbortSignal.any([opts.signal,stop.signal]);
+    const tasks=opts.discover(term,{signal,current,strict,lang:opts.lang});
+    const lists=tasks.map(()=>[]);
+    // The page reader takes at most three candidates. If two providers already
+    // cover that budget, don't wait for a stalled third one. Keep all providers
+    // for dated requests, explicit verification and ambiguous matches.
+    let useful=0;
+    await Promise.all(tasks.map(async (task,index)=>{
+        const rows=await within(task,signal,opts.discoveryTimeout??1800,[]);
+        if(signal.aborted||!Array.isArray(rows)||!rows.length)return;
+        lists[index]=rows;
+        if(current||strict||opts.signals.correction||!preferred.length||++useful<2)return;
+        const ranked=rankLeads(lists,term,current,strict,preferred);
+        const top=ranked.slice(0,3);
+        if(top.length===3&&new Set(top.map(s=>s.domain)).size===3&&
+            top.every(s=>s.matches>=2)&&top.some(s=>s.preferredHost))stop.abort();
+    }));
+    if(opts.signal.aborted)return [];
+    return rankLeads(lists,term,current,strict,preferred).map(({matches,preferredHost,...entry})=>entry);
+}
+
+function rankLeads(lists,term,current,strict,preferred){
     const scored=[];
     for(const row of lists.flat()){
         const item=lead(row);
-        if(!item||futureSource(row)||scored.some(x=>x.url===item.url))continue;
+        if(!item||futureSource(row))continue;
         const hit=relevance((row.title||"")+" "+item.domain,term);
         const preferredHost=preferred.some(h=>item.domain===h||item.domain.endsWith("."+h));
         if(!hit)continue;
         const wiki=item.domain.endsWith(".wikipedia.org");
         if((strict||current)&&wiki)continue;
-        scored.push({...item,score:hit+(preferredHost?5:0)-(wiki?0.5:0)});
+        // A broad landing page must not displace the specific manual.
+        const path=new URL(item.url).pathname;
+        const matches=relevance((row.title||"")+" "+path,term);
+        const score=hit+(preferredHost?5:0)-(wiki?0.5:0)+(matches>=2?2:0)-(path==="/"&&matches<2?3:0);
+        const duplicate=scored.find(x=>x.url===item.url);
+        if(duplicate&&duplicate.score>=score)continue;
+        if(duplicate)scored.splice(scored.indexOf(duplicate),1);
+        scored.push({...item,score,matches,preferredHost});
     }
     scored.sort((a,b)=>b.score-a.score);
     const first=[],others=[];

@@ -1,3 +1,4 @@
+import {safeFetchWithRedirects} from "./security-guard.js";
 import { canvasBrief, canvasReportRules, finishCanvasReport } from "./canvas-brief.js";
 import { GoogleGenAI, Type } from "@google/genai";
 
@@ -1571,8 +1572,9 @@ ${String(draftReply).slice(0, 8000)}
                 const ctrl = new AbortController();
                 const timer = setTimeout(() => ctrl.abort(), 1800);
                 try {
-                    const resp = await fetch(url, {
-                        signal: ctrl.signal,
+                    const resp = await safeFetchWithRedirects(url, {
+                        allowHttp: false, maxBytes: 1800000, timeoutMs: 1800, maxRedirects: 1,
+                        fetchImpl: (u,o) => fetch(u,{...o,signal:AbortSignal.any([o.signal,ctrl.signal,abortSignal].filter(Boolean))}),
                         headers: { "User-Agent": "Mozilla/5.0", Accept: "image/*" }
                     });
                     if (!resp.ok) return;
@@ -1580,7 +1582,7 @@ ${String(draftReply).slice(0, 8000)}
                     if (!/^image\/(?:jpeg|jpg|png|webp)$/.test(ct.split(";")[0].trim())) return;
                     const len = Number(resp.headers.get("content-length") || 0);
                     if (len > 1_800_000) return;
-                    const buf = Buffer.from(await resp.arrayBuffer());
+                    const buf = Buffer.from(resp.buffer);
                     if (!buf.length || buf.length > 1_800_000 || buf.length < 4000) return;
                     fetchedParts.push({ inlineData: { mimeType: ct.split(";")[0].trim(), data: buf.toString("base64") } });
                     inspectedUrls.push(url);

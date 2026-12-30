@@ -1,3 +1,5 @@
+import {Buffer} from "buffer";
+import {safeFetchWithRedirects} from "./security-guard.js";
 import { canvasBrief, canvasReportRules, finishCanvasReport } from "./canvas-brief.js";
 import {userFacingGeminiError} from "../web-search.js";
 import { GoogleGenAI, Type } from "@google/genai";
@@ -1148,7 +1150,223 @@ Strict rules:
         return null;
     }
 
+    const pool = ai ? (ai.branches || [ai]).map(client => ({client})) : [];
+    const composeAbortSignal = (signal, ms) => AbortSignal.any([signal, AbortSignal.timeout(ms)].filter(Boolean));
+    async function generateParallelHypotheses({ message = "", recentHistory = [], model = defaultModel, signal = null, timeoutMs = 4500 } = {}) {
+        if (!pool.length || !message) return "";
+        const abortSignal = composeAbortSignal(signal, timeoutMs);
+        const fastModel = /lite/i.test(String(model || "")) ? model : defaultModel;
+        const histSnippet = Array.isArray(recentHistory) && recentHistory.length
+            ? recentHistory.slice(-4).map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").slice(0, 220)}`).join("\n")
+            : "";
+        const baseCtx = `${histSnippet ? `Контекст:\n${histSnippet}\n\n` : ""}Задача:\n${String(message).slice(0, 1800)}`;
+
+        const runBranch = (slotIdx, rolePrompt) => {
+            const slot = pool[slotIdx % pool.length];
+            return slot.client.models.generateContent({
+                model: fastModel,
+                contents: `${rolePrompt}\n\n${baseCtx}`,
+                config: {
+                    temperature: 0.35,
+                    maxOutputTokens: 480,
+                    ...(abortSignal ? { abortSignal } : {})
+                }
+            }).then((r) => String(r?.text || "").trim()).catch((err) => {
+                return "";
+            });
+        };
+
+        try {
+            const [branchA, branchB] = await Promise.all([
+                runBranch(0, "ВЕТКА А (Оптимальный путь): кратко (4-6 буллитов) предложи самое точное, структурированное и практичное решение задачи."),
+                runBranch(pool.length > 1 ? 1 : 0, "ВЕТКА Б (Контраргументы и крайние случаи): кратко (4-6 буллитов) найди скрытые подвохи, альтернативный взгляд, риски и неочевидные ограничения задачи.")
+            ]);
+            if (!branchA && !branchB) return "";
+            return [
+                "ПАРАЛЛЕЛЬНЫЙ СИНТЕЗ ДВУХ ПОДХОДОВ (используй лучшее из обеих веток, не пересказывая этот блок дословно):",
+                branchA ? `Подход А:\n${branchA}` : "",
+                branchB ? `Подход Б (риски и альтернативы):\n${branchB}` : ""
+            ].filter(Boolean).join("\n\n");
+        } catch {
+            return "";
+        }
+    }
+
+    async function critiqueAndReviseDraft({ message = "", draftReply = "", formattedSources = "", model = defaultModel, signal = null, timeoutMs = 4800 } = {}) {
+        if (!pool.length || !draftReply || draftReply.length < 260) return null;
+        const abortSignal = composeAbortSignal(signal, timeoutMs);
+        const critiqueModel = /lite/i.test(String(model || "")) ? model : defaultModel;
+        const critiqueSchema = {
+            type: Type.OBJECT,
+            properties: {
+                hasCriticalIssue: { type: Type.BOOLEAN },
+                flawSummary: { type: Type.STRING },
+                revisedReply: { type: Type.STRING }
+            },
+            required: ["hasCriticalIssue", "flawSummary", "revisedReply"]
+        };
+        const promptText = `Ты скрытый редактор-критик финального ответа. Проверь черновик на РЕАЛЬНЫЕ ошибки:
+1. Есть ли логические противоречия или забытые части вопроса пользователя?
+2. Если приложены источники ниже — противоречит ли какая-то цифра/дата/имя источникам (или перепутаны старые и новые данные)?
+3. Не нарушены ли прямые ограничения пользователя?
+
+Вопрос пользователя: "${String(message || "").slice(0, 700)}"
+${formattedSources ? `\nПроверенные источники:\n${String(formattedSources).slice(0, 5500)}\n` : ""}
+Черновик ответа:
+${String(draftReply).slice(0, 8000)}
+
+ПРАВИЛА:
+- Если черновик в целом точный и без серьёзных изъянов — верни {"hasCriticalIssue":false,"flawSummary":"","revisedReply":""}.
+- Меняй ответ ТОЛЬКО при реальном косяке (не переписывай стиль просто ради переписывания и НЕ выдумывай новые URL/цифры, которых нет в источниках).`;
+
+        try {
+            const response = await runWithKeyPool((c) => c.models.generateContent({
+                model: critiqueModel,
+                contents: promptText,
+                config: {
+                    temperature: 0.1,
+                    responseMimeType: "application/json",
+                    responseSchema: critiqueSchema,
+                    maxOutputTokens: 3200,
+                    ...(abortSignal ? { abortSignal } : {})
+                }
+            }), { signal: abortSignal });
+            const parsed = JSON.parse(String(response?.text || "{}"));
+            if (parsed?.hasCriticalIssue === true && typeof parsed.revisedReply === "string" && parsed.revisedReply.trim().length >= 80) {
+                return {
+                    flawSummary: String(parsed.flawSummary || "").trim(),
+                    revisedReply: parsed.revisedReply.trim()
+                };
+            }
+            return null;
+        } catch {
+            return null;
+        }
+    }
+
+    async function inspectSearchVisualEvidence(query = "", imageUrls = [], { signal = null, timeoutMs = 4200 } = {}) {
+        if (!pool.length || !Array.isArray(imageUrls) || !imageUrls.length) return null;
+        const candidates = imageUrls.filter((u) => typeof u === "string" && /^https:\/\//i.test(u)).slice(0, 2);
+        if (!candidates.length) return null;
+        const abortSignal = composeAbortSignal(signal, timeoutMs);
+        try {
+            const fetchedParts = [];
+            const inspectedUrls = [];
+            await Promise.all(candidates.map(async (url) => {
+                const ctrl = new AbortController();
+                const timer = setTimeout(() => ctrl.abort(), 1800);
+                try {
+                    const resp = await safeFetchWithRedirects(url, {
+                        allowHttp: false, maxBytes: 1800000, timeoutMs: 1800, maxRedirects: 1,
+                        fetchImpl: (u,o) => fetch(u,{...o,signal:AbortSignal.any([o.signal,ctrl.signal,abortSignal].filter(Boolean))}),
+                        headers: { "User-Agent": "Mozilla/5.0", Accept: "image/*" }
+                    });
+                    if (!resp.ok) return;
+                    const ct = String(resp.headers.get("content-type") || "").toLowerCase();
+                    if (!/^image\/(?:jpeg|jpg|png|webp)$/.test(ct.split(";")[0].trim())) return;
+                    const len = Number(resp.headers.get("content-length") || 0);
+                    if (len > 1_800_000) return;
+                    const buf = Buffer.from(resp.buffer);
+                    if (!buf.length || buf.length > 1_800_000 || buf.length < 4000) return;
+                    fetchedParts.push({ inlineData: { mimeType: ct.split(";")[0].trim(), data: buf.toString("base64") } });
+                    inspectedUrls.push(url);
+                } catch {} finally {
+                    clearTimeout(timer);
+                }
+            }));
+            if (!fetchedParts.length) return null;
+            const response = await runWithKeyPool((c) => c.models.generateContent({
+                model: defaultModel,
+                contents: [{
+                    role: "user",
+                    parts: [
+                        { text: `Внимательно прочитай текст, таблицы характеристик, системные требования, графики, цены и подписи интерфейса на прикреплённых изображениях для запроса "${String(query || "").slice(0, 250)}".\nВыпиши ТОЛЬКО реально видимые на изображениях факты, значения, даты и названия без догадок. Если полезного текста/данных нет — верни пустую строку.` },
+                        ...fetchedParts
+                    ]
+                }],
+                config: {
+                    temperature: 0.0,
+                    maxOutputTokens: 600,
+                    ...(abortSignal ? { abortSignal } : {})
+                }
+            }), { signal: abortSignal });
+            const text = String(response?.text || "").trim();
+            if (!text || text.length < 25) return null;
+            return { text: text.slice(0, 2000), inspectedUrls };
+        } catch {
+            return null;
+        }
+    }
+
+    async function indexChatMemorySummary({ title = "", messages = [] } = {}) {
+        if (!pool.length || !Array.isArray(messages) || messages.length < 2) return null;
+        const snippet = messages
+            .slice(-14)
+            .map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 360)}`)
+            .join("\n");
+        const indexSchema = {
+            type: Type.OBJECT,
+            properties: {
+                summary: { type: Type.STRING },
+                tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+                entities: { type: Type.ARRAY, items: { type: Type.STRING } }
+            },
+            required: ["summary", "tags", "entities"]
+        };
+        try {
+            const response = await runWithKeyPool((c) => c.models.generateContent({
+                model: defaultModel,
+                contents: `Сделай краткий поисковый индекс диалога «${String(title || "").slice(0, 80)}» для будущего поиска по смыслу:
+- summary: 1-2 коротких предложения о сути диалога и главном решении.
+- tags: 3-6 ключевых тегов/тем.
+- entities: конкретные названия технологий, игр, файлов, API или объектов.
+
+Диалог:
+${snippet.slice(0, 4200)}`,
+                config: {
+                    temperature: 0.1,
+                    responseMimeType: "application/json",
+                    responseSchema: indexSchema,
+                    maxOutputTokens: 280
+                }
+            }));
+            const parsed = JSON.parse(String(response?.text || "{}"));
+            return {
+                summary: String(parsed?.summary || "").trim().slice(0, 500),
+                tags: Array.isArray(parsed?.tags) ? parsed.tags.map((t) => String(t || "").trim()).filter(Boolean).slice(0, 6) : [],
+                entities: Array.isArray(parsed?.entities) ? parsed.entities.map((e) => String(e || "").trim()).filter(Boolean).slice(0, 8) : []
+            };
+        } catch {
+            return null;
+        }
+    }
+
+    async function compactConversationHistory({ previousSummary = "", olderMessages = [] } = {}) {
+        if (!pool.length || !Array.isArray(olderMessages) || !olderMessages.length) return previousSummary || "";
+        const block = olderMessages
+            .map((m) => `${m.role === "assistant" ? "Forma" : "Пользователь"}: ${String(m.text || "").replace(/\s+/g, " ").slice(0, 700)}`)
+            .join("\n");
+        try {
+            const response = await runWithKeyPool((c) => c.models.generateContent({
+                model: defaultModel,
+                contents: `Сожми раннюю часть длинного диалога в плотный рабочий конспект (для внутренней памяти модели, не для показа пользователю).
+Сохрани ВСЕ важные решения, имена переменных/файлов, ограничения пользователя, стек, цифры и установленные факты. Ничего не выдумывай.
+${previousSummary ? `\nПредыдущий конспект:\n${previousSummary}\n` : ""}
+Новые старые реплики:
+${block.slice(0, 8000)}
+
+Выдай компактный список фактов (до 1500 символов):`,
+                config: { temperature: 0.1, maxOutputTokens: 520 }
+            }));
+            const out = String(response?.text || "").trim();
+            return out ? out.slice(0, 2200) : previousSummary;
+        } catch {
+            return previousSummary;
+        }
+    }
     return {
+        generateParallelHypotheses, critiqueAndReviseDraft, inspectSearchVisualEvidence,
+        indexChatMemorySummary, compactConversationHistory,
         generateCanvasEdit,generateSidePanelExtras,
         defaultModel,
         isConfigured,

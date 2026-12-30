@@ -64,6 +64,7 @@ export function supportedQuantities(text,refs){
 }
 
 export const factualPolicy=[
+    "Cover every explicit question, including the last one. Fit the length limit by compressing wording, not by omitting the practical step. State any unsupported part briefly. Do not defer it to follow-up buttons.",
     "Never fill in consequential missing details. Preserve exact identity, jurisdiction, version, units, dates, scope and conditions. Ask one specific question if those details determine the answer.",
     "Do not turn an estimate, allegation, possible interpretation or proposed change into a confirmed fact. Attribute conflicting accounts. Keep recommendations separate from evidence.",
     "Answer supported parts first and state exactly which requested details are missing. Never infer nonexistence from silence, fabricate a quote or extrapolate from a similar product or person."

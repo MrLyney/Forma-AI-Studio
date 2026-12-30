@@ -1,0 +1,17 @@
+import assert from "node:assert/strict";
+import {createLlmService} from "../services/llm-service.js";
+import {detectSourceConflicts} from "../services/citation-engine.js";
+const clientFor=text=>({models:{generateContent:async()=>({text})}});
+const client=clientFor(JSON.stringify({summary:"summary",tags:["test"],hasCriticalIssue:true,revisedReply:"fixed".repeat(20)}));
+client.branches=[clientFor("first draft"),clientFor("second draft")];
+const service=createLlmService({client,apiKey:"",defaultModel:"gemini-test"});
+const notes=await service.generateParallelHypotheses({message:"test"});
+assert.match(notes,/first draft/);
+assert.match(notes,/second draft/);
+assert.equal((await service.critiqueAndReviseDraft({message:"test",draftReply:"a".repeat(300)})).revisedReply,"fixed".repeat(20));
+assert.equal((await service.indexChatMemorySummary({messages:[{text:"a"},{text:"b"}]})).summary,"summary");
+assert.equal(await service.inspectSearchVisualEvidence("test",["http://localhost/"]),null);
+const a={trust:"high",domain:"example.org",resolvedDate:"2026-02-01",text:"10%"};
+assert.deepEqual(detectSourceConflicts([a,a]),[]);
+assert.ok(detectSourceConflicts([a,{...a,text:"20%",resolvedDate:"2026-01-01"}]).length>0);
+console.log("Latest service checks passed");

@@ -223,6 +223,7 @@ export async function runDeepResearch(query, {
     userId = "anonymous",
     rateLimiter = defaultResearchRateLimiter,
     searchRunner = runUniversalSearchPass,
+    signal = null,
     onProgress = null
 } = {}) {
     const cleanQuery = String(query || "").trim();
@@ -277,6 +278,25 @@ export async function runDeepResearch(query, {
             : "Планирую исследование…",
         researchMode: cfg.mode
     });
+
+    const buildDeterministicEnglishCompanion = (rawQ) => {
+        const cleaned = String(rawQ || "")
+            .replace(/(?<![\p{L}\p{N}])(?:какой|какая|какие|где|как|когда|что|расскажи|покажи|найди|поищи|инфу|информацию|подробнее|о|об|про|по|для|на|в|и|или)(?![\p{L}\p{N}])/giu, " ")
+            .replace(/(?<![\p{L}\p{N}])дата\s+выхода(?![\p{L}\p{N}])/giu, "release date")
+            .replace(/(?<![\p{L}\p{N}])системные\s+требования(?![\p{L}\p{N}])/giu, "system requirements")
+            .replace(/(?<![\p{L}\p{N}])характеристики(?![\p{L}\p{N}])/giu, "specs")
+            .replace(/(?<![\p{L}\p{N}])обзор(?![\p{L}\p{N}])/giu, "review")
+            .replace(/(?<![\p{L}\p{N}])отзывы(?![\p{L}\p{N}])/giu, "reviews")
+            .replace(/(?<![\p{L}\p{N}])конфликт(?![\p{L}\p{N}])/giu, "conflict")
+            .replace(/(?<![\p{L}\p{N}])игра(?![\p{L}\p{N}])/giu, "game")
+            .replace(/(?<![\p{L}\p{N}])релиз(?![\p{L}\p{N}])/giu, "release")
+            .replace(/(?<![\p{L}\p{N}])документация(?![\p{L}\p{N}])/giu, "documentation")
+            .replace(/\s+/g, " ")
+            .replace(/ключевая\s+ставка(?:\s+банка)?/giu, "central bank policy rate")
+            .replace(/в мире|(?<!\p{L})мире(?!\p{L})/giu, "worldwide")
+            .trim();
+        return /[a-z]{3,}/i.test(cleaned) && cleaned !== rawQ ? cleaned.slice(0, 110) : "";
+    };
 
     let plannedQueries = isMultiQuestion
         ? [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...decomposedQuestions])].slice(0, 14)
@@ -333,6 +353,8 @@ export async function runDeepResearch(query, {
             for (const img of (p?.images || []).slice(0, 2)) citations.addImage(img);
         }
     } else {
+        const companion = buildDeterministicEnglishCompanion(effectiveQuery);
+        if (companion && !plannedQueries.includes(companion)) plannedQueries.splice(1, 0, companion);
         const pass0 = await searchRunner(plannedQueries[0] || effectiveQuery, {
             searchQueries: plannedQueries,
             originalMessage: effectiveQuery,
@@ -371,7 +393,7 @@ export async function runDeepResearch(query, {
         });
 
         await runWithConcurrencyPool(unopened, cfg.maxParallel, async (source) => {
-            if (Date.now() - startedAt > cfg.maxDurationMs) return;
+            if (signal?.aborted || Date.now() - startedAt > cfg.maxDurationMs) return;
             pagesOpenedCount++;
             const page = await browserEngine.openUrl(source.url, {
                 query: cleanQuery,
@@ -398,6 +420,7 @@ export async function runDeepResearch(query, {
             }
             if (page.publishedAt && !source.publishedAt) source.publishedAt = page.publishedAt;
             if (page.modifiedAt && !source.modifiedAt) source.modifiedAt = page.modifiedAt;
+            source.outboundLinks = (page.links || []).slice(0,28);
             const pageUrl = page.finalUrl || page.url;
             for (const vid of (page.videos || []).slice(0, 2)) {
                 citations.addImage({ ...vid, domain: page.domain, sourceUrl: vid.sourceUrl || pageUrl });
@@ -451,7 +474,17 @@ export async function runDeepResearch(query, {
     await enrichDiscoveredSteamUrls();
 
     // Step 9-11: Open top pages from initial search
-    await openCandidateBatch(citations.entries.slice(0, cfg.maxPages));
+    const reserve = cfg.mode !== "quick" && cfg.maxPages >= 4 ? 1 : 0;
+    await openCandidateBatch(citations.entries.slice(0, cfg.maxPages - reserve));
+    if (reserve && !signal?.aborted && Date.now()-startedAt < cfg.maxDurationMs*0.65) {
+        const terms = effectiveQuery.toLowerCase().match(/[a-z0-9_-]{3,}/g) || [];
+        const link = citations.entries.flatMap(e=>e.outboundLinks || []).find(l=>{
+            if (!/^https:\/\/(?:github\.com\/[^/]+\/[^/]+\/(?:releases|tags)|(?:learn\.microsoft\.com|developer\.android\.com|developer\.mozilla\.org|nodejs\.org|ai\.google\.dev|docs\.python\.org)\/)/i.test(l.url)) return false;
+            return !citations.entries.some(e=>e.url===l.url) && terms.some(t=>l.url.toLowerCase().includes(t));
+        });
+        const candidate = link && citations.addSource({url:link.url,title:link.text||link.url,sourceType:"web"});
+        await openCandidateBatch(candidate ? [candidate] : citations.entries.slice(cfg.maxPages-1,cfg.maxPages));
+    }
 
     // Step 12-15: Gap analysis & iterative follow-up search cycles (bounded, exhaustive on sparse results)
     const totalExcerptCharsNow = () => citations.entries.reduce((acc, e) => acc + ((e.pageExcerpt || e.snippet || "").length), 0);
@@ -605,6 +638,28 @@ ${safeEvidence}`;
     const patchMetaRule = isPatchOrMetaQuery(cleanQuery) && !hasFullyOpenedSource
         ? "ПРАВИЛО ДЛЯ ПАТЧЕЙ И МЕТЫ: Разделяй подтверждённые факты (только из полностью открытых страниц) и предположения; поскольку первоисточник не открыт полностью, ОБЯЗАТЕЛЬНО ставь явную пометку «не подтверждено в выдаче» и не выдавай короткий сниппет или старую память за свежий патч."
         : "";
+    let visualOcrText = "";
+    const wantsVisualReading = cfg.mode === "deep" || /(?:характеристик|системн\p{L}*\s+требован|таблиц|график|скрип|сравнен|specs|requirements|chart|benchmark|цена|интерфейс)/iu.test(effectiveQuery);
+    if (
+        llmService?.inspectSearchVisualEvidence
+        && cfg.mode !== "quick" && wantsVisualReading
+        && !signal?.aborted
+        && (Date.now() - startedAt) < (cfg.maxDurationMs - 2400)
+    ) {
+        const ocrImageUrls = exported.images
+            .filter((im) => im?.url && im.mediaType !== "video" && !im.videoUrl && !im.embedUrl && im.category !== "icon")
+            .slice(0, 2)
+            .map((im) => im.url);
+        if (ocrImageUrls.length) {
+            const visualScan = await Promise.race([
+                llmService.inspectSearchVisualEvidence(effectiveQuery, ocrImageUrls, { signal, timeoutMs: 3800 }),
+                new Promise((resolve) => setTimeout(() => resolve(null), 3800))
+            ]).catch(() => null);
+            if (visualScan?.text) {
+                visualOcrText = visualScan.text;
+            }
+        }
+    }
     const verificationSummary = [
         `Режим исследования: ${cfg.label} (${cfg.mode})`,
         `Просмотрено страниц: ${pagesOpenedCount}, всего уникальных источников: ${citations.entries.length}, независимых кластеров: ${primaryVerification.independentSourceCount}`,
@@ -629,6 +684,6 @@ ${safeEvidence}`;
         sources: exported.sources,
         images: exported.images,
         claims: exported.claims,
-        contextText
+        contextText: contextText + (visualOcrText ? "\nOCR. Сверяй с текстом источников. " + wrapUntrustedEvidence("OCR", visualOcrText) : "")
     };
 }

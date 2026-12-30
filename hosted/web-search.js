@@ -1761,8 +1761,8 @@ function getCachedSearchPass(cacheKey) {
         return null;
     }
     return {
-        sources: entry.value.sources.map((s) => ({ ...s })),
-        images: entry.value.images.map((i) => ({ ...i })),
+        sources: structuredClone(entry.value.sources),
+        images: structuredClone(entry.value.images),
         queriedDomains: [...entry.value.queriedDomains],
         fromCache: true
     };
@@ -1903,23 +1903,30 @@ async function fetchDirectOfficialAuthorities(combinedContext = "", query = "") 
     return openedList.filter(Boolean);
 }
 
-export async function runUniversalSearchPass(query, {
-    searchQueries = [],
-    originalMessage = "",
-    shoppingSearch = false,
-    newsOnly = false,
-    limitPerProvider = 6,
-    useCache = true
-} = {}) {
+// Share only identical public search work. Different context, explicit URLs,
+// provider limits and query variants can all change the result set.
+const pendingSearches = new Map();
+export async function runUniversalSearchPass(query, options = {}) {
     const clean = String(query || "").trim();
     if (!clean) return { sources: [], images: [], queriedDomains: [] };
+    const { searchQueries = [], originalMessage = "", shoppingSearch = false,
+        newsOnly = false, limitPerProvider = 6, useCache = true } = options;
+    const config = { searchQueries, originalMessage, shoppingSearch, newsOnly, limitPerProvider };
+    const key = useCache ? JSON.stringify([clean, config]) : "";
+    if (!key || key.length > 4096) return searchOnce(clean, config, "");
+    const hit = getCachedSearchPass(key);
+    if (hit) return hit;
+    const pending = pendingSearches.get(key);
+    if (pending) return structuredClone(await pending);
+    if (pendingSearches.size >= 64) return searchOnce(clean, config, key);
+    const task = searchOnce(clean, config, key);
+    pendingSearches.set(key, task);
+    try { return structuredClone(await task); }
+    finally { pendingSearches.delete(key); }
+}
 
+async function searchOnce(clean, {searchQueries, originalMessage, shoppingSearch, newsOnly, limitPerProvider}, cacheKey) {
     const combinedContext = `${clean} ${originalMessage || ""}`;
-    const cacheKey = `${shoppingSearch ? "S" : "G"}:${newsOnly ? "N" : "A"}:${clean.toLowerCase().slice(0, 140)}`;
-    if (useCache) {
-        const hit = getCachedSearchPass(cacheKey);
-        if (hit) return hit;
-    }
     const directUrls = await fetchDirectUrlsFromMessage(combinedContext);
     const repoSlugs = extractGitHubRepoSlugs(combinedContext);
     const inferredHosts = inferPrimaryAuthorityHosts(combinedContext);
@@ -1930,7 +1937,7 @@ export async function runUniversalSearchPass(query, {
     const secondary = queries[1] || "";
     const tokens = extractQueryTokens(queries.length ? queries : [clean]);
 
-    const isTimeSensitive = /(?:новост|сегодня|недавн|последн|сейчас|текущ|актуальн|новинк|202[56]|цена|курс|погода|топ|чарт|верси|рейтинг|ставк|бюджет|зарплат|минимум|тренер)/iu.test(combinedContext);
+    const isTimeSensitive = /(?:новост|сегодня|недавн|последн|сейчас|текущ|актуальн|новинк|\b(?:today|latest|current|recent|now|live|today.s|price|release|news|20\d{2})\b|сьогодні|зараз|останні|актуальн|цена|курс|погода|топ|чарт|верси|рейтинг|ставк|бюджет|зарплат|минимум|тренер)/iu.test(combinedContext);
     const isGitHubQuery = repoSlugs.length > 0 || /\b(?:github|repo|репозитор|библиотек|sdk|npm|open\s*source)\b/iu.test(combinedContext);
     const isNodeLtsQuery = /\bnode\.?js\b/i.test(combinedContext) && /(?:lts|eol|верси|релиз|поддержк)/iu.test(combinedContext);
     const isGameQuery = /\b(?:игр[аеуы]?|steam|стим\p{L}*|steamdb|патч|dlc|cs2|dota|gta|minecraft|game)\b/iu.test(combinedContext);
@@ -2126,10 +2133,10 @@ export async function runUniversalSearchPass(query, {
         ])]
     };
 
-    if (useCache && finalPassResult.sources.length > 0) {
+    if (cacheKey && finalPassResult.sources.length > 0) {
         const ttlMs = (isTimeSensitive || isNewsQuery || isFxQuery || isCryptoQuery || isSteamChartsQuery)
-            ? 5 * 60_000
-            : (isGitHubQuery || isNodeLtsQuery) ? 3 * 60 * 60_000 : 45 * 60_000;
+            ? 60_000
+            : (isGitHubQuery || isNodeLtsQuery) ? 5 * 60_000 : 45 * 60_000;
         setCachedSearchPass(cacheKey, finalPassResult, ttlMs);
     }
 

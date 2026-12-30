@@ -226,6 +226,7 @@ export async function runDeepResearch(query, {
     userId = "anonymous",
     rateLimiter = defaultResearchRateLimiter,
     searchRunner = runUniversalSearchPass,
+    imageSearchRunner = searchImagesUniversal,
     onProgress = null,
     signal = null
 } = {}) {
@@ -287,17 +288,19 @@ export async function runDeepResearch(query, {
         && !/\b(?:нбу|грн|uah|верховна\s+рада|прожиточн\p{L}*|минимальн\p{L}*\s+зарплат)\b/iu.test(effectiveQuery);
     const buildDeterministicEnglishCompanion = (rawQ) => {
         const cleaned = String(rawQ || "")
-            .replace(/\b(?:какой|какая|какие|где|как|когда|что|расскажи|покажи|найди|поищи|инфу|информацию|подробнее|о|об|про|по|для|на|в|и|или)\b/giu, " ")
-            .replace(/\bдата\s+выхода\b/giu, "release date")
-            .replace(/\bсистемные\s+требования\b/giu, "system requirements")
-            .replace(/\bхарактеристики\b/giu, "specs")
-            .replace(/\bобзор\b/giu, "review")
-            .replace(/\bотзывы\b/giu, "reviews")
-            .replace(/\bконфликт\b/giu, "conflict")
-            .replace(/\bигра\b/giu, "game")
-            .replace(/\bрелиз\b/giu, "release")
-            .replace(/\bдокументация\b/giu, "documentation")
+            .replace(/(?<![\p{L}\p{N}])(?:какой|какая|какие|где|как|когда|что|расскажи|покажи|найди|поищи|инфу|информацию|подробнее|о|об|про|по|для|на|в|и|или)(?![\p{L}\p{N}])/giu, " ")
+            .replace(/(?<![\p{L}\p{N}])дата\s+выхода(?![\p{L}\p{N}])/giu, "release date")
+            .replace(/(?<![\p{L}\p{N}])системные\s+требования(?![\p{L}\p{N}])/giu, "system requirements")
+            .replace(/(?<![\p{L}\p{N}])характеристики(?![\p{L}\p{N}])/giu, "specs")
+            .replace(/(?<![\p{L}\p{N}])обзор(?![\p{L}\p{N}])/giu, "review")
+            .replace(/(?<![\p{L}\p{N}])отзывы(?![\p{L}\p{N}])/giu, "reviews")
+            .replace(/(?<![\p{L}\p{N}])конфликт(?![\p{L}\p{N}])/giu, "conflict")
+            .replace(/(?<![\p{L}\p{N}])игра(?![\p{L}\p{N}])/giu, "game")
+            .replace(/(?<![\p{L}\p{N}])релиз(?![\p{L}\p{N}])/giu, "release")
+            .replace(/(?<![\p{L}\p{N}])документация(?![\p{L}\p{N}])/giu, "documentation")
             .replace(/\s+/g, " ")
+            .replace(/ключевая\s+ставка(?:\s+банка)?/giu, "central bank policy rate")
+            .replace(/в мире|(?<!\p{L})мире(?!\p{L})/giu, "worldwide")
             .trim();
         return /[a-z]{3,}/i.test(cleaned) && cleaned !== rawQ ? cleaned.slice(0, 110) : "";
     };
@@ -331,7 +334,7 @@ export async function runDeepResearch(query, {
     if (!isMultiQuestion && plannedQueries.length < 4) {
         const companionEn = buildDeterministicEnglishCompanion(effectiveQuery);
         if (companionEn && !plannedQueries.some((q) => q.toLowerCase() === companionEn.toLowerCase())) {
-            plannedQueries.push(companionEn);
+            plannedQueries.splice(1, 0, companionEn);
         }
     }
 
@@ -641,7 +644,7 @@ export async function runDeepResearch(query, {
         || /(?:игр[аеуыо]?|товар|устройств|смартфон|телефон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(effectiveQuery);
     if ((isVisualSubjectQuery || citations.images.length > 0) && citations.images.length < 3) {
         const subjectForImg = extractSteamTargetTitle(effectiveQuery) || plannedQueries[0] || effectiveQuery;
-        const imgs = await searchImagesUniversal(plannedQueries[0] || subjectForImg, {
+        const imgs = await imageSearchRunner(plannedQueries[0] || subjectForImg, {
             limit: 8,
             existingImages: citations.images,
             isGame: isGameTopic
@@ -649,7 +652,7 @@ export async function runDeepResearch(query, {
         for (const img of imgs) citations.addImage(img);
         if (citations.images.length < 3) {
             if (subjectForImg && subjectForImg.toLowerCase() !== String(plannedQueries[0] || "").toLowerCase()) {
-                const moreImgs = await searchImagesUniversal(subjectForImg, {
+                const moreImgs = await imageSearchRunner(subjectForImg, {
                     limit: 8,
                     existingImages: citations.images,
                     isGame: isGameTopic

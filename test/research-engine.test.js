@@ -400,6 +400,7 @@ test("13 & 18. Deep Research Engine: mode selection, multi-cycle follow-up searc
     const dossier = await runDeepResearch("Глубокое исследование AI benchmark growth 2026", {
         requestedMode: "deep",
         searchRunner: mockSearchRunner,
+        imageSearchRunner: async () => [],
         browserEngine: mockBrowser,
         llmService: {
             planResearchQueries: async () => ({ directions: ["Metrics", "Adoption"], queries: ["AI benchmark growth 2026"] }),
@@ -2389,6 +2390,7 @@ test("53. Cognitive & research upgrades (1.1 critique, 1.2 parallel keys, 1.4 au
     const dossier = await runDeepResearch("Расскажи про свежий патч Oxide Survival и покажи таблицу характеристик", {
         requestedMode: "extended",
         searchRunner: mockSearchRunner,
+        imageSearchRunner: async () => [],
         browserEngine: mockBrowser,
         llmService: mockDeepLlm,
         rateLimiter: createResearchRateLimiter({ maxPerMinute: 20, maxPerHour: 100 }),
@@ -2402,15 +2404,15 @@ test("53. Cognitive & research upgrades (1.1 critique, 1.2 parallel keys, 1.4 au
     const cyrQueries = [];
     await runDeepResearch("Какая актуальная ключевая ставка банка сейчас в мире", {
         requestedMode: "quick",
-        searchRunner: async (q) => {
-            cyrQueries.push(q);
+        searchRunner: async (q, options) => {
+            cyrQueries.push(q, ...(options.searchQueries || []));
             return { sources: [], images: [], queriedDomains: [] };
         },
         browserEngine: mockBrowser,
         rateLimiter: createResearchRateLimiter({ maxPerMinute: 20, maxPerHour: 100 }),
         userId: "test-53-cyr"
     });
-    assert.ok(cyrQueries.some((q) => /[A-Za-z]/.test(q)), "Expected automatic English companion query for pure Cyrillic prompt");
+    assert.ok(cyrQueries.some((q) => /central bank policy rate/.test(q)), "Expected automatic English companion query for pure Cyrillic prompt");
 
     // Server wiring verification (and confirm 1.3 sandbox test loop was NOT added)
     const [appSrc, llmSrc] = await Promise.all([

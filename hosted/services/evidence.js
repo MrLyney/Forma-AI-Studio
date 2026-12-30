@@ -1,3 +1,4 @@
+import {detectSourceConflicts} from "./citation-engine.js";
 import {comparison,comparisonGaps,comparisonGuide,targets,discoveryTerms,supplemental,qualifyComparison,readLeads,within,discover,mentions,covers} from "./retrieval.js";
 import {sourcePlan,wantsCurrent,researchBrief} from "./research-policy.js";
 import {readFeeds,exactLookup,planFeeds} from "./source-feeds.js";
@@ -197,6 +198,7 @@ export async function verifyEvidence({service,model,query,signals,lang,guest,sig
         comparisonGuide(sides),
         sides.length?"Answer every explicit subquestion. Give the reason if asked why. When comparing measurements quote the same metric for both subjects if available. Never confuse averages with extremes. Include the name with each measurement. Prefer the actual differentiating mechanism to release statistics or sales copy.":"",
         "For a request to enumerate, preserve the requested delimiter, scope and language from earlier turns. When a global total cannot be verified, still supply as many supported examples as practical. State what the list covers. Do not let uncertainty about a count erase a useful list.",
+        "Potential conflicts are hints only. Compare the same subject, date, units and metric before reporting a disagreement. Use the primary record for the requested time.",
         "Lead with the answer or a precise limitation. Do not force a formulaic introduction, a rating, an analogy, a list, or a closing question. Respect requested length. Use brief headings only for a long answer. If a false premise is established, correct it politely and explain the specific evidence.",
         "Origin registry is a directly read public record. Origin page is text read from a page. Origin grounding is a model-generated search summary linked to a URL, NOT a quotation or proof you opened a page. Snippets are leads only. Identical text on multiple domains is not independent confirmation. Do not invent citations or imply a consensus.",
         "For a numerical answer copy signs, units, currency, versions, time windows and scale exactly. Do not calculate conversions or round away differences unless asked. Separate publication date from the event date and observation period. Use YYYY-MM-DD dates when possible.",
@@ -212,6 +214,7 @@ export async function verifyEvidence({service,model,query,signals,lang,guest,sig
         sides.length?"For a broad comparison, aim for 3–5 short sections. Start by comparing the two subjects in ONE sentence using a span from each. Next, contrast concrete features on the same axes, with a practical consequence. Never use two isolated product blurbs. For a narrow follow-up or explicit choice give the decision first, tied to the requirement; a single strong match can suffice. Never fill a gap just to cover both. If the user requests brevity, keep it short.":""
     ].join("\n");
     const contents=JSON.stringify({answerLanguage:lang==="ru"?"Russian":lang==="uk"?"Ukrainian":lang,exactRequestedName:subject?.english,today:new Date().toISOString().slice(0,10),prior:signals.prior,question:query,visual:clues,
+        potentialConflicts:detectSourceConflicts(sources.map(s=>({...s,text:[s.facts].flat().join(" ")}))),
         independentEvidenceGroups:independentSources(sources).length,evidence:sources.map(evidencePacket)});
     try{
         const recommendation=recommends(query)||signals.prior.some(recommends);
