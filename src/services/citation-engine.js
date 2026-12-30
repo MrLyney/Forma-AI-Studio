@@ -1160,6 +1160,40 @@ export function assignSourceTrust(source = {}) {
     return "low";
 }
 
+export function detectSourceConflicts(sources = [], maxFindings = 4) {
+    if (!Array.isArray(sources) || sources.length < 2) return [];
+    const normalized = sources.map((s, idx) => ({
+        ...s,
+        sourceId: s?.sourceId || `S${idx + 1}`,
+        trust: s?.trust || assignSourceTrust(s),
+        resolvedDate: s?.resolvedDate || extractSourceDateIso(s) || "unknown"
+    }));
+    const dated = normalized.filter((s) => s?.resolvedDate && s.resolvedDate !== "unknown");
+    const findings = [];
+    const sortedByDate = [...dated].sort((a, b) => String(b.resolvedDate).localeCompare(String(a.resolvedDate)));
+    if (sortedByDate.length >= 2) {
+        const newest = sortedByDate[0];
+        const oldest = sortedByDate[sortedByDate.length - 1];
+        if (String(newest.resolvedDate).slice(0, 7) !== String(oldest.resolvedDate).slice(0, 7)) {
+            findings.push(`Разница во времени публикаций: [${newest.sourceId}] (${newest.domain}, ${newest.resolvedDate}, trust: ${newest.trust}) свежее чем [${oldest.sourceId}] (${oldest.domain}, ${oldest.resolvedDate}, trust: ${oldest.trust}).`);
+        }
+    }
+    const extractNums = (txt = "") => [...new Set((String(txt || "").match(/\b(?:v\d+(?:\.\d+)*|\d+(?:[.,]\d+)?(?:\s?%|(?:\s?(?:грн|uah|usd|eur|руб|\$|€|fps|гц|hz|api|gb|гб|тб|tb|мб|mb|ms|мс))))/gi) || []).map((x) => x.toLowerCase().trim()))].slice(0, 6);
+    const topAuth = normalized.find((s) => s.trust === "high") || normalized[0];
+    const topNums = extractNums(topAuth?.text || topAuth?.pageExcerpt || topAuth?.snippet || "");
+    for (const other of normalized) {
+        if (other === topAuth || findings.length >= maxFindings) continue;
+        const otherNums = extractNums(other?.text || other?.pageExcerpt || other?.snippet || "");
+        if (topNums.length && otherNums.length) {
+            const diff = otherNums.filter((n) => !topNums.includes(n));
+            if (diff.length && (other.trust !== "high" || other.resolvedDate !== topAuth.resolvedDate)) {
+                findings.push(`Расхождение числовых показателей между [${topAuth.sourceId}] (${topAuth.domain}, ${topAuth.resolvedDate}, trust: ${topAuth.trust}) и [${other.sourceId}] (${other.domain}, ${other.resolvedDate}, trust: ${other.trust}) — при расхождении приоритет у более свежего и авторитетного источника.`);
+            }
+        }
+    }
+    return findings.slice(0, maxFindings);
+}
+
 /**
  * Formats sources into compact keyword-focused chunks `[S1]..[Sn]` with date & trust metadata
  * and returns `sourcesMap` for the 0ms JS validator.
@@ -1221,10 +1255,16 @@ export function buildNumberedSourceChunks(sources = [], query = "", {
         blocks.push(`[${sid}] | url: ${s.url} | date: ${dateStr} | trust: ${trust} | freshness: ${freshTag} | status: ${s.opened ? "OPENED" : "SNIPPET_ONLY"}\ntext: ${entryText}`);
     });
 
+    const conflictNotes = detectSourceConflicts(orderedSources);
+    const conflictHeader = conflictNotes.length
+        ? `[CONFLICT_ANALYSIS — разрешение разногласий по дате и авторитетности]:\n- ${conflictNotes.join("\n- ")}\n\n`
+        : "";
+
     return {
-        formattedContext: blocks.join("\n\n"),
+        formattedContext: `${conflictHeader}${blocks.join("\n\n")}`,
         sourcesMap,
-        orderedSources
+        orderedSources,
+        conflictNotes
     };
 }
 

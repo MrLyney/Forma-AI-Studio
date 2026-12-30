@@ -31,6 +31,7 @@ import {
     assessSourceFreshness,
     buildNumberedSourceChunks,
     deduplicateParagraphsAndEntities,
+    detectSourceConflicts,
     enforceGroundedQuotesAndDigitsGate,
     enforcePatchMetaEvidenceLabel,
     isOpaqueRedirectWrapperUrl,
@@ -70,6 +71,7 @@ import {
     scoreSearchResult,
     shouldSearchWeb
 } from "../src/utils/web-search.js";
+import { createLlmService } from "../src/services/llm-service.js";
 
 function buildMinimalPdf(text) {
     const content = Buffer.from(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`, "latin1");
@@ -2214,4 +2216,216 @@ test("52. Collapsible older code blocks, table/code fullscreen zoom & search, te
     assert.match(uiCtrlSrc, /snip\.append\(mark\)/);
     assert.match(cssSrc, /\.code-card\.is-collapsed pre/);
     assert.match(i18nSrc, /Горячие клавиши/);
+});
+
+test("53. Cognitive & research upgrades (1.1 critique, 1.2 parallel keys, 1.4 auto math, 2.5 2-hop links, 2.6 cross-lingual, 2.7 conflict detection, 2.8 visual OCR, 3.9 Mini-RAG, 3.10 silent compaction, no 1.3 sandbox loop)", async () => {
+    // 2.7 detectSourceConflicts + [CONFLICT_ANALYSIS] header
+    const conflictSources = [
+        {
+            url: "https://example-forum.org/old-note",
+            title: "Старый пост про Node LTS",
+            domain: "example-forum.org",
+            trust: "medium",
+            publishedAt: "2024-05-01T00:00:00.000Z",
+            pageExcerpt: "Актуальный релиз v20.11.0 стоит 1200 рублей и требует 4 ГБ памяти."
+        },
+        {
+            url: "https://nodejs.org/en/about/previous-releases",
+            title: "Node.js Official Releases",
+            domain: "nodejs.org",
+            trust: "high",
+            publishedAt: "2026-11-15T00:00:00.000Z",
+            pageExcerpt: "Current LTS release is v24.11.1 and costs 2400 рублей with 8 ГБ RAM."
+        }
+    ];
+    const detected = detectSourceConflicts(conflictSources);
+    assert.ok(detected.length >= 1, "Expected conflict detected between 2024 medium source and 2026 high source");
+    const chunked = buildNumberedSourceChunks(conflictSources, "актуальный релиз Node LTS");
+    assert.ok(chunked.conflictNotes.length >= 1);
+    assert.match(chunked.formattedContext, /\[CONFLICT_ANALYSIS/);
+
+    // 1.1, 1.2, 2.7, 3.9, 3.10 LLM service methods via dual mock key pool
+    const keyCalls = [0, 0];
+    const makeMockClient = (slot) => ({
+        models: {
+            generateContent: async ({ contents = "", config = {} }) => {
+                keyCalls[slot]++;
+                const promptStr = String(contents || "");
+                if (promptStr.includes("ВЕТКА А")) {
+                    return { text: "- Подход А: оптимизируйте пул соединений и кэш." };
+                }
+                if (promptStr.includes("ВЕТКА Б")) {
+                    return { text: "- Подход Б: учтите риск утечек и деградацию под пиком." };
+                }
+                if (promptStr.includes("скрытый редактор-критик")) {
+                    return {
+                        text: JSON.stringify({
+                            hasCriticalIssue: true,
+                            flawSummary: "Неверный год в дате релиза",
+                            revisedReply: "Исправленный и развёрнутый ответ: по данным официального сайта nodejs.org актуальный релиз вышел в ноябре 2026 года и включает исправления безопасности."
+                        })
+                    };
+                }
+                if (promptStr.includes("поисковый индекс диалога")) {
+                    return {
+                        text: JSON.stringify({
+                            summary: "Обсудили настройку Node.js LTS и оптимизацию пула соединений.",
+                            tags: ["nodejs", "lts", "optimization"],
+                            entities: ["Node.js v24.11.1", "PostgreSQL"]
+                        })
+                    };
+                }
+                if (promptStr.includes("Сожми раннюю часть длинного диалога")) {
+                    return { text: "- Решено использовать Node.js 24 LTS и PostgreSQL пул до 20 соединений." };
+                }
+                if (config?.responseSchema?.properties?.conflicts) {
+                    return {
+                        text: JSON.stringify({
+                            claims: [{ fact: "LTS версия v24.11.1", source_id: "S1", exact_quote: "Current LTS release is v24.11.1", is_number_or_version: true }],
+                            conflicts: [{ topic: "Версия LTS", older_or_weak: "v20.11.0 (2024)", newer_or_strong: "v24.11.1 (nodejs.org, 2026)", winner_source_id: "S1" }],
+                            missing_info: []
+                        })
+                    };
+                }
+                return { text: "" };
+            }
+        }
+    });
+
+    const llm = createLlmService({ clients: [makeMockClient(0), makeMockClient(1)], defaultModel: "gemini-3.5-flash-lite" });
+    const parallelBlock = await llm.generateParallelHypotheses({ message: "Сравни подходы к масштабированию БД и кэша" });
+    assert.match(parallelBlock, /Подход А:/);
+    assert.match(parallelBlock, /Подход Б/);
+    assert.ok(keyCalls[0] >= 1 && keyCalls[1] >= 1, "Expected parallel branches to spread across both API key slots");
+
+    const draftLong = "А".repeat(280) + " предварительный черновик с опечаткой.";
+    const critique = await llm.critiqueAndReviseDraft({
+        message: "Какая версия LTS?",
+        draftReply: draftLong,
+        formattedSources: "[S1] nodejs.org v24.11.1"
+    });
+    assert.equal(critique?.flawSummary, "Неверный год в дате релиза");
+    assert.match(critique?.revisedReply || "", /nodejs\.org актуальный релиз/);
+
+    const claimsRes = await llm.extractGroundedClaims({ message: "Какая версия LTS?", formattedSources: "[S1] Current LTS release is v24.11.1" });
+    assert.equal(claimsRes.claims.length, 1);
+    assert.equal(claimsRes.conflicts.length, 1);
+    assert.equal(claimsRes.conflicts[0].winner_source_id, "S1");
+
+    const memIdx = await llm.indexChatMemorySummary({
+        title: "Оптимизация БД",
+        messages: [
+            { role: "user", text: "Какую версию Node LTS выбрать под PostgreSQL?" },
+            { role: "assistant", text: "Берите Node.js 24 LTS и настройте пул PostgreSQL." }
+        ]
+    });
+    assert.deepEqual(memIdx?.tags, ["nodejs", "lts", "optimization"]);
+    assert.ok(memIdx?.entities?.includes("PostgreSQL"));
+
+    const compacted = await llm.compactConversationHistory({
+        previousSummary: "",
+        olderMessages: [{ role: "user", text: "БД тормозит" }, { role: "assistant", text: "Используем Node 24 LTS" }]
+    });
+    assert.match(compacted, /Node\.js 24 LTS/);
+
+    // 2.5 2-hop primary link following + 2.6 cross-lingual + 2.8 visual OCR in deep-research
+    const ranQueries = [];
+    const openedUrls = [];
+    const mockSearchRunner = async (q) => {
+        ranQueries.push(q);
+        return {
+            sources: [
+                {
+                    url: "https://gamedev-blog.example.com/oxiderust-news",
+                    title: "Oxide Survival Island обновление патч",
+                    domain: "gamedev-blog.example.com",
+                    sourceType: "web",
+                    snippet: "Вышло свежее обновление игры Oxide Survival Island.",
+                    publishedAt: "2026-12-20T00:00:00Z"
+                }
+            ],
+            images: [{ url: "https://cdn.example.com/oxide-stats-table.png", title: "Oxide stats table" }],
+            queriedDomains: ["gamedev-blog.example.com"]
+        };
+    };
+    const mockBrowser = {
+        openUrl: async (url) => {
+            openedUrls.push(url);
+            if (url === "https://gamedev-blog.example.com/oxiderust-news") {
+                return {
+                    ok: true,
+                    url,
+                    finalUrl: url,
+                    domain: "gamedev-blog.example.com",
+                    title: "Oxide Survival Island обновление патч",
+                    publishedAt: "2026-12-20T00:00:00Z",
+                    text: "Подробности патча Oxide Survival Island смотрите на официальной странице релизов.",
+                    excerpt: "Подробности патча Oxide Survival Island смотрите на официальной странице релизов.",
+                    links: [
+                        { url: "https://github.com/catsbit/oxide-survival/releases/tag/v1.9", text: "Official release notes changelog Oxide Survival" }
+                    ],
+                    images: [{ url: "https://cdn.example.com/oxide-stats-table.png", title: "Oxide stats table" }]
+                };
+            }
+            return {
+                ok: true,
+                url,
+                finalUrl: url,
+                domain: "github.com",
+                title: "Release v1.9 - Oxide Survival",
+                publishedAt: "2026-12-20T00:00:00Z",
+                text: "Official changelog for Oxide Survival v1.9: added server tick optimization and new furnace.",
+                excerpt: "Official changelog for Oxide Survival v1.9: added server tick optimization and new furnace.",
+                links: []
+            };
+        }
+    };
+    const mockDeepLlm = {
+        inspectSearchVisualEvidence: async (q, urls) => ({
+            urls: urls.slice(0, 1),
+            text: "На таблице характеристик указано: FPS +25%, задержка сервера 18 мс."
+        })
+    };
+    const dossier = await runDeepResearch("Расскажи про свежий патч Oxide Survival и покажи таблицу характеристик", {
+        requestedMode: "extended",
+        searchRunner: mockSearchRunner,
+        browserEngine: mockBrowser,
+        llmService: mockDeepLlm,
+        rateLimiter: createResearchRateLimiter({ maxPerMinute: 20, maxPerHour: 100 }),
+        userId: "test-53"
+    });
+    assert.ok(ranQueries.some((q) => /[A-Za-z]/.test(q)), "Expected cross-lingual English search query");
+    assert.ok(openedUrls.includes("https://github.com/catsbit/oxide-survival/releases/tag/v1.9"), "Expected 2-hop official changelog URL opened");
+    assert.match(dossier.contextText || "", /FPS \+25%/, "Expected visual OCR evidence attached to research dossier contextText");
+
+    // 2.6 pure Cyrillic query gets automatic English companion search query
+    const cyrQueries = [];
+    await runDeepResearch("Какая актуальная ключевая ставка банка сейчас в мире", {
+        requestedMode: "quick",
+        searchRunner: async (q) => {
+            cyrQueries.push(q);
+            return { sources: [], images: [], queriedDomains: [] };
+        },
+        browserEngine: mockBrowser,
+        rateLimiter: createResearchRateLimiter({ maxPerMinute: 20, maxPerHour: 100 }),
+        userId: "test-53-cyr"
+    });
+    assert.ok(cyrQueries.some((q) => /[A-Za-z]/.test(q)), "Expected automatic English companion query for pure Cyrillic prompt");
+
+    // Server wiring verification (and confirm 1.3 sandbox test loop was NOT added)
+    const [appSrc, llmSrc] = await Promise.all([
+        readFile(resolvePath("src/server/app.js"), "utf8"),
+        readFile(resolvePath("src/services/llm-service.js"), "utf8")
+    ]);
+    assert.match(appSrc, /updatedCompactedSummary/);
+    assert.match(appSrc, /chat\.memoryIndex/);
+    assert.match(appSrc, /shouldRunCritique/);
+    assert.match(appSrc, /shouldUseParallelBranches/);
+    assert.match(appSrc, /needsPostSearchMath/);
+    assert.match(llmSrc, /generateParallelHypotheses/);
+    assert.match(llmSrc, /critiqueAndReviseDraft/);
+    assert.match(llmSrc, /inspectSearchVisualEvidence/);
+    assert.match(llmSrc, /indexChatMemorySummary/);
+    assert.match(llmSrc, /compactConversationHistory/);
+    assert.doesNotMatch(appSrc, /runAutoSandboxTest|sandboxSelfTest/);
 });

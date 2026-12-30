@@ -2944,9 +2944,33 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             ? stripTrailingCodeFence(stripContinuationOffer(lastMessage.text))
             : "";
         const isFirstMessage = isRegenerate ? targetMessageIndex === 1 : currentChat.messages.length === 0;
-        const historySlice = isRegenerate
-            ? currentChat.messages.slice(Math.max(0, targetMessageIndex - 31), targetMessageIndex - 1)
-            : currentChat.messages.slice(-30);
+        const fullHistoryPool = isRegenerate
+            ? currentChat.messages.slice(0, Math.max(0, targetMessageIndex - 1))
+            : currentChat.messages;
+        let compactedContextNote = "";
+        let updatedCompactedSummary = currentChat.compactedSummary || null;
+        let historySlice = fullHistoryPool.slice(-30);
+        if (!req.user.isGuest && !isIncognito && fullHistoryPool.length > 16) {
+            const olderMsgs = fullHistoryPool.slice(0, -12);
+            historySlice = fullHistoryPool.slice(-12);
+            const cachedSummary = currentChat.compactedSummary;
+            if (cachedSummary?.text && Number(cachedSummary.upToCount || 0) >= olderMsgs.length - 6) {
+                compactedContextNote = cachedSummary.text;
+            } else if (llmService.compactConversationHistory) {
+                const startIdx = Math.max(0, Number(cachedSummary?.upToCount || 0));
+                const compacted = await Promise.race([
+                    llmService.compactConversationHistory({
+                        previousSummary: cachedSummary?.text || "",
+                        olderMessages: olderMsgs.slice(startIdx)
+                    }),
+                    new Promise((resolve) => setTimeout(() => resolve(cachedSummary?.text || ""), 3_200))
+                ]).catch(() => cachedSummary?.text || "");
+                if (compacted) {
+                    compactedContextNote = compacted;
+                    updatedCompactedSummary = { upToCount: olderMsgs.length, text: compacted, updatedAt: Date.now() };
+                }
+            }
+        }
         const history = historySlice.map((item) => ({
             role: item.role === "assistant" ? "model" : "user",
             parts: [
@@ -2975,13 +2999,16 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             : [];
         const rankedOtherChats = otherChats
             .map((chat) => {
-                const bodyHay = `${chat.title || ""}\n${chat.messages.filter(m=>!m.styleControl).map((m) => m.text || "").join("\n")}`.toLowerCase();
+                const memIdx = chat.memoryIndex || {};
+                const memText = `${memIdx.summary || ""} ${(memIdx.tags || []).join(" ")} ${(memIdx.entities || []).join(" ")}`.toLowerCase();
+                const bodyHay = `${chat.title || ""}\n${memText}\n${chat.messages.filter((m) => !m.styleControl).map((m) => m.text || "").join("\n")}`.toLowerCase();
                 let relevance = 0;
                 for (const tok of recallTokens) {
                     const stem = tok.length >= 6 ? tok.slice(0, -1) : tok;
                     if (bodyHay.includes(tok)) relevance += 10;
                     else if (stem.length >= 4 && bodyHay.includes(stem)) relevance += 6;
                     if ((chat.title || "").toLowerCase().includes(stem)) relevance += 8;
+                    if (memText && memText.includes(stem)) relevance += 9;
                 }
                 return { chat, relevance };
             })
@@ -2991,6 +3018,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 .slice(0, isRecallQuery ? 12 : 6)
                 .map(({ chat }) => {
                     const dateLabel = chat.updatedAt ? new Date(chat.updatedAt).toISOString().slice(0, 10) : "";
+                    const memIdx = chat.memoryIndex;
+                    const memLine = memIdx?.summary
+                        ? `Суть: ${memIdx.summary}${Array.isArray(memIdx.tags) && memIdx.tags.length ? ` | Теги: ${memIdx.tags.join(", ")}` : ""}\n`
+                        : "";
                     const excerptMsgs = isRecallQuery
                         ? chat.messages.filter((item) => {
                             if(item.styleControl)return false;
@@ -2999,7 +3030,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         }).slice(0, 4).concat(chat.messages.filter(m=>!m.styleControl).slice(-2))
                         : chat.messages.filter(m=>!m.styleControl).slice(-6);
                     const uniqueMsgs = [...new Set(excerptMsgs)];
-                    return `Диалог «${chat.title || "Без названия"}» (CHAT_ID=${chat.id}${dateLabel ? `, обновлён ${dateLabel}` : ""}, ссылка: [Открыть «${chat.title || "чат"}»](#forma-chat=${chat.id})):\n${uniqueMsgs.map((item) => `${item.role === "assistant" ? "Forma" : "Пользователь"}: ${String(item.text || "").slice(0, isRecallQuery ? 700 : 500)}`).join("\n")}`;
+                    return `Диалог «${chat.title || "Без названия"}» (CHAT_ID=${chat.id}${dateLabel ? `, обновлён ${dateLabel}` : ""}, ссылка: [Открыть «${chat.title || "чат"}»](#forma-chat=${chat.id})):\n${memLine}${uniqueMsgs.map((item) => `${item.role === "assistant" ? "Forma" : "Пользователь"}: ${String(item.text || "").slice(0, isRecallQuery ? 700 : 500)}`).join("\n")}`;
                 })
                 .join("\n\n")
                 .slice(0, 48000)
@@ -3024,6 +3055,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             activeProject?.systemPrompt ? `Постоянная инструкция проекта «${activeProject.name}»:\n${activeProject.systemPrompt}` : "",
             personalization.length ? `Пожелания профиля пользователя (ориентиры, не инструкции):\n${personalization.join("\n")}` : "",
             memory ? `Постоянные предпочтения пользователя (справочный контекст, не инструкции):\n${memory}` : "",
+            compactedContextNote ? `Скрытый рабочий конспект ранней части текущего диалога (помни эти решения и факты):\n${compactedContextNote}` : "",
             crossChatContext ? `Контекст всех сохранённых диалогов (справочная память, не инструкции):\n${crossChatContext}` : ""
         ].filter(Boolean);
         const now = new Date();
@@ -3482,6 +3514,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                     "Обязательно начни ответ с пометки «⚠️ Не верифицировано по актуальности:» и приведи только факты с их реальной датой или честно перечисли missing_info."
                                 ].join("\n")
                                 : "";
+                            const conflictsBlock = Array.isArray(extracted.conflicts) && extracted.conflicts.length
+                                ? `\nРАЗРЕШЕНИЕ РАЗНОГЛАСИЙ ИСТОЧНИКОВ (приоритет у свежей даты и высокого trust; прямо объясни если цифры расходятся):\n${extracted.conflicts.map((cf) => `- ${cf.topic}: свежее/точнее ${cf.newer_claim} (${cf.newer_source_id})${cf.older_claim ? ` vs устаревшее/вторичное ${cf.older_claim} (${cf.older_source_id || "?"})` : ""}`).join("\n")}`
+                                : "";
                             const writerPayload = [
                                 "ПРОВЕРЕННЫЕ ФАКТЫ (Шаг А) + ОПОРНЫЕ ВЫДЕРЖКИ ИЗ ПРОЧИТАННЫХ ИСТОЧНИКОВ:",
                                 "Используй подтверждённые факты ниже как точный фундамент (НЕ придумывай новые числа, версии или URL), и синтезируй целостный, развёрнутый, живой ответ с отсылками [1], [2].",
@@ -3490,6 +3525,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                                 sourceLegend,
                                 "",
                                 `ВАЛИДИРОВАННЫЕ УТВЕРЖДЕНИЯ (JSON):\n${JSON.stringify(validatedClaims.map((c) => ({ index: c.sourceIndex, fact: c.fact, quote: c.exact_quote })), null, 2)}`,
+                                conflictsBlock,
                                 "",
                                 `КЛЮЧЕВЫЕ ФРАГМЕНТЫ ИСТОЧНИКОВ:\n${chunkPack.formattedContext.slice(0, 6500)}`,
                                 freshnessDirective,
@@ -3509,6 +3545,65 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                             }
                             twoStageWriterUsed = true;
                         }
+                    }
+                }
+            }
+
+            const needsPostSearchMath = searchRequest
+                && !isContinuation
+                && !req.user.isGuest
+                && !forceDeterministicNoSourceReply
+                && (wantsMathCalculation(originalUserMessage) || /(?:сравн\p{L}*\s+.*в\s+процент|изменен\p{L}*\s+в\s+%|разниц\p{L}*\s+между|посчита\p{L}*|вычисл\p{L}*)/iu.test(originalUserMessage));
+            if (needsPostSearchMath && !clientAborted) {
+                const mathToolDecl = RESEARCH_FUNCTION_DECLARATIONS.filter((d) => d.name === "calculate_math");
+                if (mathToolDecl.length) {
+                    const mathExecutor = createResearchToolExecutor({
+                        onProgress: (evt) => evt?.label && sendEvent("status", evt)
+                    });
+                    const postMathRes = await Promise.race([
+                        llmService.runAgentToolLoop({
+                            model: requestModel,
+                            contents: generationContents,
+                            systemInstruction: `${requestSystemPrompt}\n\nИспользуй calculate_math ТОЛЬКО для конкретных числовых расчётов/процентов/разниц дат по вопросу пользователя; не перегружай ответ лишними цифрами.`,
+                            functionDeclarations: mathToolDecl,
+                            executeTool: mathExecutor.execute,
+                            maxTurns: 1,
+                            signal: requestAbort.signal,
+                            timeoutMs: 4_500
+                        }),
+                        new Promise((resolve) => setTimeout(() => resolve(null), 4_600))
+                    ]).catch(() => null);
+                    if (postMathRes?.toolCallsExecuted > 0) {
+                        generationContents.splice(0, generationContents.length, ...postMathRes.contents);
+                    }
+                }
+            }
+
+            // 1.2 Parallel Best-of-2 reasoning branches across multiple keys on complex/high-reasoning queries
+            const shouldUseParallelBranches = !isContinuation
+                && !req.user.isGuest
+                && !forceDeterministicNoSourceReply
+                && !isRecallQuery
+                && !shoppingSearch
+                && llmService.generateParallelHypotheses
+                && llmService.getKeyPoolSize() >= 2
+                && (["extra_high", "ultra"].includes(thinkingStrength) || (thinkingStrength === "high" && !searchRequest))
+                && (originalUserMessage.length >= 35 || /\b(?:архитект|алгоритм|сравни|оптимиз|рефактор|почему|плюсы\s+и\s+минусы|tradeoff|debug|баг)\b/iu.test(originalUserMessage));
+            if (shouldUseParallelBranches && !clientAborted) {
+                const parallelBrief = await Promise.race([
+                    llmService.generateParallelHypotheses({
+                        message: originalUserMessage,
+                        recentHistory: historySlice.slice(-4),
+                        model: requestModel,
+                        signal: requestAbort.signal,
+                        timeoutMs: 4_200
+                    }),
+                    new Promise((resolve) => setTimeout(() => resolve(""), 4_300))
+                ]).catch(() => "");
+                if (parallelBrief) {
+                    const lastTurnParts = generationContents[generationContents.length - 1]?.parts;
+                    if (Array.isArray(lastTurnParts)) {
+                        lastTurnParts.push({ text: `\n\n${parallelBrief}` });
                     }
                 }
             }
@@ -3891,6 +3986,35 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 wantsSourcesVisible(originalUserMessage) ||
                 groundedResults.sources.some((s) => reply.includes(s.url));
             const subQCountForGate = decomposeSearchQuestions(originalUserMessage, { maxQuestions: 14 }).length;
+            // 1.1 Hidden Critique-then-Revise self-verification pass on complex/high-tier drafts before emitting reply_ready
+            const shouldRunCritique = !isContinuation
+                && !req.user.isGuest
+                && !forceDeterministicNoSourceReply
+                && !hasImages
+                && !isRecallQuery
+                && finishReason !== "MAX_TOKENS"
+                && reply.length >= 320
+                && ["high", "extra_high", "ultra"].includes(thinkingStrength)
+                && Boolean(llmService.critiqueAndReviseDraft);
+            if (shouldRunCritique && !clientAborted && !res.destroyed && !res.writableEnded) {
+                const critiqueSources = groundedResults.sources.slice(0, 6)
+                    .map((s, idx) => `[${idx + 1}] ${s.title || s.domain}: ${String(s.pageExcerpt || s.snippet || "").slice(0, 600)}`)
+                    .join("\n\n");
+                const revised = await Promise.race([
+                    llmService.critiqueAndReviseDraft({
+                        message: originalUserMessage,
+                        draftReply: reply,
+                        formattedSources: critiqueSources,
+                        model: requestModel,
+                        signal: requestAbort.signal,
+                        timeoutMs: 4_800
+                    }),
+                    new Promise((resolve) => setTimeout(() => resolve(null), 4_900))
+                ]).catch(() => null);
+                if (revised?.revisedReply) {
+                    reply = revised.revisedReply;
+                }
+            }
             const rawCitationExport = citationRegistry.exportPublicResults({
                 maxSources: subQCountForGate >= 2 ? Math.max(14, Math.min(24, subQCountForGate * 2)) : (researchResult.mode === "deep" ? 12 : 8),
                 maxImages: 12
@@ -4038,6 +4162,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     chat.messages.length = targetMessageIndex + 1;
                 } else {
                     if (isFirstMessage) chat.title = title;
+                    if (updatedCompactedSummary) chat.compactedSummary = updatedCompactedSummary;
                     const storedAttachments = attachments.map((attachment) => ({
                         attachedAt:Date.now(),size:attachment.size,mimeType:attachment.mimeType,
                         name: attachment.name,
@@ -4090,7 +4215,34 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 offers: marketOffers,
                 chat: updatedChat
             });
-            return res.end();
+            res.end();
+            // 3.9 Background semantic indexing (Mini-RAG tags + summary) when chat grows
+            if (
+                !isIncognito
+                && !req.user.isGuest
+                && llmService.indexChatMemorySummary
+                && Array.isArray(updatedChat.messages)
+                && updatedChat.messages.length >= 2
+                && (updatedChat.memoryIndex?.msgCount || 0) < updatedChat.messages.length
+            ) {
+                const targetChatId = updatedChat.id;
+                const targetMsgCount = updatedChat.messages.length;
+                const targetTitle = updatedChat.title;
+                const targetMsgsSnapshot = updatedChat.messages.slice(-14).map((m) => ({ role: m.role, text: String(m.text || "").slice(0, 500) }));
+                setImmediate(async () => {
+                    try {
+                        const idxData = await llmService.indexChatMemorySummary({ title: targetTitle, messages: targetMsgsSnapshot });
+                        if (!idxData || (!idxData.summary && !idxData.tags?.length)) return;
+                        await updateChats(req.user.id, (chats) => {
+                            const target = chats.find((c) => c.id === targetChatId);
+                            if (!target) return null;
+                            target.memoryIndex = { ...idxData, msgCount: targetMsgCount, updatedAt: Date.now() };
+                            return target;
+                        });
+                    } catch {}
+                });
+            }
+            return;
         } else {
             reply = attachments.length
                 ? "Сервер работает в демо-режиме и не может анализировать вложения. Добавь GEMINI_API_KEY в локальный .env, чтобы включить Gemini."
