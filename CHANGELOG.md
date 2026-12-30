@@ -1,3 +1,37 @@
+## Forma AI Studio v2.6.0
+
+[Открыть Forma](https://forma-ai-studio.oakyak32.chatgpt.site) · [Все изменения с v2.5.0](https://github.com/MrLyney/Forma-AI-Studio/compare/v2.5.0...v2.6.0)
+
+### Когнитивные рассуждения и самопроверка ИИ
+
+- **Параллельные гипотезы (`generateParallelHypotheses` в `src/services/llm-service.js`)**: сложные вопросы анализируются сразу двумя независимыми ветками рассуждений (`ВЕТКА А` и `ВЕТКА Б`) с распределением вызовов по разным слотам пула API-ключей (`runWithKeyPool(..., { slotOffset })`), чтобы находить альтернативные подходы и слабые места без лишних задержек.
+- **Скрытый редактор-критик (`critiqueAndReviseDraft`)**: перед финальной выдачей черновой ответ при необходимости сверяется с подтверждёнными источниками на критические неточности (`hasCriticalIssue`, `flawSummary`) и автоматически корректируется.
+- **Автоматические вычисления после поиска (`needsPostSearchMath` в `src/server/app.js`)**: при сравнении цифр, процентов, курсов и разницы показателей модель автоматически вызывает песочницу `calculate_math` вместо приблизительного подсчёта в тексте.
+
+### Глубокое исследование, 2-hop переходы и визуальный OCR
+
+- **2-hop переход по первоисточникам (`src/services/deep-research.js`)**: пайплайн распознаёт ссылки на официальные релизы и списки изменений внутри новостных/обзорных страниц и дооткрывает первоисточник.
+- **Кросс-язычное сопровождение кириллических запросов**: для чисто русскоязычных и украиноязычных запросов формируется англоязычный запрос-компаньон (релизы, характеристики, системные требования, обзоры), чтобы не терять официальную документацию.
+- **Детектор конфликтов источников (`detectSourceConflicts`, `src/services/citation-engine.js`)**: сопоставляет даты и доверие источников, добавляет в контекст блок `[CONFLICT_ANALYSIS]` и поле `conflicts` (`topic`, `older_or_weak`, `newer_or_strong`, `winner_source_id`) в `FACT_EXTRACTION_SCHEMA`, явно объясняя расхождения между старыми и актуальными публикациями.
+- **Визуальный OCR по найденным материалам (`inspectSearchVisualEvidence`)**: умеет извлекать данные из таблиц и инфографики со скриншотов в поисковой выдаче.
+
+### Долгая память и кросс-чатный индекс (Mini-RAG)
+
+- **Индексация сути диалогов (`indexChatMemorySummary`)**: для чатов строится компактный индекс `memoryIndex` (`summary`, `tags`, `entities`), который ускоряет и уточняет кросс-чатный поиск и генерацию кликабельных ссылок на прошлые диалоги (`#forma-chat=...`).
+- **Тихое сжатие длинных переписок (`compactConversationHistory`)**: когда число сообщений в диалоге превышает `16`, ранняя часть автоматически сжимается в скрытый рабочий конспект (`compactedSummary`), сохраняя принятые решения и факты без переполнения контекста.
+
+### Тесты, синхронизация и инфраструктура релиза
+
+- **Расширенное тестирование (`test/research-engine.test.js`)**: добавлен комплексный тест `53` на все 9 когнитивных и исследовательских подсистем (`generateParallelHypotheses`, `critiqueAndReviseDraft`, `needsPostSearchMath`, 2-hop ссылки, кросс-язычный поиск, `detectSourceConflicts`, `inspectSearchVisualEvidence`, `indexChatMemorySummary`, `compactConversationHistory`).
+- **Сверка с `hosted/`**: общие UI-скрипты, стили, диалоги и профили голосов проверяются через `npm run sync:check`, поисковые движки Node.js и `hosted/` остаются разделёнными в соответствии с [AGENTS.md](AGENTS.md).
+- **Обновление версий и релиза**: обновлены версии пакетов и lock-файлов (`package.json`, `package-lock.json`, `hosted/package.json`, `hosted/package-lock.json`) до `2.6.0`.
+
+### Включённый коммит
+
+- [`c04a395`](https://github.com/MrLyney/Forma-AI-Studio/commit/c04a3957316e81830c070171ad398f3742cb53fa) feat: cognitive reasoning, 2-hop cross-lingual search, conflict detection, visual OCR, and silent memory
+
+---
+
 ## Forma AI Studio v2.5.0
 
 [Открыть Forma](https://forma-ai-studio.oakyak32.chatgpt.site) · [Все изменения с v2.2.0](https://github.com/MrLyney/Forma-AI-Studio/compare/v2.2.0...v2.5.0)

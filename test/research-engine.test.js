@@ -1456,7 +1456,7 @@ test("40. v2.0.0 i18n completeness: covers Canvas, diagrams, runner, slash comma
         readFile(new URL("../public/scripts/ui-controls.js", import.meta.url), "utf8"),
         readFile(new URL("../package.json", import.meta.url), "utf8")
     ]);
-    assert.equal(JSON.parse(pkgRaw).version, "2.5.0");
+    assert.equal(JSON.parse(pkgRaw).version, "2.6.0");
 
     for (const phrase of [
         "Режим Canvas",
