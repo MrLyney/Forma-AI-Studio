@@ -30,9 +30,9 @@ export const RESEARCH_MODE_CONFIG = {
         mode: "quick",
         label: "Quick Search",
         maxAdditionalCycles: 0,
-        maxPages: 3,
+        maxPages: 2,
         maxParallel: 6,
-        maxDurationMs: 3_500,
+        maxDurationMs: 2_200,
         maxExcerptChars: 2400,
         maxApiCalls: 1
     },
@@ -40,11 +40,11 @@ export const RESEARCH_MODE_CONFIG = {
         mode: "extended",
         label: "Extended Search",
         maxAdditionalCycles: 0,
-        maxPages: 4,
+        maxPages: 3,
         maxParallel: 6,
-        maxDurationMs: 5_500,
+        maxDurationMs: 3_200,
         maxExcerptChars: 2800,
-        maxApiCalls: 1
+        maxApiCalls: 3
     },
     deep: {
         mode: "deep",
@@ -52,7 +52,7 @@ export const RESEARCH_MODE_CONFIG = {
         maxAdditionalCycles: 3,
         maxPages: 20,
         maxParallel: 4,
-        maxDurationMs: 14_000,
+        maxDurationMs: 11_000,
         maxExcerptChars: 3800,
         maxApiCalls: 4
     }
@@ -496,7 +496,7 @@ export async function runDeepResearch(query, {
             if (signal?.aborted || Date.now() - startedAt > cfg.maxDurationMs) return;
             pagesOpenedCount++;
             const remainingBudget = Math.max(1500, cfg.maxDurationMs - (Date.now() - startedAt));
-            const openTimeoutMs = Math.min(2800, remainingBudget);
+            const openTimeoutMs = Math.min(1800, remainingBudget);
             let openTimer = null;
             const page = await Promise.race([
                 browserEngine.openUrl(source.url, {
@@ -592,10 +592,13 @@ export async function runDeepResearch(query, {
         }
     }
 
-    await enrichDiscoveredSteamUrls();
+    const hasFastSteamDeals = (liveSteamDeals?.gameSources?.length || 0) >= 4 && !isMultiQuestion && cfg.mode !== "deep";
+    if (!hasFastSteamDeals) {
+        await enrichDiscoveredSteamUrls();
 
-    // Step 9-11: Open top pages from initial search
-    await openCandidateBatch(citations.entries.slice(0, cfg.maxPages));
+        // Step 9-11: Open top pages from initial search
+        await openCandidateBatch(citations.entries.slice(0, cfg.maxPages));
+    }
 
     // Step 11b: 2-Hop Primary Source Link Following (follow official release notes/docs/changelogs linked inside opened secondary pages)
     if (!signal?.aborted && (Date.now() - startedAt) < Math.round(cfg.maxDurationMs * 0.65) && citations.entries.length > 0) {

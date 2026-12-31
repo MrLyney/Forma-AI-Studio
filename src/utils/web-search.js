@@ -173,7 +173,7 @@ export async function searchBingRss(query, limit = 8, { news = false } = {}) {
     const clean = String(query || "").trim().slice(0, 220);
     if (!clean) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 2400);
     try {
         const base = news ? "https://www.bing.com/news/search" : "https://www.bing.com/search";
         const url = `${base}?q=${encodeURIComponent(clean)}&format=rss`;
@@ -235,7 +235,7 @@ export async function searchGoogleNewsRss(query, limit = 6, { lang = "ru" } = {}
     const clean = String(query || "").trim().slice(0, 180);
     if (!clean) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3800);
+    const timer = setTimeout(() => controller.abort(), 2300);
     try {
         const hl = lang === "en" ? "en-US&gl=US&ceid=US:en" : "ru&gl=RU&ceid=RU:ru";
         const resp = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(clean)}&hl=${hl}`, {
@@ -336,7 +336,7 @@ export async function searchAcademicPapers(query, limit = 4) {
     const clean = String(query || "").trim().slice(0, 140);
     if (!clean) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3800);
+    const timer = setTimeout(() => controller.abort(), 2300);
     try {
         const [arxivRes, crossrefRes] = await Promise.all([
             fetch(`https://export.arxiv.org/api/query?search_query=all:${encodeURIComponent(clean)}&max_results=${Math.min(limit, 3)}`, {
@@ -402,7 +402,7 @@ export async function searchTavily(query, limit = 6) {
     const apiKey = process.env.TAVILY_API_KEY;
     if (!apiKey) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const resp = await fetch("https://api.tavily.com/search", {
             method: "POST",
@@ -441,7 +441,7 @@ export async function searchExa(query, limit = 6) {
     const apiKey = process.env.EXA_API_KEY;
     if (!apiKey) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const resp = await fetch("https://api.exa.ai/search", {
             method: "POST",
@@ -480,7 +480,7 @@ export async function searchSearxng(query, limit = 8) {
     const base = safePublicUrl(process.env.SEARXNG_URL || "", { allowHttp: true });
     if (!base) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const target = `${base.replace(/\/+$/, "")}/search?q=${encodeURIComponent(String(query || "").slice(0, 220))}&format=json`;
         const resp = await fetch(target, { signal: controller.signal });
@@ -509,7 +509,7 @@ export async function searchBraveApi(query, limit = 6) {
     const apiKey = process.env.BRAVE_SEARCH_API_KEY;
     if (!apiKey) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const resp = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(String(query || "").slice(0, 220))}&count=${limit}`, {
             signal: controller.signal,
@@ -541,7 +541,7 @@ export async function searchGoogleCustomSearch(query, limit = 8) {
     const cx = process.env.GOOGLE_CSE_CX || process.env.GOOGLE_SEARCH_CX;
     if (!apiKey || !cx) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const url = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(apiKey)}&cx=${encodeURIComponent(cx)}&q=${encodeURIComponent(String(query || "").slice(0, 220))}&num=${Math.min(10, Math.max(1, limit))}`;
         const resp = await fetch(url, { signal: controller.signal });
@@ -569,7 +569,7 @@ export async function searchSerperApi(query, limit = 8) {
     const apiKey = process.env.SERPER_API_KEY;
     if (!apiKey) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const resp = await fetch("https://google.serper.dev/search", {
             method: "POST",
@@ -1043,7 +1043,7 @@ export async function searchDuckDuckGoLite(query, limit = 8) {
         if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
         ddgLastRequestAt = Date.now();
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 4500);
+        const timer = setTimeout(() => controller.abort(), 2500);
         try {
             const resp = await fetch(`https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(clean)}`, {
                 signal: controller.signal,
@@ -1099,7 +1099,7 @@ export async function searchItchIo(query, limit = 5) {
     if (clean.length < 2) return [];
     const subjTokens = extractQueryTokens([clean]);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3800);
+    const timer = setTimeout(() => controller.abort(), 2300);
     try {
         const resp = await fetch(`https://itch.io/search?q=${encodeURIComponent(clean)}`, {
             signal: controller.signal,
@@ -1250,7 +1250,7 @@ export async function searchGooglePlayApps(query, limit = 2) {
     const clean = String(query || "").replace(/\b(?:игра|игру|игры|игре|скачать|обзор|фото|скриншоты|конфликт|подробнее|game|mobile|ios|android)\b/giu, "").replace(/\s+/g, " ").trim().slice(0, 90);
     if (clean.length < 2) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const resp = await fetch(`https://play.google.com/store/search?q=${encodeURIComponent(clean)}&c=apps&hl=ru&gl=US`, {
             signal: controller.signal,
@@ -1438,7 +1438,7 @@ export async function searchDuckDuckGoHtml(query, limit = 6) {
     const clean = String(query || "").trim().slice(0, 180);
     if (!clean) return [];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3800);
+    const timer = setTimeout(() => controller.abort(), 2300);
     try {
         const resp = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(clean)}`, {
             signal: controller.signal,
@@ -1486,7 +1486,7 @@ export async function searchYouTubeVideos(query, limit = 5, originalMessage = ""
     if (!subjTokens.length) return [];
     const sortByDate = /(?:последн|недавн|свеж|нов\w*\s+(?:видео|выпуск|ролик))/iu.test(`${query || ""} ${originalMessage || ""}`);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 2500);
     let results = [];
     try {
         const resp = await fetch(`https://www.youtube.com/results?search_query=${encodeURIComponent(searchTerm)}${sortByDate ? "&sp=CAI%3D" : ""}`, {
@@ -1726,7 +1726,7 @@ export async function searchRedditJson(query, limit = 5) {
 async function fetchGitHubRepoReleaseBundle(slug) {
     if (!slug) return null;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const headers = { "User-Agent": "FormaStudio/2.0", Accept: "application/vnd.github+json" };
         const [repoResp, relResp] = await Promise.all([
@@ -1767,7 +1767,7 @@ async function fetchGitHubRepoReleaseBundle(slug) {
 
 async function fetchNodeJsLtsSchedule() {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 2400);
     try {
         const resp = await fetch("https://nodejs.org/dist/index.json", {
             signal: controller.signal,
@@ -1814,7 +1814,7 @@ async function fetchNodeJsLtsSchedule() {
 
 async function fetchLiveExchangeRates(queryContext = "") {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), 2500);
     try {
         const wantsNbu = /(?:нбу|uah|гривн|usd\s*\/\s*uah|eur\s*\/\s*uah)/iu.test(queryContext);
         if (wantsNbu) {

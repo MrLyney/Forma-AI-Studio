@@ -4496,7 +4496,7 @@ const page = `<!doctype html>
 <link rel="stylesheet" href="/static/styles/pinned.css?v=250">
 <link rel="stylesheet" href="/static/styles/caret.css?v=250">
 <link rel="stylesheet" href="/static/styles/layout.css?v=250">
-<link rel="stylesheet" href="/static/styles/live-generation.css?v=250">
+<link rel="stylesheet" href="/static/styles/live-generation.css?v=251">
 <link rel="stylesheet" href="/static/styles/code-tools.css?v=250">
 <link rel="stylesheet" href="/static/styles/attachments.css?v=250">
 <style>
@@ -4523,7 +4523,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/styles/accounts.css?v=256">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=250">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=251">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
 </head>
 <body>

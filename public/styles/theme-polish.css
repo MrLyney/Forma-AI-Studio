@@ -7047,7 +7047,7 @@ html[data-theme="dark"] .chat-row:hover {
 
 @media (min-width: 769px) {
     .message.assistant .message-content > .message-text:not(:has(pre, table, figure, img, .code-card)) {
-        width: fit-content;
+        width: 100%;
         max-width: 100%;
         box-sizing: border-box;
     }
