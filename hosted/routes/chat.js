@@ -574,6 +574,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 return res.end();
             }
             const hasImages=visionFiles.length>0;
+            const previousReply=historySlice.filter(m=>!m.styleControl).at(-1);
+            const failedLookup=previousReply?.role==="assistant" && /поисковый сервис временно недоступен|не удалось проверить|поиск не успел завершиться|не смог проверить ответ|в доступных источниках не нашёл|пошуковий сервіс тимчасово недоступний|пошук не встиг|не вдалося перевірити|timed out|search service is unavailable|couldn't verify/iu.test(previousReply.text);
+            const searchExplanation=failedLookup && !hasImages && !effectiveUserAttachments.length &&
+                /^(?:в плане[ ,]+)?(?:почему|чому|why)(?:\s+(?:(?:(?:он|поиск|сервис|пошук|він)\s+)?(?:(?:тебе|тобі)\s+)?(?:не\s*доступ[а-яії]*|не работает|не ищет|не працює)|is (?:it|search) unavailable))?[?!. ]*$/iu.test(originalUserMessage.trim());
             const instant=!isContinuation&&!effectiveUserAttachments.length&&!hasImages&&webSearchMode!=="on"
                 ? instantAnswer(originalUserMessage,historySlice,responseLanguage,{
                     regenerate:isRegenerate,personal:!isIncognito&&Boolean(styleInstruction(req.user.preferences.writingStyle))
@@ -589,7 +593,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const editing=webSearchMode!=="on" && (localRewrite(originalUserMessage)||selfContained(originalUserMessage));
             const imageOnly=hasImages && !requiresVisualSearch(originalUserMessage) && webSearchMode!=="on";
             const [searchDecision, weatherResult, availableModels] = await Promise.all([
-                !instant && !isContinuation
+                !instant && !searchExplanation && !isContinuation
                     ? imageOnly ? Promise.resolve({shouldSearch:false,mode:"none"}) : (briefFact || (liveLookup&&!editing)) ? Promise.resolve({shouldSearch:true,mode:"quick"}) : analyzeSearchNeed(originalUserMessage, {
                         webSearchMode,
                         llmService,
@@ -597,12 +601,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         hasImages
                     })
                     : Promise.resolve({ shouldSearch: false, reason: "continuation", mode: "none" }),
-                !instant && !offline && !isContinuation && !imageOnly && !editing ? fetchLiveWeather(originalUserMessage) : Promise.resolve(null),
+                !instant && !searchExplanation && !offline && !isContinuation && !imageOnly && !editing ? fetchLiveWeather(originalUserMessage) : Promise.resolve(null),
                 !instant && requestedModel === "auto" ? llmService.getCachedAvailableModels() : Promise.resolve([])
             ]);
 
             const queryIntents = detectQueryIntents(originalUserMessage);
-            let searchRequest = !isRecallQuery && !instant && !weatherResult?.source && !offline && !imageOnly && searchDecision.reason!=="edit_existing_text" && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
+            let searchRequest = !searchExplanation && !isRecallQuery && !instant && !weatherResult?.source && !offline && !imageOnly && searchDecision.reason!=="edit_existing_text" && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
             const effectiveResearchMode = req.user.isGuest
                 ? "quick"
                 : (requestedResearchMode !== "auto"
@@ -716,12 +720,6 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 signals.follow=true;
                 requestSystemPrompt+="\nThe current request asks for a list. Retain the subject and requested formatting in the prior user turn. If exhaustive coverage is impossible, give a useful non-exhaustive selection and state the coverage limit once.";
             }
-            const lastAssistantText = String([...historySlice].reverse().find((m) => m.role === "assistant")?.text || "");
-            const lastWasSearchFailure = /поисковый сервис временно недоступен|не удалось проверить|timed out|search service is unavailable/iu.test(lastAssistantText);
-            const isMetaAboutSearchError = lastWasSearchFailure && /(?:почему|чому|why)\s+(?:он\s+)?(?:тебе\s+)?не\s*доступ|почему\s+не\s+(?:работает|ищет)|в\s+плане\s+почему|^(?:почему|чому|why)\??$/iu.test(originalUserMessage.trim());
-            if (isMetaAboutSearchError) {
-                searchRequest = false;
-            }
             const userHistory=historySlice.filter(m=>!m.styleControl && m.role==="user");
             const generalSearch=!hasImages && searchRequest && !isContinuation && !weatherResult?.source && !explicitUrls.length
                 && !shoppingSearch && !visualSearch
@@ -798,8 +796,6 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 if (generalSearch && !researchResult.sources?.length && !researchResult.contextText) {
                     checked = noEvidence(originalUserMessage, responseLanguage, opts.status);
                 }
-            } else if (!checked && generalSearch) {
-                checked = noEvidence(originalUserMessage, responseLanguage, opts.status);
             }
 
             if(checked){
