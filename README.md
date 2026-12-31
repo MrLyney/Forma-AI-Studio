@@ -11,7 +11,7 @@
 [![Express](https://img.shields.io/badge/Express-5-28334a?style=flat-square&labelColor=101217)](#architecture)
 [![Лицензия](https://img.shields.io/badge/license-proprietary-28334a?style=flat-square&labelColor=101217)](#license)
 
-[**Открыть Forma ↗**](https://forma-ai-studio.oakyak32.chatgpt.site/) · [Галерея](#gallery) · [Запустить у себя](#start) · [Оценить внедрение](#handover)
+[**Открыть Forma**](https://forma-ai-studio.oakyak32.chatgpt.site/) · [Галерея](#gallery) · [Запустить у себя](#start) · [Оценить внедрение](#handover)
 
 <img src="screenshots/01-home-dark.png" width="100%" alt="Главный экран Forma с историей диалогов и полем запроса">
 
