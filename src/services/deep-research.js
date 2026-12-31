@@ -30,21 +30,21 @@ export const RESEARCH_MODE_CONFIG = {
         mode: "quick",
         label: "Quick Search",
         maxAdditionalCycles: 0,
-        maxPages: 4,
-        maxParallel: 4,
-        maxDurationMs: 7_500,
+        maxPages: 3,
+        maxParallel: 6,
+        maxDurationMs: 3_500,
         maxExcerptChars: 2400,
-        maxApiCalls: 2
+        maxApiCalls: 1
     },
     extended: {
         mode: "extended",
         label: "Extended Search",
-        maxAdditionalCycles: 1,
-        maxPages: 6,
-        maxParallel: 5,
-        maxDurationMs: 11_000,
-        maxExcerptChars: 3200,
-        maxApiCalls: 3
+        maxAdditionalCycles: 0,
+        maxPages: 4,
+        maxParallel: 6,
+        maxDurationMs: 5_500,
+        maxExcerptChars: 2800,
+        maxApiCalls: 1
     },
     deep: {
         mode: "deep",
@@ -52,7 +52,7 @@ export const RESEARCH_MODE_CONFIG = {
         maxAdditionalCycles: 3,
         maxPages: 20,
         maxParallel: 4,
-        maxDurationMs: 18_000,
+        maxDurationMs: 14_000,
         maxExcerptChars: 3800,
         maxApiCalls: 4
     }
@@ -224,7 +224,7 @@ async function fetchLiveSteamDiscounts(query, signal = null) {
     const minDiscount = pctMatch ? Math.min(99, Math.max(0, Number(pctMatch[1]))) : 0;
 
     try {
-        const timeout = AbortSignal.timeout(6000);
+        const timeout = AbortSignal.timeout(2500);
         const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
         const url = "https://store.steampowered.com/search/results/?query=&start=0&count=50&specials=1&sort_by=Discount_DESC&infinite=1&cc=us&l=russian";
         const resp = await fetch(url, {
@@ -396,13 +396,12 @@ export async function runDeepResearch(query, {
         && (
             !plannedQueries.length
             || plannedQueries[0].length < 4
-            || isPureCyrillicQuery
-            || /(?:что\s+(?:за|это\s+за)\s+игр|как\s+называется|по\s+описанию|не\s+помню|про\s+не[её]|об\s+этой|поподробнее)/iu.test(effectiveQuery)
+            || /(?:что\s+(?:за|это\s+за)\s+игр|как\s+называется|по\s+описанию)/iu.test(effectiveQuery)
         );
     if (needsLlmPlanner) {
         apiCallsUsed++;
         try {
-            const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode, signal, timeoutMs: 3800 });
+            const plan = await llmService.planResearchQueries(effectiveQuery, recentHistory, { mode: cfg.mode, signal, timeoutMs: 2500 });
             if (Array.isArray(plan?.queries) && plan.queries.length) {
                 plannedQueries = [...new Set([...(Array.isArray(seedQueries) ? seedQueries : []), ...plan.queries])].slice(0, cfg.mode === "deep" ? 4 : 3);
             }
@@ -497,7 +496,7 @@ export async function runDeepResearch(query, {
             if (signal?.aborted || Date.now() - startedAt > cfg.maxDurationMs) return;
             pagesOpenedCount++;
             const remainingBudget = Math.max(1500, cfg.maxDurationMs - (Date.now() - startedAt));
-            const openTimeoutMs = Math.min(6500, remainingBudget);
+            const openTimeoutMs = Math.min(2800, remainingBudget);
             let openTimer = null;
             const page = await Promise.race([
                 browserEngine.openUrl(source.url, {

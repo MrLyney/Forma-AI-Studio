@@ -3190,6 +3190,46 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         let finishReason = "";
         let mode = "demo";
         let title = currentChat.title;
+        let userMessagePersisted = false;
+        let earlyUploadedImageUrls = new Map();
+        if (!isIncognito && !isContinuation && !isRegenerate) {
+            try {
+                earlyUploadedImageUrls = await persistUploadedImages(attachments);
+                const earlyTitle = isFirstMessage && currentChat.title === "Новый диалог"
+                    ? subjectTitle(message || attachments.map((attachment) => attachment.name).join(", "))
+                    : currentChat.title;
+                const earlyStoredAttachments = attachments.map((attachment) => ({
+                    attachedAt: Date.now(),
+                    size: attachment.size,
+                    mimeType: attachment.mimeType,
+                    name: attachment.name,
+                    kind: attachment.kind,
+                    ...(earlyUploadedImageUrls.has(attachment) ? { url: earlyUploadedImageUrls.get(attachment) } : {}),
+                    ...(attachment.previewData && !earlyUploadedImageUrls.has(attachment) ? { previewData: attachment.previewData } : {}),
+                    ...(attachment.kind === "code" || attachment.kind === "pdf"
+                        ? {
+                            language: attachment.language || attachment.name.split(".").at(-1),
+                            text: attachment.text
+                        }
+                        : {})
+                }));
+                await updateChats(req.user.id, (chats) => {
+                    const chat = chats.find((item) => item.id === chatId);
+                    if (!chat) return null;
+                    if (isFirstMessage) chat.title = earlyTitle;
+                    chat.messages.push({
+                        role: "user",
+                        text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
+                        attachments: earlyStoredAttachments,
+                        ...(voiceInput ? { voiceInput: true } : {})
+                    });
+                    chat.updatedAt = Date.now();
+                    return chat;
+                });
+                title = earlyTitle;
+                userMessagePersisted = true;
+            } catch { /* fall back to end-of-request persistence */ }
+        }
         if (llmService.isConfigured()) {
             res.status(200);
             res.setHeader("Content-Type", "text/event-stream");
@@ -4219,10 +4259,25 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             }
 
             if (clientAborted || res.destroyed || res.writableEnded) {
+                if (userMessagePersisted && reply && reply.trim()) {
+                    await updateChats(req.user.id, (chats) => {
+                        const chat = chats.find((item) => item.id === chatId);
+                        if (!chat) return null;
+                        chat.messages.push({
+                            role: "assistant",
+                            text: reply,
+                            incomplete: true,
+                            routedModel: requestModel,
+                            routedStrength: thinkingStrength
+                        });
+                        chat.updatedAt = Date.now();
+                        return chat;
+                    }).catch(() => {});
+                }
                 return res.end();
             }
 
-            const uploadedImageUrls = await persistUploadedImages(attachments);
+            const uploadedImageUrls = earlyUploadedImageUrls.size ? earlyUploadedImageUrls : await persistUploadedImages(attachments);
 
         const updatedChat = await updateChats(req.user.id, (chats) => {
                 const chat = chats.find((item) => item.id === chatId);
@@ -4288,24 +4343,29 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                             }
                             : {})
                     }));
-                    chat.messages.push(
-                        {
-                            role: "user",
-                            text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
-                            attachments: storedAttachments,
-                            ...(voiceInput ? { voiceInput: true } : {})
-                        },
-                        {
-                            role: "assistant",
-                            text: reply,
-                            incomplete: isTruncated,
-                            routedModel: requestModel,
-                            routedStrength: thinkingStrength,
-                            ...(showThinking && thoughts.trim() ? { thoughts: thoughts.trim(), thoughtDurationMs } : {}),
-                            ...(searchResults.sources.length || searchResults.images.length ? { searchResults } : {}),
-                            ...(marketOffers.length ? { offers: marketOffers } : {})
-                        }
-                    );
+                    const assistantEntry = {
+                        role: "assistant",
+                        text: reply,
+                        incomplete: isTruncated,
+                        routedModel: requestModel,
+                        routedStrength: thinkingStrength,
+                        ...(showThinking && thoughts.trim() ? { thoughts: thoughts.trim(), thoughtDurationMs } : {}),
+                        ...(searchResults.sources.length || searchResults.images.length ? { searchResults } : {}),
+                        ...(marketOffers.length ? { offers: marketOffers } : {})
+                    };
+                    if (userMessagePersisted) {
+                        chat.messages.push(assistantEntry);
+                    } else {
+                        chat.messages.push(
+                            {
+                                role: "user",
+                                text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
+                                attachments: storedAttachments,
+                                ...(voiceInput ? { voiceInput: true } : {})
+                            },
+                            assistantEntry
+                        );
+                    }
                 }
                 chat.updatedAt = Date.now();
                 return chat;
@@ -4382,15 +4442,19 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     }
                     : {})
             }));
-            chat.messages.push(
-                {
-                    role: "user",
-                    text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
-                    attachments: storedAttachments,
-                    ...(voiceInput ? { voiceInput: true } : {})
-                },
-                { role: "assistant", text: reply }
-            );
+            if (userMessagePersisted) {
+                chat.messages.push({ role: "assistant", text: reply });
+            } else {
+                chat.messages.push(
+                    {
+                        role: "user",
+                        text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
+                        attachments: storedAttachments,
+                        ...(voiceInput ? { voiceInput: true } : {})
+                    },
+                    { role: "assistant", text: reply }
+                );
+            }
             chat.updatedAt = Date.now();
             return chat;
         });
