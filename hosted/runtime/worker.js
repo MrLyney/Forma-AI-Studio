@@ -162,15 +162,19 @@ async function run(request,env,ctx){
     }
     if(path==="/api/limits"&&method==="GET"){
         const now=Date.now();
+        const d=new Date(now);
+        const dayStart=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),0,0,0,0);
+        const nextDayStart=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()+1,0,0,0,0);
+        const bh=Math.floor(d.getUTCHours()/5)*5;
+        const bucketStart=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),bh,0,0,0);
+        const bucketResetAt=bh+5>=24?nextDayStart:Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),bh+5,0,0,0);
         const key="usage/"+owner;
         const obj=await env.BUCKET.get(key).catch(()=>null);
         const rawList=obj?await obj.json().catch(()=>[]):[];
-        const list=(Array.isArray(rawList)?rawList:[]).filter(ts=>Number.isFinite(ts)&&ts>now-24*3600000);
-        const hits5h=list.filter(ts=>ts>now-5*3600000);
+        const list=(Array.isArray(rawList)?rawList:[]).filter(ts=>Number.isFinite(ts)&&ts>=dayStart);
+        const hits5h=list.filter(ts=>ts>=bucketStart);
         const rem5h=Math.max(0,100-hits5h.length);
         const rem24h=Math.max(0,300-list.length);
-        const reset5h=hits5h.length?hits5h[0]+5*3600000:now+5*3600000;
-        const reset24h=list.length?list[0]+24*3600000:now+24*3600000;
         return json({
             betaUnlimited:true,
             keyCount:[env.GEMINI_API_KEY,env.GEMINI_API_KEY_2,env.GEMINI_API_KEY_3].filter(k=>k?.trim()).length||1,
@@ -178,8 +182,8 @@ async function run(request,env,ctx){
             daily:{remainingPct:100},
             userLimits:{
                 tier:"free",
-                fiveHour:{limit:100,used:hits5h.length,remaining:rem5h,remainingPct:Math.round((rem5h/100)*100),resetAt:reset5h},
-                daily:{limit:300,used:list.length,remaining:rem24h,remainingPct:Math.round((rem24h/300)*100),resetAt:reset24h}
+                fiveHour:{limit:100,used:hits5h.length,remaining:rem5h,remainingPct:Math.round((rem5h/100)*100),resetAt:bucketResetAt},
+                daily:{limit:300,used:list.length,remaining:rem24h,remainingPct:Math.round((rem24h/300)*100),resetAt:nextDayStart}
             }
         });
     }
@@ -239,11 +243,14 @@ async function run(request,env,ctx){
         if(method!=="POST")throw fail("Метод недоступен.",405);
         if(path==="/api/chat"||path==="/api/canvas/chat"||path==="/api/chat/compare"){
             const now=Date.now();
+            const d=new Date(now);
+            const dayStart=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),0,0,0,0);
+            const bucketStart=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),Math.floor(d.getUTCHours()/5)*5,0,0,0);
             const key="usage/"+owner;
             const obj=await env.BUCKET.get(key).catch(()=>null);
             const rawList=obj?await obj.json().catch(()=>[]):[];
-            const list=(Array.isArray(rawList)?rawList:[]).filter(ts=>Number.isFinite(ts)&&ts>now-24*3600000);
-            const hits5h=list.filter(ts=>ts>now-5*3600000);
+            const list=(Array.isArray(rawList)?rawList:[]).filter(ts=>Number.isFinite(ts)&&ts>=dayStart);
+            const hits5h=list.filter(ts=>ts>=bucketStart);
             if(hits5h.length>=100)throw fail("Исчерпан 5-часовой лимит (100 запросов).",429);
             if(list.length>=300)throw fail("Исчерпан суточный лимит (300 запросов).",429);
             list.push(now);

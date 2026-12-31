@@ -2082,10 +2082,23 @@ function writeStoredUsageTimestamps(userId, list, now = Date.now()) {
     }
 }
 
+function getFixedLimitWindows(now = Date.now()) {
+    const d = new Date(now);
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0).getTime();
+    const nextDayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime();
+    const bucketStartHour = Math.floor(d.getHours() / 5) * 5; // 0, 5, 10, 15, 20
+    const bucketStart = new Date(d.getFullYear(), d.getMonth(), d.getDate(), bucketStartHour, 0, 0, 0).getTime();
+    const nextBucketHour = bucketStartHour + 5;
+    const bucketResetAt = nextBucketHour >= 24
+        ? nextDayStart
+        : new Date(d.getFullYear(), d.getMonth(), d.getDate(), nextBucketHour, 0, 0, 0).getTime();
+    return { dayStart, nextDayStart, bucketStart, bucketResetAt };
+}
+
 function pruneUserWindow(userId, now = Date.now()) {
     const list = readStoredUsageTimestamps(userId);
-    const cutoff = now - FREE_24H_WINDOW_MS;
-    const filtered = list.filter((ts) => Number.isFinite(ts) && ts > cutoff);
+    const { dayStart } = getFixedLimitWindows(now);
+    const filtered = list.filter((ts) => Number.isFinite(ts) && ts >= dayStart);
     if (filtered.length !== list.length) {
         writeStoredUsageTimestamps(userId, filtered, now);
     }
@@ -2101,15 +2114,15 @@ function formatResetEta(sec) {
 
 function getUserLimitsSnapshot(userId = "anonymous") {
     const now = Date.now();
+    const { bucketStart, bucketResetAt, nextDayStart } = getFixedLimitWindows(now);
     const list = pruneUserWindow(userId, now);
-    const cutoff5h = now - FREE_5H_WINDOW_MS;
-    const hits5h = list.filter((ts) => ts > cutoff5h);
+    const hits5h = list.filter((ts) => ts >= bucketStart);
     const used5h = hits5h.length;
     const used24h = list.length;
     const rem5h = Math.max(0, FREE_5H_LIMIT - used5h);
     const rem24h = Math.max(0, FREE_24H_LIMIT - used24h);
-    const reset5hSec = hits5h.length ? Math.max(60, Math.ceil((hits5h[0] + FREE_5H_WINDOW_MS - now) / 1000)) : FREE_5H_WINDOW_MS / 1000;
-    const reset24hSec = list.length ? Math.max(60, Math.ceil((list[0] + FREE_24H_WINDOW_MS - now) / 1000)) : FREE_24H_WINDOW_MS / 1000;
+    const reset5hSec = Math.max(60, Math.ceil((bucketResetAt - now) / 1000));
+    const reset24hSec = Math.max(60, Math.ceil((nextDayStart - now) / 1000));
     return {
         tier: "free",
         upgradePriceUsd: 6,
