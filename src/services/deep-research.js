@@ -214,6 +214,80 @@ function verifyResearchSubject(cleanQuery, plannedQueries = [], entries = []) {
 
 const defaultResearchRateLimiter = createResearchRateLimiter({ windowMs: 60_000, maxRequests: 10_000 });
 
+async function fetchLiveSteamDiscounts(query, signal = null) {
+    const clean = String(query || "");
+    const isGameSale = /(?:скидк|распродаж|акци|дисконт|sale|discount|specials)/iu.test(clean)
+        && /(?:игр|стим|steam|epic|gog|пк|game)/iu.test(clean);
+    if (!isGameSale) return null;
+
+    const pctMatch = /(?:от|>=|не\s+менее|меньше|более|свыше|минимум)?\s*(\d{1,2})\s*%/iu.exec(clean);
+    const minDiscount = pctMatch ? Math.min(99, Math.max(0, Number(pctMatch[1]))) : 0;
+
+    try {
+        const timeout = AbortSignal.timeout(6000);
+        const combinedSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+        const url = "https://store.steampowered.com/search/results/?query=&start=0&count=50&specials=1&sort_by=Discount_DESC&infinite=1&cc=us&l=russian";
+        const resp = await fetch(url, {
+            signal: combinedSignal,
+            headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36" }
+        });
+        if (!resp.ok) return null;
+        const data = await resp.json().catch(() => null);
+        const html = String(data?.results_html || "");
+        if (!html) return null;
+
+        const rows = [...html.matchAll(/<a\b[^>]*href="(https:\/\/store\.steampowered\.com\/app\/(\d+)[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)];
+        const deals = [];
+        const seenIds = new Set();
+        for (const match of rows) {
+            const rawUrl = match[1].split("?")[0];
+            const appId = match[2];
+            if (seenIds.has(appId)) continue;
+            seenIds.add(appId);
+            const block = match[3];
+            const title = (/<span class="title">([\s\S]*?)<\/span>/i.exec(block)?.[1] || "").replace(/<[^>]+>/g, "").trim();
+            const pct = Number(/-(\d{1,2})%/.exec(block)?.[1] || 0);
+            const origPrice = (/<div class="discount_original_price"[^>]*>([\s\S]*?)<\/div>/i.exec(block)?.[1] || "").replace(/<[^>]+>/g, "").trim();
+            const finalPrice = (/<div class="discount_final_price"[^>]*>([\s\S]*?)<\/div>/i.exec(block)?.[1] || "").replace(/<[^>]+>/g, "").trim();
+            if (!title || !pct) continue;
+            deals.push({ appId, title, pct, origPrice, finalPrice, url: rawUrl });
+        }
+        if (!deals.length) return null;
+
+        const filtered = minDiscount > 0 ? deals.filter((d) => d.pct >= minDiscount) : deals;
+        const list = (filtered.length ? filtered : deals).slice(0, 20);
+        const header = minDiscount > 0
+            ? (filtered.length
+                ? `Актуальные скидки в Steam от ${minDiscount}% и выше (сортировка по размеру скидки, найдено ${filtered.length} из топ-50):`
+                : `В топ-50 выдачи Steam по максимальным скидкам игр со скидкой от ${minDiscount}% сейчас нет; максимальные доступные скидки:`)
+            : "Актуальные игры со скидками в Steam (сортировка по максимальной скидке):";
+        const lines = list.map((d) =>
+            `- ${d.title}: -${d.pct}% (${d.origPrice ? `${d.origPrice} -> ` : ""}${d.finalPrice || "см. страницу"}) — ${d.url}`
+        );
+        return {
+            source: {
+                url: "https://store.steampowered.com/search/?specials=1&sort_by=Discount_DESC",
+                domain: "store.steampowered.com",
+                title: "Steam Store — Актуальные скидки и распродажа",
+                sourceType: "official",
+                opened: true,
+                pageExcerpt: `${header}\n${lines.join("\n")}`
+            },
+            gameSources: list.slice(0, 5).map((d) => ({
+                url: d.url,
+                domain: "store.steampowered.com",
+                title: `${d.title} (-${d.pct}%) — Steam`,
+                sourceType: "official",
+                opened: true,
+                snippet: `Скидка -${d.pct}% (${d.origPrice ? `${d.origPrice} -> ` : ""}${d.finalPrice || ""})`.trim(),
+                pageExcerpt: `${d.title} сейчас продаётся в Steam со скидкой -${d.pct}% (${d.origPrice ? `было ${d.origPrice}, ` : ""}сейчас ${d.finalPrice || "см. Steam"}).`
+            }))
+        };
+    } catch {
+        return null;
+    }
+}
+
 export async function runDeepResearch(query, {
     requestedMode = "auto",
     recentHistory = [],
@@ -514,6 +588,12 @@ export async function runDeepResearch(query, {
     }
 
     await enrichDiscoveredSteamUrls();
+
+    const liveSteamDeals = await fetchLiveSteamDiscounts(effectiveQuery, signal);
+    if (liveSteamDeals?.source) {
+        citations.addSource(liveSteamDeals.source);
+        for (const gs of liveSteamDeals.gameSources || []) citations.addSource(gs);
+    }
 
     // Step 9-11: Open top pages from initial search
     await openCandidateBatch(citations.entries.slice(0, cfg.maxPages));
