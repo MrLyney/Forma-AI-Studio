@@ -456,7 +456,10 @@ function showWelcome() {
     cacheChats();
 }
 
-function showToast(text) {
+function showToast(text, { force = false } = {}) {
+    const raw = String(text || "");
+    const isErrorToast = force || /(?:ошибк|не удалось|не найден|нельзя|запрещ|превыш|исчерпан|недоступ|сначала|нет |нечего|пуст|повторите|устарел|проверьте|введите|выберите|error|failed|invalid|cannot|unavailable)/iu.test(raw);
+    if (!isErrorToast) return;
     document.querySelector(".toast")?.remove();
     const localized = typeof window.formaT === "function" ? window.formaT(String(text || "")) : String(text || "");
     const toast = document.createElement("div");
@@ -967,9 +970,11 @@ function extractMathSegments(markdown) {
                     const expr = src.slice(i + 1, closeIdx);
                     const prev = i > 0 ? src[i - 1] : "";
                     const nextAfterClose = src[closeIdx + 1] || "";
-                    const looksLikeCurrency = /\d/.test(nextAfterClose);
+                    const looksLikeCurrency = /\d/.test(nextAfterClose)
+                        || /^\d[\d\s.,]*(?:[кkмm]|тыс|млн|млрд|трлн|million|billion)?(?:\s+[а-яА-ЯёЁa-zA-Z]{2,}|$)/iu.test(expr.trim());
+                    const hasUnwrappedCyrillic = /[а-яА-ЯёЁ]/u.test(expr.replace(/\\(?:text|mathrm|textbf|textit)\s*\{[^}]*\}/g, ""));
                     const attachedToWord = /[A-Za-zА-Яа-яЁё0-9]/.test(prev) && !/[(\s.,:;!?—–-]/.test(prev);
-                    if (!looksLikeCurrency && !attachedToWord && expr.length <= 420) {
+                    if (!looksLikeCurrency && !hasUnwrappedCyrillic && !attachedToWord && expr.length <= 420) {
                         const idx = segments.length;
                         segments.push({ expr: expr.trim(), display: false });
                         out += `<span class="forma-math-slot" data-math-idx="${idx}"></span>`;
@@ -989,11 +994,15 @@ function renderMathElement(seg) {
     const wrapper = document.createElement("span");
     wrapper.className = seg.display ? "forma-math forma-math-display" : "forma-math forma-math-inline";
     if (window.katex?.renderToString) {
-        wrapper.innerHTML = window.katex.renderToString(seg.expr, {
-            displayMode: Boolean(seg.display),
-            throwOnError: false,
-            strict: false
-        });
+        try {
+            wrapper.innerHTML = window.katex.renderToString(seg.expr, {
+                displayMode: Boolean(seg.display),
+                throwOnError: true,
+                strict: false
+            });
+        } catch {
+            wrapper.textContent = seg.display ? `$$${seg.expr}$$` : `$${seg.expr}$`;
+        }
     } else {
         wrapper.textContent = seg.display ? `$$${seg.expr}$$` : `$${seg.expr}$`;
     }
@@ -3016,6 +3025,7 @@ async function attachToLiveServerJob(chatId) {
         routedStrength: live.routedStrength || ""
     };
     activeGenerations.set(chatId, jobState);
+    if (activeId === chatId && welcome) welcome.hidden = true;
     renderHistory();
     syncSendState();
     showTyping(jobState.task, jobState.label, jobState.domains);
@@ -3293,6 +3303,7 @@ function updateSearchFavicons(statusPill, task, domains = []) {
 }
 
 function showTyping(task, labelOverride = "", domains = []) {
+    if (welcome) welcome.hidden = true;
     const states = {
         code: ["fa-code", "Пишу код…"],
         quote: ["fa-quote-left", "Цитирую…"],
