@@ -5584,7 +5584,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/accounts.js?v=267" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=258" defer></script>
+<script src="/static/scripts/gemini-client.js?v=259" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=252" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=251" defer></script>
 <script src="/static/scripts/ui-controls.js?v=251" defer></script>
