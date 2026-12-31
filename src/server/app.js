@@ -4457,7 +4457,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <style>
 .chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
 </style>
-<link rel="stylesheet" href="/static/styles/accounts.css?v=253">
+<link rel="stylesheet" href="/static/styles/accounts.css?v=254">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
 <link rel="stylesheet" href="/static/styles/theme-polish.css?v=250">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">

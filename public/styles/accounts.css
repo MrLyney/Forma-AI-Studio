@@ -146,7 +146,7 @@ html[data-theme="dark"] .account-back:hover:not(:disabled){background:#202a23;co
 .account-limit-ring .ring-daily{stroke:#8dd657}
 .account-limit-ring .ring-progress.is-warn{stroke:#f5b747}
 .account-limit-ring .ring-progress.is-low{stroke:#ff5e73}
-.account-limit-popover{position:absolute;left:auto;right:-38px;bottom:calc(100% + 12px);width:244px;padding:13px 14px;border:1px solid #3c4e43;border-radius:15px;background:linear-gradient(160deg,#222e27 0%,#151d18 100%);color:#edf2e8;box-shadow:inset 0 1px 0 #ffffff14,0 20px 48px #0000009c;z-index:120;opacity:0;visibility:hidden;transform:translateY(6px) scale(.97);pointer-events:none;transition:opacity .18s ease,transform .18s ease,visibility .18s ease}
+.account-limit-popover{position:absolute;left:auto;right:-48px;bottom:calc(100% + 12px);width:232px;padding:12px 13px;border:1px solid #3c4e43;border-radius:15px;background:linear-gradient(160deg,#222e27 0%,#151d18 100%);color:#edf2e8;box-shadow:inset 0 1px 0 #ffffff14,0 20px 48px #0000009c;z-index:120;opacity:0;visibility:hidden;transform:translateY(6px) scale(.97);pointer-events:none;transition:opacity .18s ease,transform .18s ease,visibility .18s ease}
 .account-limit-ring-wrap:hover .account-limit-popover,.account-limit-ring-wrap:focus-within .account-limit-popover,.account-limit-ring-wrap.is-open .account-limit-popover{opacity:1;visibility:visible;transform:translateY(0) scale(1);pointer-events:auto}
 .limit-pop-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:9px;margin-bottom:10px;border-bottom:1px solid #ffffff16}
 .limit-pop-head strong{font-size:12.5px;font-weight:700;letter-spacing:.01em;color:#f3f7f0}
