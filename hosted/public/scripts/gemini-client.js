@@ -1049,6 +1049,9 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         if (table === root) root = wrap;
         table.replaceWith(wrap);
         wrap.appendChild(table);
+        const header = table.querySelector("tr:first-child th:last-child") || table.querySelector("tr:first-child td:last-child");
+        const headActions = document.createElement("span");
+        headActions.className = "table-head-actions";
         const zoomTableBtn = document.createElement("button");
         zoomTableBtn.type = "button";
         zoomTableBtn.className = "table-zoom-btn";
@@ -1059,8 +1062,6 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
             e.stopPropagation();
             window.formaOpenBlockZoom?.({ kind: "table", tableEl: table });
         });
-        wrap.appendChild(zoomTableBtn);
-        const header = table.querySelector("tr:first-child th:last-child");
         if (header && window.FormaDiagrams?.serializeTableToCsv) {
             const csvBtn = document.createElement("button");
             csvBtn.type = "button";
@@ -1070,7 +1071,7 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
             csvBtn.addEventListener("click", (event) => {
                 event.stopPropagation();
                 const copy = table.cloneNode(true);
-                copy.querySelectorAll(".table-csv-btn, .table-sort-arrow").forEach(el => el.remove());
+                copy.querySelectorAll(".table-head-actions, .table-csv-btn, .table-zoom-btn, .table-sort-arrow").forEach(el => el.remove());
                 const csv = window.FormaDiagrams.serializeTableToCsv(copy);
                 const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
                 const url = URL.createObjectURL(blob);
@@ -1080,13 +1081,25 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 1000);
             });
+            headActions.append(csvBtn, zoomTableBtn);
             const group = document.createElement("span");
             group.className = "table-header-export";
             const label = document.createElement("span");
             label.className = "table-header-label";
             label.append(...header.childNodes);
-            group.append(label, csvBtn);
+            group.append(label, headActions);
             header.appendChild(group);
+        } else if (header) {
+            headActions.appendChild(zoomTableBtn);
+            const group = document.createElement("span");
+            group.className = "table-header-export";
+            const label = document.createElement("span");
+            label.className = "table-header-label";
+            label.append(...header.childNodes);
+            group.append(label, headActions);
+            header.appendChild(group);
+        } else {
+            wrap.appendChild(zoomTableBtn);
         }
     });
 

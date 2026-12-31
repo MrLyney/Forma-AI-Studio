@@ -9210,31 +9210,37 @@ body.forma-zen-mode .app {
 .rich-table-wrap {
     position: relative;
 }
+.table-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: 8px;
+    vertical-align: middle;
+}
 .table-zoom-btn {
-    position: sticky;
-    top: 8px;
-    float: right;
-    z-index: 4;
-    margin: 6px 6px -34px 0;
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
+    position: static;
+    float: none;
+    margin: 0;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 6px;
     border: 1px solid var(--line);
-    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    background: var(--paper);
     color: var(--muted);
-    display: inline-grid;
-    place-items: center;
+    font-size: 11px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
-    opacity: 0;
-    transition: opacity 0.14s ease, color 0.14s ease, border-color 0.14s ease;
-}
-.rich-table-wrap:hover .table-zoom-btn,
-.table-zoom-btn:focus-visible {
     opacity: 1;
+    transition: color 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
 }
-.table-zoom-btn:hover {
+.table-zoom-btn:hover,
+.table-zoom-btn:focus-visible {
     color: var(--ink);
     border-color: var(--lime);
+    background: var(--white);
 }
 
 /* Fullscreen code/table search modal + shortcuts modal */
