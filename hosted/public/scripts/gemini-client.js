@@ -2940,9 +2940,11 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
             const preview = document.querySelector("#typing .live-response-preview");
             if (preview) {
                 preview.hidden = false;
-                renderMarkdown(preview, activeJob.streamedReply, {sources: activeJob.sources});
+                renderMarkdown(preview, activeJob.streamedReply, { sources: activeJob.sources });
             }
         }
+    } else if (!incognitoMode && chat.id !== "incognito") {
+        void attachToLiveServerJob(chat.id);
     }
     cacheChats();
     renderHistory();
@@ -2950,6 +2952,123 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
     conversation.scrollTop = (chat.messages.length || activeJob) ? conversation.scrollHeight : 0;
     syncScrollToBottomButton();
     if (focusInput) input.focus();
+}
+
+async function attachToLiveServerJob(chatId) {
+    if (!chatId || chatId === "incognito" || activeGenerations.has(chatId)) return;
+    let live;
+    try {
+        live = await api(`/api/chats/${encodeURIComponent(chatId)}/live`);
+    } catch { return; }
+    if (!live?.active || activeId !== chatId || activeGenerations.has(chatId)) return;
+
+    const jobState = {
+        chatId,
+        controller: new AbortController(),
+        continuation: false,
+        regenerate: false,
+        task: live.task || "thinking",
+        label: live.label || "Анализирую запрос…",
+        domains: Array.isArray(live.domains) ? live.domains : [],
+        thoughts: live.thoughts || "",
+        thoughtDurationMs: live.thoughtDurationMs || 0,
+        streamedReply: live.partialReply || "",
+        routedModel: live.routedModel || "",
+        routedStrength: live.routedStrength || ""
+    };
+    activeGenerations.set(chatId, jobState);
+    renderHistory();
+    syncSendState();
+    showTyping(jobState.task, jobState.label, jobState.domains);
+    if (jobState.routedModel) {
+        const metaEl = document.querySelector("#typing .message-meta");
+        if (metaEl) metaEl.textContent = `Gemini · ${jobState.routedModel}${jobState.routedStrength ? ` · ${formatStrengthBadge(jobState.routedStrength)}` : ""}`;
+    }
+    if (jobState.thoughts) {
+        const tc = document.querySelector("#typing .live-thought");
+        const tb = tc?.querySelector(".ag-thought-body");
+        if (tc && tb) { tc.hidden = false; tb.textContent = jobState.thoughts; tb.scrollTop = tb.scrollHeight; }
+    }
+    if (jobState.streamedReply) {
+        const pv = document.querySelector("#typing .live-response-preview");
+        if (pv) { pv.hidden = false; renderMarkdown(pv, jobState.streamedReply); }
+    }
+
+    try {
+        const resp = await fetch(`/api/chats/${encodeURIComponent(chatId)}/live/stream`, { signal: jobState.controller.signal });
+        if (!resp.ok || !resp.body) throw new Error("live stream unavailable");
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buf = "";
+        let finalData = null;
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+            let sep = buf.indexOf("\n\n");
+            while (sep !== -1) {
+                const rawEvent = buf.slice(0, sep);
+                buf = buf.slice(sep + 2);
+                sep = buf.indexOf("\n\n");
+                let evName = "message";
+                const dataLines = [];
+                for (const line of rawEvent.split("\n")) {
+                    if (line.startsWith("event:")) evName = line.slice(6).trim();
+                    else if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+                }
+                if (!dataLines.length) continue;
+                let payload;
+                try { payload = JSON.parse(dataLines.join("\n")); } catch { continue; }
+                if (evName === "routing" && payload.model) {
+                    jobState.routedModel = payload.model;
+                    jobState.routedStrength = payload.thinkingStrength || "";
+                    const metaEl = activeId === chatId ? document.querySelector("#typing .message-meta") : null;
+                    if (metaEl) metaEl.textContent = `Gemini · ${payload.model}${payload.thinkingStrength ? ` · ${formatStrengthBadge(payload.thinkingStrength)}` : ""}`;
+                } else if (evName === "status" && payload.task) {
+                    const tLabel = typeof window.formaT === "function" ? window.formaT(payload.label || "") : (payload.label || "");
+                    jobState.task = payload.task;
+                    jobState.label = tLabel;
+                    if (Array.isArray(payload.domains) && payload.domains.length) jobState.domains = payload.domains;
+                    if (activeId === chatId) showTyping(payload.task, tLabel, jobState.domains);
+                } else if (evName === "thought" && typeof payload.text === "string") {
+                    jobState.thoughts = payload.text.startsWith(jobState.thoughts) ? payload.text : jobState.thoughts + payload.text;
+                    if (payload.durationMs) jobState.thoughtDurationMs = payload.durationMs;
+                    if (activeId === chatId) {
+                        const tc = document.querySelector("#typing .live-thought");
+                        const tb = tc?.querySelector(".ag-thought-body");
+                        if (tc && tb) { tc.hidden = false; tb.textContent = jobState.thoughts; tb.scrollTop = tb.scrollHeight; }
+                    }
+                } else if (evName === "chunk" && typeof payload.text === "string") {
+                    jobState.streamedReply = payload.text.startsWith(jobState.streamedReply) ? payload.text : jobState.streamedReply + payload.text;
+                    if (activeId === chatId) {
+                        const pv = document.querySelector("#typing .live-response-preview");
+                        if (pv) { pv.hidden = false; renderMarkdown(pv, jobState.streamedReply); conversation.scrollTop = conversation.scrollHeight; }
+                    }
+                } else if (evName === "final") {
+                    finalData = payload;
+                } else if (evName === "error") {
+                    throw new Error(payload.error || "Ошибка");
+                }
+            }
+        }
+        activeGenerations.delete(chatId);
+        if (activeId === chatId) document.getElementById("typing")?.remove();
+        if (finalData?.chat) {
+            const idx = chats.findIndex((c) => c.id === chatId);
+            if (idx >= 0) chats[idx] = finalData.chat;
+            else chats.unshift(finalData.chat);
+            cacheChats();
+            renderHistory();
+            syncSendState();
+            if (activeId === chatId) openChat(chatId, false, { skipRise: true });
+            window.dispatchEvent(new CustomEvent("forma:limits-updated", { detail: { userLimits: finalData.userLimits || null } }));
+        }
+    } catch {
+        activeGenerations.delete(chatId);
+        renderHistory();
+        syncSendState();
+        if (activeId === chatId) document.getElementById("typing")?.remove();
+    }
 }
 
 function replayWelcomeAnimation() {

@@ -2697,9 +2697,20 @@ function applyStopToChatMessages(chat, { message = "", partialText = "", continu
     return chat;
 }
 
+const activeServerJobs = new Map();
+
 app.post("/api/chats/:id/stop", async (req, res) => {
     const chatId = req.params.id;
     if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    const runningJob = activeServerJobs.get(chatId);
+    if (runningJob && runningJob.userId === req.user.id) {
+        runningJob.explicitStop = true;
+        runningJob.controller.abort();
+        for (const sub of runningJob.subscribers) {
+            try { if (!sub.writableEnded) sub.end(); } catch {}
+        }
+        activeServerJobs.delete(chatId);
+    }
     const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 12000) : "";
     const partialText = typeof req.body?.partialText === "string" ? req.body.partialText.slice(0, 50000) : "";
     const continuation = req.body?.continuation === true;
@@ -2711,6 +2722,53 @@ app.post("/api/chats/:id/stop", async (req, res) => {
     });
     if (!updatedChat) return res.status(404).json({ error: "Диалог не найден." });
     res.json({ chat: updatedChat });
+});
+
+app.get("/api/chats/:id/live", (req, res) => {
+    const chatId = req.params.id;
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    const job = activeServerJobs.get(chatId);
+    if (!job || job.userId !== req.user.id || job.done || job.explicitStop) {
+        return res.json({ active: false });
+    }
+    res.json({
+        active: true,
+        task: job.task,
+        label: job.label,
+        domains: job.domains,
+        thoughts: job.thoughts,
+        thoughtDurationMs: job.thoughtDurationMs,
+        partialReply: job.partialReply,
+        routedModel: job.routedModel,
+        routedStrength: job.routedStrength
+    });
+});
+
+app.get("/api/chats/:id/live/stream", (req, res) => {
+    const chatId = req.params.id;
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    const job = activeServerJobs.get(chatId);
+    if (!job || job.userId !== req.user.id || job.done || job.explicitStop) {
+        return res.status(404).json({ error: "Активная генерация не найдена." });
+    }
+    res.status(200);
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+    const emit = (event, data) => {
+        if (!res.destroyed && !res.writableEnded) {
+            res.write(`event: ${event}\n` + `data: ${JSON.stringify(data)}\n\n`);
+        }
+    };
+    if (job.routing) emit("routing", job.routing);
+    emit("status", { task: job.task, label: job.label, ...(job.domains.length ? { domains: job.domains } : {}) });
+    if (job.thoughts) emit("thought", { text: job.thoughts, durationMs: job.thoughtDurationMs });
+    if (job.partialReply) emit("chunk", { text: job.partialReply });
+    job.subscribers.add(res);
+    const cleanup = () => { job.subscribers.delete(res); };
+    req.on("aborted", cleanup);
+    res.on("close", cleanup);
 });
 
 app.post("/api/canvas/save", async (req, res) => {
@@ -3280,9 +3338,29 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             res.flushHeaders?.();
             let clientAborted = false;
             const requestAbort = new AbortController();
+            const serverJob = !isIncognito ? {
+                chatId,
+                userId: req.user.id,
+                controller: requestAbort,
+                explicitStop: false,
+                task: isContinuation ? "continuing" : "thinking",
+                label: isContinuation ? "Продолжаю ответ…" : "Анализирую запрос…",
+                domains: [],
+                thoughts: "",
+                thoughtDurationMs: 0,
+                partialReply: "",
+                routedModel: "",
+                routedStrength: "",
+                routing: null,
+                subscribers: new Set([res]),
+                done: false
+            } : null;
+            if (serverJob) activeServerJobs.set(chatId, serverJob);
             const markClientAborted = () => {
-                if (!res.writableEnded) {
-                    clientAborted = true;
+                clientAborted = true;
+                if (serverJob) {
+                    serverJob.subscribers.delete(res);
+                } else if (!res.writableEnded) {
                     requestAbort.abort();
                 }
             };
@@ -3306,6 +3384,31 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     : "") + voiceMultilingualHint;
 
             const sendEvent = (event, data) => {
+                if (serverJob) {
+                    if (event === "status") {
+                        if (data.task) serverJob.task = data.task;
+                        if (data.label) serverJob.label = data.label;
+                        if (Array.isArray(data.domains) && data.domains.length) serverJob.domains = data.domains;
+                    } else if (event === "routing") {
+                        serverJob.routing = data;
+                        serverJob.routedModel = data.model || serverJob.routedModel;
+                        serverJob.routedStrength = data.thinkingStrength || serverJob.routedStrength;
+                    } else if (event === "thought" && typeof data.text === "string") {
+                        serverJob.thoughts += data.text;
+                        if (data.durationMs) serverJob.thoughtDurationMs = data.durationMs;
+                    } else if (event === "chunk" && typeof data.text === "string") {
+                        serverJob.partialReply += data.text;
+                    } else if (event === "final" || event === "error") {
+                        serverJob.done = true;
+                    }
+                    const packet = `event: ${event}\n` + `data: ${JSON.stringify(data)}\n\n`;
+                    for (const sub of serverJob.subscribers) {
+                        if (!sub.destroyed && !sub.writableEnded) {
+                            try { sub.write(packet); } catch {}
+                        }
+                    }
+                    return true;
+                }
                 if (clientAborted || res.destroyed || res.writableEnded) return false;
                 return res.write(`event: ${event}\n` + `data: ${JSON.stringify(data)}\n\n`);
             };
@@ -4226,7 +4329,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 : { reply: normalizeAssistantOutputText(prunedExport.reply) };
             reply = postVerified.reply;
             const finalCitationExport = prunedExport.searchResults;
-            if (clientAborted || res.destroyed || res.writableEnded) {
+            if (serverJob?.explicitStop || (!serverJob && (clientAborted || res.destroyed || res.writableEnded))) {
+                if (serverJob) activeServerJobs.delete(chatId);
                 return res.end();
             }
             sendEvent("reply_ready", { reply });
@@ -4300,22 +4404,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 return res.end();
             }
 
-            if (clientAborted || res.destroyed || res.writableEnded) {
-                if (userMessagePersisted && reply && reply.trim()) {
-                    await updateChats(req.user.id, (chats) => {
-                        const chat = chats.find((item) => item.id === chatId);
-                        if (!chat) return null;
-                        chat.messages.push({
-                            role: "assistant",
-                            text: reply,
-                            incomplete: true,
-                            routedModel: requestModel,
-                            routedStrength: thinkingStrength
-                        });
-                        chat.updatedAt = Date.now();
-                        return chat;
-                    }).catch(() => {});
-                }
+            if (serverJob?.explicitStop || (!serverJob && (clientAborted || res.destroyed || res.writableEnded))) {
+                if (serverJob) activeServerJobs.delete(chatId);
                 return res.end();
             }
 
@@ -4430,7 +4520,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 chat: updatedChat,
                 userLimits: getUserLimitsSnapshot(req.user.id)
             });
-            res.end();
+            if (serverJob) {
+                for (const sub of serverJob.subscribers) {
+                    try { if (!sub.destroyed && !sub.writableEnded) sub.end(); } catch {}
+                }
+                activeServerJobs.delete(chatId);
+            } else if (!res.writableEnded) {
+                res.end();
+            }
             // 3.9 Background semantic indexing (Mini-RAG tags + summary) when chat grows
             if (
                 !isIncognito
@@ -4506,6 +4603,19 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
     } catch (error) {
         console.error("Gemini request failed:", error.message);
         const errorMessage = error?.isUserFacing ? error.message : "Ошибка";
+        const failedJob = typeof chatId === "string" ? activeServerJobs.get(chatId) : null;
+        if (failedJob && failedJob.userId === req.user?.id) {
+            const errPacket = `event: error\n` + `data: ${JSON.stringify({ error: errorMessage })}\n\n`;
+            for (const sub of failedJob.subscribers) {
+                try {
+                    if (!sub.destroyed && !sub.writableEnded) {
+                        sub.write(errPacket);
+                        sub.end();
+                    }
+                } catch {}
+            }
+            activeServerJobs.delete(chatId);
+        }
         if (res.headersSent) {
             if (!res.destroyed && !res.writableEnded) {
                 res.write(`event: error\n` + `data: ${JSON.stringify({ error: errorMessage })}\n\n`);
@@ -5352,7 +5462,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/accounts.js?v=267" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=252" defer></script>
+<script src="/static/scripts/gemini-client.js?v=253" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=252" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=250" defer></script>
 <script src="/static/scripts/ui-controls.js?v=250" defer></script>
