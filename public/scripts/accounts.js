@@ -745,21 +745,16 @@ function applyLimitRingState(ul) {
     const pct24 = Math.max(0, Math.min(100, Number(w24.remainingPct ?? 100)));
 
     if (ringProgressDaily) {
-        ringProgressDaily.style.strokeDasharray = DAILY_CIRC.toFixed(2);
-        ringProgressDaily.style.strokeDashoffset = (DAILY_CIRC * (1 - pct24 / 100)).toFixed(2);
+        ringProgressDaily.style.strokeDasharray = "100";
+        ringProgressDaily.style.strokeDashoffset = (100 - pct24).toFixed(2);
         ringProgressDaily.classList.toggle("is-warn", pct24 <= 30 && pct24 > 10);
         ringProgressDaily.classList.toggle("is-low", pct24 <= 10);
     }
     if (ringProgress5h) {
-        ringProgress5h.style.strokeDasharray = FIVE_H_CIRC.toFixed(2);
-        ringProgress5h.style.strokeDashoffset = (FIVE_H_CIRC * (1 - pct5 / 100)).toFixed(2);
+        ringProgress5h.style.strokeDasharray = "100";
+        ringProgress5h.style.strokeDashoffset = (100 - pct5).toFixed(2);
         ringProgress5h.classList.toggle("is-warn", pct5 <= 30 && pct5 > 10);
         ringProgress5h.classList.toggle("is-low", pct5 <= 10);
-    }
-    const minPct = Math.min(pct5, pct24);
-    if (limitRingDot) {
-        limitRingDot.classList.toggle("is-warn", minPct <= 30 && minPct > 10);
-        limitRingDot.classList.toggle("is-low", minPct <= 10);
     }
 
     if (limit5hCount) limit5hCount.textContent = `${w5.remaining} / ${w5.limit}`;
