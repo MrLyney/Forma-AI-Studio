@@ -331,6 +331,12 @@ export async function runDeepResearch(query, {
     const citations = registry || new CitationRegistry();
     let apiCallsUsed = 0;
 
+    const liveSteamDeals = await fetchLiveSteamDiscounts(effectiveQuery, signal);
+    if (liveSteamDeals?.source) {
+        citations.addSource(liveSteamDeals.source);
+        for (const gs of liveSteamDeals.gameSources || []) citations.addSource(gs);
+    }
+
     // Step 1-2: Analyze query & complexity
     onProgress?.({
         task: "search",
@@ -546,12 +552,6 @@ export async function runDeepResearch(query, {
     }
 
     await enrichDiscoveredSteamUrls();
-
-    const liveSteamDeals = await fetchLiveSteamDiscounts(effectiveQuery, signal);
-    if (liveSteamDeals?.source) {
-        citations.addSource(liveSteamDeals.source);
-        for (const gs of liveSteamDeals.gameSources || []) citations.addSource(gs);
-    }
 
     // Step 9-11: Open top pages from initial search
     const reserve = cfg.mode !== "quick" && cfg.maxPages >= 4 ? 1 : 0;

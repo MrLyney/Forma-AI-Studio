@@ -515,8 +515,8 @@ export function createLlmService({
             tier = "low";
             reason = "Лёгкий запрос — экономное обдумывание";
         } else if (searchRequest && !isComplexEngineering && !hasRichOrMultiFiles) {
-            tier = "low";
-            reason = "Быстрый веб-поиск и синтез без лишних пауз";
+            tier = "medium";
+            reason = "Веб-поиск и точный синтез по источникам";
         } else if (hasRichOrMultiFiles || isComplexEngineering || text.length > 480) {
             tier = hasRichOrMultiFiles || text.length > 900 ? "extra_high" : "high";
             reason = "Сложная техническая задача — усиленный анализ";
@@ -543,7 +543,7 @@ export function createLlmService({
                 /^gemini-3\.5-flash-lite$/i
             ];
             if (searchRequest && !isComplexEngineering) {
-                finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, ...fullFlashFirst]) || fallbackModel;
+                finalModel = pick(fullFlashFirst) || fallbackModel;
             } else if (tier === "eco" && !showThinking) {
                 finalModel = pick([/^gemini-3\.5-flash-lite$/i, /^gemini-3\.1-flash-lite$/i, /^gemini-3.*flash-lite/i, ...fullFlashFirst]) || fallbackModel;
             } else if (tier === "eco" && showThinking) {
