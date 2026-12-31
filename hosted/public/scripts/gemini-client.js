@@ -3655,7 +3655,7 @@ async function sendMessage(raw) {
         }
         if (error?.name !== "AbortError") {
             window.dispatchEvent(new CustomEvent("forma:reply-error", { detail: { chatId, message: error?.message || "" } }));
-            showToast(writingStyle ? error.message : "Ошибка");
+            showToast(error?.message || "Ошибка");
         }
     } finally {
         if (pendingNewChatJob === job) pendingNewChatJob = null;

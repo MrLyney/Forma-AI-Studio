@@ -4284,9 +4284,40 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             ) {
                 reply = buildUnfoundLookupReply();
             }
+            if (!reply && !isJobAborted() && llmService.isConfigured()) {
+                try {
+                    sendEvent("status", { task: "writing", label: "Переключаюсь на резервную модель…" });
+                    const rescueResult = await llmService.models.generateContent({
+                        model: MODEL,
+                        contents: generationContents,
+                        config: {
+                            systemInstruction: requestSystemPrompt,
+                            temperature: 0.4,
+                            maxOutputTokens: Math.min(maxOutputTokens || 4096, 4096)
+                        }
+                    });
+                    const rescueText = typeof rescueResult?.text === "string"
+                        ? rescueResult.text.trim()
+                        : (rescueResult?.candidates?.[0]?.content?.parts || []).filter((p) => p?.thought !== true && typeof p?.text === "string").map((p) => p.text).join("").trim();
+                    if (rescueText) {
+                        reply = rescueText;
+                        requestModel = MODEL;
+                        sendEvent("routing", { ...routing, model: MODEL, reason: "резерв при пустом ответе" });
+                        sendEvent("chunk", { text: reply });
+                    }
+                } catch { /* fall through to empty error */ }
+            }
             if (!reply) {
-                sendEvent("error", { error: "Gemini вернул пустой ответ." });
-                return res.end();
+                sendEvent("error", { error: "Модель не вернула текст ответа. Попробуй переключить режим или повторить запрос." });
+                if (serverJob) {
+                    for (const sub of serverJob.subscribers) {
+                        try { if (!sub.destroyed && !sub.writableEnded) sub.end(); } catch {}
+                    }
+                    activeServerJobs.delete(chatId);
+                } else if (!res.writableEnded) {
+                    res.end();
+                }
+                return;
             }
             if (!req.user.isGuest && !isContinuation && searchRequest) {
                 await enrichGroundingWithPagePreviews(groundedResults, 8, originalUserMessage);
@@ -5553,7 +5584,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/accounts.js?v=267" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=256" defer></script>
+<script src="/static/scripts/gemini-client.js?v=257" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=252" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=251" defer></script>
 <script src="/static/scripts/ui-controls.js?v=251" defer></script>
