@@ -273,12 +273,14 @@ async function fetchLiveSteamDiscounts(query, signal = null) {
                 opened: true,
                 pageExcerpt: `${header}\n${lines.join("\n")}`
             },
-            gameSources: list.slice(0, 5).map((d) => ({
+            gameSources: list.slice(0, 6).map((d) => ({
                 url: d.url,
                 domain: "store.steampowered.com",
                 title: `${d.title} (-${d.pct}%) — Steam`,
                 sourceType: "official",
                 opened: true,
+                imageUrl: `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${d.appId}/header.jpg`,
+                gameTitle: d.title,
                 snippet: `Скидка -${d.pct}% (${d.origPrice ? `${d.origPrice} -> ` : ""}${d.finalPrice || ""})`.trim(),
                 pageExcerpt: `${d.title} сейчас продаётся в Steam со скидкой -${d.pct}% (${d.origPrice ? `было ${d.origPrice}, ` : ""}сейчас ${d.finalPrice || "см. Steam"}).`
             }))
@@ -338,7 +340,18 @@ export async function runDeepResearch(query, {
     const liveSteamDeals = await fetchLiveSteamDiscounts(effectiveQuery, signal);
     if (liveSteamDeals?.source) {
         citations.addSource(liveSteamDeals.source);
-        for (const gs of liveSteamDeals.gameSources || []) citations.addSource(gs);
+        for (const gs of liveSteamDeals.gameSources || []) {
+            citations.addSource(gs);
+            if (gs.imageUrl) {
+                citations.addImage({
+                    url: gs.imageUrl,
+                    title: gs.gameTitle || gs.title,
+                    domain: gs.domain,
+                    sourceUrl: gs.url,
+                    category: "cover"
+                });
+            }
+        }
     }
 
     // Step 1-2: Analyze query & complexity

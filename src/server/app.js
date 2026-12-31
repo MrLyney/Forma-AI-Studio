@@ -3500,7 +3500,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     + (visualSearch && !req.user.isGuest
                         ? `\n\nПОЛЬЗОВАТЕЛЬ ПРОСИТ ФОТОГРАФИИ: ОБЯЗАТЕЛЬНО вставь 2–3 реальные иллюстрации прямо в ответ с помощью проверенных URL из раздела ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ (синтаксис ![Описание](https://...)) или через ![Точное название](forma-img:точное название объекта)!`
                         : (!req.user.isGuest
-                            ? `\n\nИЛЛЮСТРАЦИИ В ОТВЕТЕ: Если речь об игре, устройстве, месте, фильме или продукте и в ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ (или через forma-img:точное название) есть подходящие обложки или скриншоты — ОБЯЗАТЕЛЬНО встрой 1–2 из них в ответ в формате ![Короткое описание](https://...) чтобы читатель сразу видел визуал и мог открыть боковую панель.`
+                            ? `\n\nИЛЛЮСТРАЦИИ В ОТВЕТЕ: Если речь об игре, устройстве, месте, фильме или продукте и в ПРОВЕРЕННЫЕ ИЗОБРАЖЕНИЯ (или через forma-img:точное название) есть подходящие обложки или скриншоты — встрой их в ответ в формате ![Короткое описание](https://...). Если перечисляешь несколько объектов (например, 3–6 игр, товаров или мест), прикрепи ПО 1 ФОТО к КАЖДОМУ объекту прямо внутри соответствующего пункта списка («1 объект — 1 фото»), чтобы читатель сразу видел мини-обложку напротив названия и мог открыть всю подборку в боковой панели.`
                             : ""))
                     + (shoppingSearch && !req.user.isGuest
                         ? `\n\nПосле краткого вывода добавь ровно один fenced-блок offers с корректным JSON-массивом предложений (до 8): [{"title":"...","price":"...","location":"...","description":"...","url":"...","imageUrl":"..."}]. Используй для url только URL страниц товаров, полученные из досье/поиска, а для imageUrl — только проверенные URI изображений; если точное изображение не найдено, опусти imageUrl. Не создавай URL и не включай товар, если его страница не подтверждает предложение. Если подходящих предложений нет, не добавляй offers-блок и объясни это обычным текстом.`
@@ -4214,7 +4214,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 for (const img of groundedResults.images) citationRegistry.addImage(img);
             }
             if (!req.user.isGuest) {
-                if(!hasImages)reply = await resolveInlineImages(reply, groundedResults);
+                if (!hasImages) {
+                    reply = await resolveInlineImages(reply, groundedResults);
+                    reply = reply.replace(/!\[[^\]]*\]\(forma-img:[^)]+\)/gi, "").replace(/\n{3,}/g, "\n\n").trim();
+                }
                 for (const img of groundedResults.images) citationRegistry.addImage(img);
                 if (searchRequest) {
                     const userTypedUrls = originalUserMessage.match(/https?:\/\/[^\s<>)"']+/gi) || [];
@@ -4250,7 +4253,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                             }
                             visualCandidates = citationRegistry.images.filter(isVisualCandidateOk);
                         }
-                        const injectCount = visualSearch ? 2 : 1;
+                        const isMultiItemReply = (reply.match(/^(?:[-*]|\d+\.)\s+\*\*/gm) || []).length >= 2;
+                        const injectCount = visualSearch ? Math.min(4, visualCandidates.length) : (isMultiItemReply ? Math.min(4, visualCandidates.length) : 1);
                         const toInject = visualCandidates.slice(0, injectCount);
                         if (toInject.length) {
                             const imageMarkdown = toInject
@@ -4683,7 +4687,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/styles/accounts.css?v=256">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=251">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=252">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
 </head>
 <body>
@@ -5469,7 +5473,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/accounts.js?v=267" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=253" defer></script>
+<script src="/static/scripts/gemini-client.js?v=254" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=252" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=250" defer></script>
 <script src="/static/scripts/ui-controls.js?v=250" defer></script>

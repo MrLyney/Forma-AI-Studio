@@ -816,6 +816,7 @@ function linkifyPlainUrlsAndCitations(block, sources = [], { maxInlineCitations 
                 if (resolved.some((src) => safeExternalUrl(src?.url))) {
                     const group = document.createElement("span");
                     group.className = "citation-group";
+                    const isCompactCtx = Boolean(parentEl.closest("table, td, th, li"));
                     let pillCount = 0;
                     nums.forEach((n) => {
                         if (state.count >= maxInlineCitations) return;
@@ -824,10 +825,10 @@ function linkifyPlainUrlsAndCitations(block, sources = [], { maxInlineCitations 
                         if (!safeHref || globalSeen.has(safeHref)) return;
                         globalSeen.add(safeHref);
                         state.count += 1;
-                        const displayLabel = formatCitationSourceLabel(src);
+                        const displayLabel = isCompactCtx ? `[${n}]` : formatCitationSourceLabel(src);
                         if (pillCount > 0) group.appendChild(document.createTextNode(" "));
                         const labelTitle = [src.title, src.domain].filter(Boolean).join(" — ");
-                        group.appendChild(createExternalLink(safeHref, displayLabel, "citation-link", labelTitle, { withIcon: true, source: src }));
+                        group.appendChild(createExternalLink(safeHref, displayLabel, isCompactCtx ? "citation-link is-compact" : "citation-link", labelTitle, { withIcon: !isCompactCtx, source: src }));
                         pillCount++;
                     });
                     if (pillCount > 0) {
@@ -1317,6 +1318,26 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         anchor.rel = "noopener noreferrer";
         anchor.classList.add("message-link");
     });
+    root.querySelectorAll("li").forEach((li) => {
+        const media = li.querySelector(":scope > .inline-response-figure, :scope > p > .inline-response-figure, :scope > img, :scope > p > img");
+        if (!media) return;
+        const fig = media.closest(".inline-response-figure") || media;
+        li.classList.add("entity-mini-row");
+        fig.classList.add("entity-mini-thumb");
+        if (fig.parentElement && fig.parentElement !== li) {
+            li.insertBefore(fig, li.firstChild);
+        } else if (fig !== li.firstChild) {
+            li.insertBefore(fig, li.firstChild);
+        }
+        if (!li.querySelector(":scope > .entity-mini-body")) {
+            const bodyWrap = document.createElement("div");
+            bodyWrap.className = "entity-mini-body";
+            while (fig.nextSibling) {
+                bodyWrap.appendChild(fig.nextSibling);
+            }
+            li.appendChild(bodyWrap);
+        }
+    });
     linkifyPlainUrlsAndCitations(root, sources, {
         maxInlineCitations: MAX_INLINE_CITATIONS,
         seenUrls: inlineSeenUrls,
@@ -1390,7 +1411,8 @@ function createGeneratedFileCard(rawName, content) {
 }
 
 function renderMarkdown(target, text, { preservedFigures = null, sources = [], images = [], drawerArticle = "", drawerExtras = null, replyText = "", collapseLongCode = false } = {}) {
-    const extracted = extractMathSegments(text);
+    const cleanText = String(text || "").replace(/!\[[^\]]*\]\(forma-img:[^)\n]*\)?/gi, "");
+    const extracted = extractMathSegments(cleanText);
     const staging = document.createElement("div");
     staging.innerHTML = DOMPurify.sanitize(marked.parse(extracted.text));
 
@@ -2961,6 +2983,10 @@ async function attachToLiveServerJob(chatId) {
         live = await api(`/api/chats/${encodeURIComponent(chatId)}/live`);
     } catch { return; }
     if (!live?.active || activeId !== chatId || activeGenerations.has(chatId)) return;
+    if (drafts.get(chatId)) {
+        drafts.set(chatId, "");
+        if (input && input.value.trim()) { input.value = ""; input.style.height = "auto"; }
+    }
 
     const jobState = {
         chatId,
@@ -3383,7 +3409,10 @@ async function sendMessage(raw) {
         routedStrength: ""
     };
 
-    // Keep unrelated typed text when a suggestion starts a request.
+    // Always clear draft for active chat when sending so page reload never restores sent prompt.
+    drafts.set(activeId, "");
+    drafts.set(existingChat?.id || null, "");
+    drafts.set(null, "");
     if(input.value.trim()===text||!input.value.trim()){
         input.value = "";
         rememberDraft();
@@ -3440,7 +3469,8 @@ async function sendMessage(raw) {
             if (stillViewingPendingNew) {
                 activeId = chatId;
                 drafts.set(null,"");
-                rememberDraft();
+                drafts.set(chatId,"");
+                if (!input.value.trim()) rememberDraft();
                 const lastMsgEl = messages.lastElementChild?.previousElementSibling;
                 if (lastMsgEl?.classList?.contains("user")) lastMsgEl.dataset.chatId = chatId;
             }

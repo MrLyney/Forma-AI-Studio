@@ -7052,6 +7052,17 @@ html[data-theme="dark"] .chat-row:hover {
         box-sizing: border-box;
     }
 }
+.message-text li.entity-mini-row{display:flex;align-items:flex-start;gap:12px;list-style:none;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.message-text li.entity-mini-row .entity-mini-thumb{width:60px;height:60px;flex:0 0 60px;margin:0!important;border-radius:9px;overflow:hidden}
+.message-text li.entity-mini-row .entity-mini-thumb img,.message-text li.entity-mini-row .entity-mini-thumb .inline-response-image-btn{width:60px!important;height:60px!important;object-fit:cover;display:block;border-radius:9px}
+.message-text li.entity-mini-row .entity-mini-body{flex:1 1 auto;min-width:0;line-height:1.5}
+.message-text li.entity-mini-row .entity-mini-body p{margin:0 0 4px}
+.message-text li.entity-mini-row .entity-mini-body p:last-child{margin-bottom:0}
+.citation-link.is-compact{padding:1px 5px!important;font-size:10px!important;line-height:1.25!important;border-radius:5px!important;vertical-align:super;margin-left:2px;gap:0!important}
+.rich-table-wrap{width:100%;overflow-x:auto}
+.message-text table{width:100%!important;table-layout:auto}
+.message-text table th,.message-text table td{word-break:normal!important;overflow-wrap:break-word!important}
+.message-text table thead th{white-space:nowrap}
 
 
 /* Collapsible Left Sidebar */
