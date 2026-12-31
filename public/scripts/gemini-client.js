@@ -1683,7 +1683,7 @@ function createRunnerElements(language, source) {
 }
 
 function buildRunnerDocument(language, source) {
-    const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' data:; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; object-src 'none';\">";
+    const policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https:; style-src 'unsafe-inline' data: https:; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; connect-src 'none'; object-src 'none';\">";
     const bridge = `<script>(() => {
         let picking=false,marked,oldOutline;
         function unmark(){if(marked)marked.style.outline=oldOutline;marked=null}
@@ -3642,6 +3642,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
 
     if (!responseData.incognito && !responseData.chat) throw new Error("Сервер не вернул обновлённый диалог.");
     activeGenerations.delete(chatId);
+    window.dispatchEvent(new CustomEvent("forma:limits-updated"));
     const typingEl = activeId === chatId ? document.getElementById("typing") : null;
     const preservedFigures = typingEl ? collectInlineFigures(typingEl.querySelector(".live-response-preview")) : null;
     typingEl?.remove();

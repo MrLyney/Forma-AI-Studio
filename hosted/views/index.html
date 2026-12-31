@@ -45,7 +45,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <style>
 .chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
 </style>
-<link rel="stylesheet" href="/static/styles/accounts.css?v=250">
+<link rel="stylesheet" href="/static/styles/accounts.css?v=252">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
 <link rel="stylesheet" href="/static/styles/theme-polish.css?v=250">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
@@ -95,6 +95,32 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     <span class="account-avatar"><i class="fa-solid fa-user"></i></span>
                     <span class="account-identity"><strong id="accountLabel">Войти</strong><small id="accountSubLabel">Аккаунт Forma</small></span>
                 </button>
+                <div class="account-limit-ring-wrap" id="accountLimitRingWrap" tabindex="0" aria-label="Лимиты запросов">
+                    <svg class="account-limit-ring" viewBox="0 0 36 36" aria-hidden="true">
+                        <circle class="ring-track" cx="18" cy="18" r="14"></circle>
+                        <circle class="ring-progress-daily" id="ringProgressDaily" cx="18" cy="18" r="14"></circle>
+                        <circle class="ring-track inner" cx="18" cy="18" r="9.5"></circle>
+                        <circle class="ring-progress-5h" id="ringProgress5h" cx="18" cy="18" r="9.5"></circle>
+                    </svg>
+                    <span class="account-limit-ring-dot" id="accountLimitRingDot" aria-hidden="true"></span>
+                    <div class="account-limit-popover" id="accountLimitPopover" role="tooltip">
+                        <div class="limit-pop-head">
+                            <strong>Лимиты Free</strong>
+                            <span class="limit-pop-badge">$6 · Pro</span>
+                        </div>
+                        <div class="limit-pop-row">
+                            <div class="limit-pop-meta"><span>5-часовое окно</span><strong id="limit5hCount">— / —</strong></div>
+                            <div class="limit-pop-bar"><span id="limit5hBar" style="width:100%"></span></div>
+                            <small id="limit5hReset">Сброс через 5 ч</small>
+                        </div>
+                        <div class="limit-pop-row">
+                            <div class="limit-pop-meta"><span>Суточный лимит</span><strong id="limit24hCount">— / —</strong></div>
+                            <div class="limit-pop-bar"><span id="limit24hBar" style="width:100%"></span></div>
+                            <small id="limit24hReset">Сброс через 24 ч</small>
+                        </div>
+                        <p class="limit-pop-foot">Топовые модели и свой API-ключ — от $6/мес</p>
+                    </div>
+                </div>
                 <button class="account-menu-toggle" id="accountMenuButton" type="button" aria-label="Управление аккаунтом" title="Управление аккаунтом" aria-haspopup="true" aria-controls="accountMenu" aria-expanded="false">
                     <i class="fa-solid fa-ellipsis"></i>
                 </button>
@@ -807,11 +833,11 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=262">
 <script src="/static/scripts/mini-chat.js?v=250" defer></script>
 <script src="/static/scripts/profile70.js?v=261" defer></script>
-<script src="/static/scripts/accounts.js?v=262" defer></script>
+<script src="/static/scripts/accounts.js?v=264" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=250" defer></script>
-<script src="/static/scripts/canvas-ai.js?v=250" defer></script>
+<script src="/static/scripts/gemini-client.js?v=251" defer></script>
+<script src="/static/scripts/canvas-ai.js?v=251" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=250" defer></script>
 <script src="/static/scripts/ui-controls.js?v=250" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=250" defer></script>

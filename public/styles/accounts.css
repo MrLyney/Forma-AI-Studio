@@ -134,3 +134,52 @@ html[data-theme="dark"] .account-back:hover:not(:disabled){background:#202a23;co
 @media(max-width:460px){.preference-options{grid-template-columns:1fr}.preference-group h2{min-height:0;font-size:17px}.account-footer{gap:7px}.account-back{padding:0 8px}.account-footer .account-submit{padding:0 11px}}
 @media(max-width:640px){.app{display:block;height:100dvh;min-height:0;overflow:hidden}.sidebar{position:fixed;top:0;right:0;bottom:auto;left:0;width:100%;height:59px;min-height:0;display:flex;flex-direction:row;align-items:center;justify-content:space-between;padding:8px 14px;overflow:visible}.sidebar>.workspace,.sidebar>#newChat,.sidebar>.history-head,.sidebar>.history,.sidebar>.side-foot{display:none}.sidebar .account-control{position:absolute;top:7px;right:10px;width:auto;margin:0;padding:0;border:0}.sidebar .account-button{width:auto;min-height:42px;padding:4px 8px}.sidebar .account-identity{flex:0 1 auto}.sidebar .account-identity small{display:none}.sidebar .account-identity strong{max-width:88px}.sidebar .account-menu{right:0;left:auto;width:240px;min-width:min(240px,calc(100vw - 20px))}.main{display:flex;width:100%;height:calc(100dvh - 59px);min-height:0;margin-top:59px;overflow:hidden;grid-column:auto;grid-row:auto}.chat-area{height:calc(100dvh - 113px);min-height:0}.conversation{min-height:0}}
 @media(prefers-reduced-motion:reduce){.account-menu,.preference-group.enter-next,.preference-group.enter-previous{animation:none}.preference-progress-track span,.preference-options button{transition:none}}
+.account-pill{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
+.account-pill>.account-button{flex:1 1 auto;min-width:0}
+.account-limit-ring-wrap{position:relative;flex:0 0 auto;display:flex;align-items:center;justify-content:center}
+.account-limit-ring-wrap[hidden]{display:none!important}
+.account-limit-ring-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:1px solid transparent;border-radius:50%;background:transparent;cursor:pointer;transition:background-color .18s ease,transform .18s ease,border-color .18s ease}
+.account-limit-ring-btn:hover,.account-limit-ring-btn:focus-visible{background:#ffffff14;border-color:#ffffff24;transform:scale(1.06);outline:none}
+.account-limit-ring{width:32px;height:32px;transform:rotate(-90deg);overflow:visible}
+.account-limit-ring .ring-track{fill:none;stroke:#ffffff22;stroke-width:2.8}
+.account-limit-ring .ring-track-inner{stroke:#ffffff18;stroke-width:2.4}
+.account-limit-ring .ring-progress{fill:none;stroke-linecap:round;transition:stroke-dashoffset .45s cubic-bezier(.22,1,.36,1),stroke .25s ease}
+.account-limit-ring .ring-daily{stroke:#8dd657;stroke-width:2.8}
+.account-limit-ring .ring-5h{stroke:#4cc9f0;stroke-width:2.4}
+.account-limit-ring .ring-progress.is-warn{stroke:#f5b747}
+.account-limit-ring .ring-progress.is-low{stroke:#ff5e73}
+.account-limit-ring-dot{position:absolute;width:5px;height:5px;border-radius:50%;background:#d7fa67;box-shadow:0 0 8px #d7fa6788;pointer-events:none;transition:background-color .25s ease,box-shadow .25s ease}
+.account-limit-ring-dot.is-warn{background:#f5b747;box-shadow:0 0 8px #f5b74788}
+.account-limit-ring-dot.is-low{background:#ff5e73;box-shadow:0 0 8px #ff5e7399}
+.account-limit-popover{position:absolute;left:auto;right:-38px;bottom:calc(100% + 10px);width:236px;padding:12px 13px;border:1px solid #405047;border-radius:14px;background:linear-gradient(155deg,#24332b,#18221c);color:#edf2e8;box-shadow:0 18px 46px #0000008c;z-index:120;opacity:0;visibility:hidden;transform:translateY(6px) scale(.98);pointer-events:none;transition:opacity .18s ease,transform .18s ease,visibility .18s ease}
+.account-limit-ring-wrap:hover .account-limit-popover,.account-limit-ring-wrap:focus-within .account-limit-popover,.account-limit-ring-wrap.is-open .account-limit-popover{opacity:1;visibility:visible;transform:translateY(0) scale(1);pointer-events:auto}
+.limit-popover-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.limit-popover-head strong{font-size:12.5px;font-weight:700;letter-spacing:.01em}
+.limit-plan-badge{padding:2px 7px;border-radius:999px;background:#d7fa6724;color:#d7fa67;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.limit-row{margin-bottom:9px}
+.limit-row-head{display:flex;align-items:center;justify-content:space-between;font-size:11.5px;margin-bottom:4px}
+.limit-row-head span{display:inline-flex;align-items:center;gap:6px;color:#c2cfc4}
+.limit-row-head strong{font-variant-numeric:tabular-nums;font-size:11.5px;color:#edf2e8}
+.limit-swatch{width:7px;height:7px;border-radius:50%;display:inline-block}
+.limit-swatch.is-5h{background:#4cc9f0}
+.limit-swatch.is-24h{background:#8dd657}
+.limit-bar{height:5px;border-radius:999px;background:#ffffff1a;overflow:hidden}
+.limit-bar span{display:block;height:100%;border-radius:999px;transition:width .4s cubic-bezier(.22,1,.36,1)}
+.limit-bar span.is-5h{background:linear-gradient(90deg,#4cc9f0,#7ee0ff)}
+.limit-bar span.is-24h{background:linear-gradient(90deg,#7fc84e,#d7fa67)}
+.limit-bar span.is-warn{background:linear-gradient(90deg,#e09f3e,#f5b747)}
+.limit-bar span.is-low{background:linear-gradient(90deg,#e63946,#ff5e73)}
+.limit-reset{margin-top:3px;font-size:10px;color:#8fa093;text-align:right;font-variant-numeric:tabular-nums}
+.limit-upgrade-banner{display:flex;align-items:center;gap:7px;margin-top:10px;padding:7px 9px;border-radius:9px;background:#d7fa6714;border:1px solid #d7fa672e;font-size:10.5px;line-height:1.35;color:#cfe3bd}
+.limit-upgrade-banner i{color:#d7fa67;font-size:12px;flex:0 0 auto}
+html[data-theme="light"] .account-limit-ring .ring-track{stroke:#29382e24}
+html[data-theme="light"] .account-limit-ring .ring-track-inner{stroke:#29382e18}
+html[data-theme="light"] .account-limit-ring-btn:hover,html[data-theme="light"] .account-limit-ring-btn:focus-visible{background:#d1ddce;border-color:#c5d0c3}
+html[data-theme="light"] .account-limit-popover{border-color:#d0d9ce;background:#f7f9f4;color:#29382e;box-shadow:0 16px 42px #23342530}
+html[data-theme="light"] .limit-row-head span,html[data-theme="light"] .limit-reset{color:#5e6e61}
+html[data-theme="light"] .limit-row-head strong{color:#29382e}
+html[data-theme="light"] .limit-bar{background:#29382e18}
+html[data-theme="light"] .limit-plan-badge{background:#34453a1a;color:#2e4a36}
+html[data-theme="light"] .limit-upgrade-banner{background:#e7f0df;border-color:#c4d6b4;color:#2e4332}
+html[data-theme="light"] .limit-upgrade-banner i{color:#49752a}
+@media(max-width:640px){.account-limit-popover{left:auto;right:0;top:calc(100% + 10px);bottom:auto}}

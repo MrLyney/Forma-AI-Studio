@@ -524,6 +524,7 @@
                     languageUi:window.formaGetLang?.() || "ru"})
             });
             const data=await resp.json().catch(()=>({}));
+            window.dispatchEvent(new CustomEvent("forma:limits-updated"));
             if(active!==job)return;
             if(!resp.ok || !data.explanation || data.failed)throw Error(data.error || data.explanation || tr("Ошибка выполнения запроса."));
             if(bridge.getState().target!==state.target || bridge.getState().editorValue!==code)

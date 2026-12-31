@@ -992,11 +992,11 @@ const CSP_POLICY = [
 
 const SANDBOX_PREVIEW_CSP = [
     "default-src 'none'",
-    "script-src 'unsafe-inline' 'unsafe-eval'",
-    "style-src 'unsafe-inline' data:",
+    "script-src 'unsafe-inline' 'unsafe-eval' https:",
+    "style-src 'unsafe-inline' data: https:",
     "img-src data: blob: https:",
-    "media-src data: blob:",
-    "font-src data:",
+    "media-src data: blob: https:",
+    "font-src data: https:",
     "connect-src 'none'",
     "object-src 'none'",
     "frame-ancestors 'self'"
@@ -1997,7 +1997,85 @@ function recordGeminiUsageCall(count = 1) {
     }
 }
 
-function getApiUsageSnapshot() {
+const FREE_5H_WINDOW_MS = 5 * 60 * 60 * 1000;
+const FREE_24H_WINDOW_MS = 24 * 60 * 60 * 1000;
+const FREE_5H_LIMIT = Math.max(5, Number(process.env.FORMA_FREE_5H_LIMIT || 45));
+const FREE_24H_LIMIT = Math.max(FREE_5H_LIMIT, Number(process.env.FORMA_FREE_24H_LIMIT || 120));
+const userUsageWindows = new Map();
+
+function pruneUserWindow(userId, now = Date.now()) {
+    const list = userUsageWindows.get(userId) || [];
+    const cutoff = now - FREE_24H_WINDOW_MS;
+    const filtered = list.filter((ts) => ts > cutoff);
+    if (filtered.length) userUsageWindows.set(userId, filtered);
+    else userUsageWindows.delete(userId);
+    return filtered;
+}
+
+function formatResetEta(sec) {
+    const mins = Math.max(1, Math.ceil(sec / 60));
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return h > 0 ? `${h} ч ${m} мин` : `${m} мин`;
+}
+
+function getUserLimitsSnapshot(userId = "anonymous") {
+    const now = Date.now();
+    const list = pruneUserWindow(userId, now);
+    const cutoff5h = now - FREE_5H_WINDOW_MS;
+    const hits5h = list.filter((ts) => ts > cutoff5h);
+    const used5h = hits5h.length;
+    const used24h = list.length;
+    const rem5h = Math.max(0, FREE_5H_LIMIT - used5h);
+    const rem24h = Math.max(0, FREE_24H_LIMIT - used24h);
+    const reset5hSec = hits5h.length ? Math.max(60, Math.ceil((hits5h[0] + FREE_5H_WINDOW_MS - now) / 1000)) : FREE_5H_WINDOW_MS / 1000;
+    const reset24hSec = list.length ? Math.max(60, Math.ceil((list[0] + FREE_24H_WINDOW_MS - now) / 1000)) : FREE_24H_WINDOW_MS / 1000;
+    return {
+        tier: "free",
+        upgradePriceUsd: 6,
+        window5h: {
+            used: used5h,
+            limit: FREE_5H_LIMIT,
+            remaining: rem5h,
+            remainingPct: Math.max(0, Math.min(100, Math.round((rem5h / FREE_5H_LIMIT) * 100))),
+            resetInSec: reset5hSec,
+            resetAt: now + reset5hSec * 1000
+        },
+        window24h: {
+            used: used24h,
+            limit: FREE_24H_LIMIT,
+            remaining: rem24h,
+            remainingPct: Math.max(0, Math.min(100, Math.round((rem24h / FREE_24H_LIMIT) * 100))),
+            resetInSec: reset24hSec,
+            resetAt: now + reset24hSec * 1000
+        }
+    };
+}
+
+function checkAndConsumeUserLimit(userId) {
+    if (!userId || userId === "anonymous" || process.env.FORMA_DISABLE_USER_LIMITS === "true") {
+        return { allowed: true };
+    }
+    const snap = getUserLimitsSnapshot(userId);
+    if (snap.window5h.remaining <= 0) {
+        return {
+            allowed: false,
+            error: `Исчерпан 5-часовой лимит бесплатного тарифа (${FREE_5H_LIMIT} запросов). Обновится через ${formatResetEta(snap.window5h.resetInSec)}. Снимите лимиты и получите свой API-ключ всего за $6.`
+        };
+    }
+    if (snap.window24h.remaining <= 0) {
+        return {
+            allowed: false,
+            error: `Исчерпан суточный лимит бесплатного тарифа (${FREE_24H_LIMIT} запросов). Обновится через ${formatResetEta(snap.window24h.resetInSec)}. Перейдите на тариф за $6, чтобы продолжить без ограничений.`
+        };
+    }
+    const list = pruneUserWindow(userId);
+    list.push(Date.now());
+    userUsageWindows.set(userId, list);
+    return { allowed: true };
+}
+
+function getApiUsageSnapshot(userId = "anonymous") {
     const now = Date.now();
     if (now >= geminiDailyResetAt) {
         geminiDailyUsed = 0;
@@ -2024,6 +2102,7 @@ function getApiUsageSnapshot() {
         provider: "Gemini Models",
         betaUnlimited: true,
         keyCount,
+        userLimits: getUserLimitsSnapshot(userId),
         minute: {
             used: minuteUsed,
             limit: minuteLimit,
@@ -2047,7 +2126,13 @@ app.get("/api/health", (req, res) => {
 });
 
 app.get("/api/limits", (req, res) => {
-    res.json(getApiUsageSnapshot());
+    let account = null;
+    let guest = null;
+    try { account = findAccountFromCookie(req); } catch { /* ignore */ }
+    if (!account) {
+        try { guest = findGuestFromCookie(req); } catch { /* ignore */ }
+    }
+    res.json(getApiUsageSnapshot(account?.id || guest?.id || "anonymous"));
 });
 
 app.get("/api/models", requireAuth, async (req, res) => {
@@ -2398,6 +2483,8 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
     if (!llmService.isConfigured()) {
         return res.json({ explanation: "Демо-режим: подключите GEMINI_API_KEY, чтобы редактировать код с ИИ.", updatedCode: "" });
     }
+    const limitCheck = checkAndConsumeUserLimit(req.user.id);
+    if (!limitCheck.allowed) return res.status(429).json({ error: limitCheck.error });
     const availableModels = requestedModel === "auto" ? await llmService.getCachedAvailableModels() : [];
     const targetStrength = Object.hasOwn(CANVAS_BUDGETS, rawStrength) ? rawStrength : "high";
     const routing = llmService.selectOptimalResources(`${instruction}\n${code.slice(0, 600)}`, attachments, availableModels, MODEL, requestedModel, targetStrength, true, {});
@@ -2879,6 +2966,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
     if (!chatId && !isIncognito) return res.status(400).json({ error: "Сначала создай диалог." });
     if (req.user.isGuest && !isContinuation && guestRequestIsRestricted(message)) {
         return res.status(403).json({ error: guestRestrictedReply });
+    }
+    if (!isContinuation && llmService.isConfigured()) {
+        const limitCheck = checkAndConsumeUserLimit(req.user.id);
+        if (!limitCheck.allowed) return res.status(429).json({ error: limitCheck.error });
     }
     if (req.body?.writingStyle && typeof req.body.writingStyle === "object") {
         try {
@@ -4366,7 +4457,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <style>
 .chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
 </style>
-<link rel="stylesheet" href="/static/styles/accounts.css?v=250">
+<link rel="stylesheet" href="/static/styles/accounts.css?v=252">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
 <link rel="stylesheet" href="/static/styles/theme-polish.css?v=250">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
@@ -4416,6 +4507,32 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     <span class="account-avatar"><i class="fa-solid fa-user"></i></span>
                     <span class="account-identity"><strong id="accountLabel">Войти</strong><small id="accountSubLabel">Аккаунт Forma</small></span>
                 </button>
+                <div class="account-limit-ring-wrap" id="accountLimitRingWrap" tabindex="0" aria-label="Лимиты запросов">
+                    <svg class="account-limit-ring" viewBox="0 0 36 36" aria-hidden="true">
+                        <circle class="ring-track" cx="18" cy="18" r="14"></circle>
+                        <circle class="ring-progress-daily" id="ringProgressDaily" cx="18" cy="18" r="14"></circle>
+                        <circle class="ring-track inner" cx="18" cy="18" r="9.5"></circle>
+                        <circle class="ring-progress-5h" id="ringProgress5h" cx="18" cy="18" r="9.5"></circle>
+                    </svg>
+                    <span class="account-limit-ring-dot" id="accountLimitRingDot" aria-hidden="true"></span>
+                    <div class="account-limit-popover" id="accountLimitPopover" role="tooltip">
+                        <div class="limit-pop-head">
+                            <strong>Лимиты Free</strong>
+                            <span class="limit-pop-badge">$6 · Pro</span>
+                        </div>
+                        <div class="limit-pop-row">
+                            <div class="limit-pop-meta"><span>5-часовое окно</span><strong id="limit5hCount">— / —</strong></div>
+                            <div class="limit-pop-bar"><span id="limit5hBar" style="width:100%"></span></div>
+                            <small id="limit5hReset">Сброс через 5 ч</small>
+                        </div>
+                        <div class="limit-pop-row">
+                            <div class="limit-pop-meta"><span>Суточный лимит</span><strong id="limit24hCount">— / —</strong></div>
+                            <div class="limit-pop-bar"><span id="limit24hBar" style="width:100%"></span></div>
+                            <small id="limit24hReset">Сброс через 24 ч</small>
+                        </div>
+                        <p class="limit-pop-foot">Топовые модели и свой API-ключ — от $6/мес</p>
+                    </div>
+                </div>
                 <button class="account-menu-toggle" id="accountMenuButton" type="button" aria-label="Управление аккаунтом" title="Управление аккаунтом" aria-haspopup="true" aria-controls="accountMenu" aria-expanded="false">
                     <i class="fa-solid fa-ellipsis"></i>
                 </button>
@@ -5128,11 +5245,11 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=262">
 <script src="/static/scripts/mini-chat.js?v=250" defer></script>
 <script src="/static/scripts/profile70.js?v=261" defer></script>
-<script src="/static/scripts/accounts.js?v=262" defer></script>
+<script src="/static/scripts/accounts.js?v=264" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=250" defer></script>
-<script src="/static/scripts/canvas-ai.js?v=250" defer></script>
+<script src="/static/scripts/gemini-client.js?v=251" defer></script>
+<script src="/static/scripts/canvas-ai.js?v=251" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=250" defer></script>
 <script src="/static/scripts/ui-controls.js?v=250" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=250" defer></script>

@@ -612,6 +612,64 @@ async function executeLocalCode(language, source) {
     }
 }
 
+const WANDBOX_COMPILERS = {
+    python: "cpython-3.12.7", py: "cpython-3.12.7",
+    javascript: "nodejs-20.17.0", js: "nodejs-20.17.0", node: "nodejs-20.17.0",
+    typescript: "typescript-5.6.2", ts: "typescript-5.6.2",
+    c: "gcc-13.2.0-c", "c++": "gcc-13.2.0", cpp: "gcc-13.2.0",
+    rust: "rust-1.82.0", go: "go-1.23.2", java: "openjdk-jdk-22+36",
+    "c#": "mono-6.12.0.199", cs: "mono-6.12.0.199", csharp: "mono-6.12.0.199",
+    php: "php-8.3.12", ruby: "ruby-3.3.5", bash: "bash", sh: "bash",
+    sql: "sqlite-3.46.1", lua: "lua-5.4.7", perl: "perl-5.40.0",
+    r: "r-4.4.1", haskell: "ghc-9.10.1", elixir: "elixir-1.17.3",
+    scala: "scala-3.5.1", swift: "swift-6.0.1"
+};
+
+async function executeCloudCodeSession(session, language, source) {
+    const compiler = WANDBOX_COMPILERS[language];
+    if (!compiler) {
+        activeCodeRun = false;
+        completeCodeSession(session, {
+            phase: "run",
+            exitCode: 1,
+            timedOut: false,
+            error: `Язык «${language}» не поддерживается в облачном runner.`
+        });
+        return;
+    }
+    try {
+        updateCodeSessionStatus(session, "running");
+        const resp = await fetch("https://wandbox.org/api/compile.json", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ compiler, code: source, "compiler-option-raw": "" }),
+            signal: AbortSignal.timeout(25_000)
+        });
+        const data = await resp.json().catch(() => ({}));
+        const out = [data.compiler_message, data.compiler_error, data.program_message, data.program_error]
+            .filter(Boolean)
+            .join("\n")
+            .trim();
+        if (out) appendCodeSessionOutput(session, out + "\n");
+        const exitCode = Number(data.status ?? (data.compiler_error ? 1 : 0));
+        completeCodeSession(session, {
+            phase: data.compiler_error ? "compile" : "run",
+            exitCode,
+            timedOut: false,
+            output: out
+        });
+    } catch (err) {
+        completeCodeSession(session, {
+            phase: "run",
+            exitCode: 1,
+            timedOut: false,
+            error: err?.message || "Ошибка облачного запуска кода."
+        });
+    } finally {
+        activeCodeRun = false;
+    }
+}
+
 let activeCodeRun = false;
 const codeSessions = new Map();
 export function registerCode(app,ENABLE_LOCAL_CODE_EXEC) {
@@ -650,14 +708,10 @@ app.get("/sandbox/preview/:id", (req, res) => {
     res.status(200).type("text/html; charset=utf-8").send(html);
 });
 
-app.use("/api/code", (req, res, next) => {
+app.post("/api/code/run", async (req, res) => {
     if (!ENABLE_LOCAL_CODE_EXEC) {
         return res.status(403).json({ error: "Локальное выполнение кода отключено в SaaS/production режиме." });
     }
-    next();
-});
-
-app.post("/api/code/run", async (req, res) => {
     if (!isLoopbackCodeRun(req)) {
         return res.status(403).json({ error: "Запуск разрешён только с локального компьютера." });
     }
@@ -700,7 +754,7 @@ app.post("/api/code/run", async (req, res) => {
 });
 
 app.post("/api/code/sessions", (req, res) => {
-    if (!isLoopbackCodeRun(req)) {
+    if (ENABLE_LOCAL_CODE_EXEC && !isLoopbackCodeRun(req)) {
         return res.status(403).json({ error: "Запуск разрешён только с локального компьютера." });
     }
     const language = typeof req.body?.language === "string" ? req.body.language.trim().toLowerCase() : "";
@@ -733,11 +787,15 @@ app.post("/api/code/sessions", (req, res) => {
     };
     codeSessions.set(session.id, session);
     res.status(202).json({ sessionId: session.id });
-    void executeInteractiveCodeSession(session, language, source);
+    if (ENABLE_LOCAL_CODE_EXEC) {
+        void executeInteractiveCodeSession(session, language, source);
+    } else {
+        void executeCloudCodeSession(session, language, source);
+    }
 });
 
 app.get("/api/code/sessions/:id/events", (req, res) => {
-    if (!isLoopbackCodeRun(req)) {
+    if (ENABLE_LOCAL_CODE_EXEC && !isLoopbackCodeRun(req)) {
         return res.status(403).json({ error: "Доступ разрешён только с локального компьютера." });
     }
     const session = codeSessions.get(req.params.id);

@@ -85,8 +85,7 @@ async function run(request,env,ctx){
         if(!/^[a-f0-9-]{36}$/.test(id))return new Response(null,{status:404});
         const obj=await env.BUCKET.get("preview/"+id);
         if(!obj||Number(obj.customMetadata.expires)<Date.now())return new Response(null,{status:404});
-        ctx.waitUntil(env.BUCKET.delete("preview/"+id));
-        return new Response(obj.body,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"sandbox allow-scripts","Cache-Control":"no-store"}});
+        return new Response(obj.body,{headers:{"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"sandbox allow-scripts allow-forms allow-modals allow-popups","Cache-Control":"no-store"}});
     }
     if(path==="/api/health"){
         let phase="check";
@@ -161,14 +160,58 @@ async function run(request,env,ctx){
         await updateAccount(env,owner,{username:name});
         return json({user:{...user,username:name}});
     }
+    if(path==="/api/limits"&&method==="GET"){
+        const now=Date.now();
+        return json({
+            betaUnlimited:true,
+            keyCount:[env.GEMINI_API_KEY,env.GEMINI_API_KEY_2,env.GEMINI_API_KEY_3].filter(k=>k?.trim()).length||1,
+            minute:{remainingPct:100},
+            daily:{remainingPct:100},
+            userLimits:{
+                tier:"free",
+                fiveHour:{limit:45,used:0,remaining:45,remainingPct:100,resetAt:now+5*3600000},
+                daily:{limit:120,used:0,remaining:120,remainingPct:100,resetAt:now+24*3600000}
+            }
+        });
+    }
     if(path==="/api/attachments/preview"&&method==="POST")return attachmentPreview(body);
     if(path==="/api/code/preview"&&method==="POST"){
-        if(typeof body.html!=="string"||!body.html.trim()||body.html.length>100000)throw fail("Некорректный HTML.");
+        if(typeof body.html!=="string"||!body.html.trim()||body.html.length>300000)throw fail("Некорректный HTML.");
         const id=crypto.randomUUID();
         await env.BUCKET.put("preview/"+id,body.html,{customMetadata:{expires:String(Date.now()+900000)}});
         return json({url:"/sandbox/preview/"+id});
     }
-    if(path.startsWith("/api/code/"))throw fail("Запуск программ доступен в локальной версии.",403);
+    if(path==="/api/code/sessions"&&method==="POST"){
+        const lang=String(body.language||"").trim().toLowerCase();
+        const src=typeof body.source==="string"?body.source:"";
+        const compilers={python:"cpython-3.12.7",py:"cpython-3.12.7",javascript:"nodejs-20.17.0",js:"nodejs-20.17.0",node:"nodejs-20.17.0",typescript:"typescript-5.6.2",ts:"typescript-5.6.2",c:"gcc-13.2.0-c","c++":"gcc-13.2.0",cpp:"gcc-13.2.0",rust:"rust-1.82.0",go:"go-1.23.2",java:"openjdk-jdk-22+36","c#":"mono-6.12.0.199",cs:"mono-6.12.0.199",csharp:"mono-6.12.0.199",php:"php-8.3.12",ruby:"ruby-3.3.5",bash:"bash",sh:"bash",sql:"sqlite-3.46.1",lua:"lua-5.4.7",perl:"perl-5.40.0",r:"r-4.4.1",haskell:"ghc-9.10.1",elixir:"elixir-1.17.3",scala:"scala-3.5.1",swift:"swift-6.0.1"};
+        const compiler=compilers[lang];
+        if(!compiler)throw fail("Этот язык не поддерживается облачным runner.",400);
+        if(!src.trim()||src.length>64000)throw fail("Некорректный размер кода.",400);
+        const sessionId=crypto.randomUUID();
+        await env.BUCKET.put("codesess/"+sessionId,JSON.stringify({compiler,code:src}),{customMetadata:{expires:String(Date.now()+180000)}});
+        return json({sessionId},202);
+    }
+    if(path.startsWith("/api/code/sessions/")&&path.endsWith("/events")&&method==="GET"){
+        const sessionId=path.slice("/api/code/sessions/".length,-"/events".length);
+        const obj=await env.BUCKET.get("codesess/"+sessionId);
+        if(!obj)throw fail("Сессия запуска не найдена.",404);
+        const {compiler,code}=await obj.json();
+        const wandbox=await fetch("https://wandbox.org/api/compile.json",{
+            method:"POST",
+            headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({compiler,code,"compiler-option-raw":""}),
+            signal:AbortSignal.timeout(25000)
+        }).then(r=>r.json()).catch(()=>({program_error:"Cloud sandbox request failed",status:"1"}));
+        const output=[wandbox.compiler_message,wandbox.compiler_error,wandbox.program_message,wandbox.program_error].filter(Boolean).join("\n").trim();
+        const exitCode=Number(wandbox.status??(wandbox.compiler_error?1:0));
+        const sse=`data: ${JSON.stringify({type:"status",status:"running"})}\n\n`+
+            (output?`data: ${JSON.stringify({type:"output",text:output+"\n"})}\n\n`:"")+
+            `data: ${JSON.stringify({type:"done",phase:wandbox.compiler_error?"compile":"run",exitCode,timedOut:false,output})}\n\n`;
+        return new Response(sse,{headers:{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-store"}});
+    }
+    if(path.startsWith("/api/code/sessions/")&&method==="DELETE")return json({ok:true});
+    if(path.startsWith("/api/code/"))throw fail("Этот режим запуска кода доступен в локальной версии.",403);
     const storage=createStorage(env,owner);
     const styleRequest=path==="/api/chat" && method==="POST" && body.writingStyle;
     const applyStyle=async service=>json(await changeStyle({body,user,storage,model,service,signal:request.signal,save:async profile=>{

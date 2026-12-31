@@ -702,4 +702,117 @@ window.addEventListener("forma:language-changed", () => {
     } else if (accountDialog?.open && authView && !authView.hidden) {
         setAuthStep(!!pendingLogin);
     }
+    if (typeof refreshUserLimits === "function") refreshUserLimits();
 });
+
+const limitRingWrap = document.getElementById("accountLimitRingWrap");
+const limitRingBtn = document.getElementById("accountLimitRingBtn") || limitRingWrap;
+const ringProgressDaily = document.getElementById("ringProgressDaily");
+const ringProgress5h = document.getElementById("ringProgress5h");
+const limitRingDot = document.getElementById("accountLimitRingDot");
+const limit5hCount = document.getElementById("limit5hCount");
+const limit5hBar = document.getElementById("limit5hBar");
+const limit5hReset = document.getElementById("limit5hReset");
+const limit24hCount = document.getElementById("limit24hCount");
+const limit24hBar = document.getElementById("limit24hBar");
+const limit24hReset = document.getElementById("limit24hReset");
+
+const DAILY_CIRC = 2 * Math.PI * 14;
+const FIVE_H_CIRC = 2 * Math.PI * 9.5;
+let lastLimitsPayload = null;
+
+function formatResetCountdown(resetAt, resetInSec) {
+    const tr = typeof window.formaT === "function" ? window.formaT : (s) => s;
+    const ms = resetAt ? Math.max(0, Number(resetAt) - Date.now()) : Math.max(0, Number(resetInSec || 0) * 1000);
+    if (!ms) return tr("Сброс скоро");
+    const totalMin = Math.ceil(ms / 60000);
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    const lang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
+    if (lang === "en") return h > 0 ? `Resets in ${h}h ${m}m` : `Resets in ${m}m`;
+    if (lang === "uk") return h > 0 ? `Скидання через ${h}г ${m}хв` : `Скидання через ${m}хв`;
+    return h > 0 ? `Сброс через ${h}ч ${m}м` : `Сброс через ${m}м`;
+}
+
+function applyLimitRingState(ul) {
+    if (!limitRingWrap || !ul) return;
+    lastLimitsPayload = ul;
+    limitRingWrap.hidden = false;
+
+    const w5 = ul.fiveHour || ul.window5h || { limit: 45, remaining: 45, remainingPct: 100, resetAt: Date.now() };
+    const w24 = ul.daily || ul.window24h || { limit: 120, remaining: 120, remainingPct: 100, resetAt: Date.now() };
+    const pct5 = Math.max(0, Math.min(100, Number(w5.remainingPct ?? 100)));
+    const pct24 = Math.max(0, Math.min(100, Number(w24.remainingPct ?? 100)));
+
+    if (ringProgressDaily) {
+        ringProgressDaily.style.strokeDasharray = DAILY_CIRC.toFixed(2);
+        ringProgressDaily.style.strokeDashoffset = (DAILY_CIRC * (1 - pct24 / 100)).toFixed(2);
+        ringProgressDaily.classList.toggle("is-warn", pct24 <= 30 && pct24 > 10);
+        ringProgressDaily.classList.toggle("is-low", pct24 <= 10);
+    }
+    if (ringProgress5h) {
+        ringProgress5h.style.strokeDasharray = FIVE_H_CIRC.toFixed(2);
+        ringProgress5h.style.strokeDashoffset = (FIVE_H_CIRC * (1 - pct5 / 100)).toFixed(2);
+        ringProgress5h.classList.toggle("is-warn", pct5 <= 30 && pct5 > 10);
+        ringProgress5h.classList.toggle("is-low", pct5 <= 10);
+    }
+    const minPct = Math.min(pct5, pct24);
+    if (limitRingDot) {
+        limitRingDot.classList.toggle("is-warn", minPct <= 30 && minPct > 10);
+        limitRingDot.classList.toggle("is-low", minPct <= 10);
+    }
+
+    if (limit5hCount) limit5hCount.textContent = `${w5.remaining} / ${w5.limit}`;
+    if (limit5hBar) {
+        limit5hBar.style.width = `${pct5}%`;
+        limit5hBar.classList.toggle("is-warn", pct5 <= 30 && pct5 > 10);
+        limit5hBar.classList.toggle("is-low", pct5 <= 10);
+    }
+    if (limit5hReset) limit5hReset.textContent = formatResetCountdown(w5.resetAt, w5.resetInSec);
+
+    if (limit24hCount) limit24hCount.textContent = `${w24.remaining} / ${w24.limit}`;
+    if (limit24hBar) {
+        limit24hBar.style.width = `${pct24}%`;
+        limit24hBar.classList.toggle("is-warn", pct24 <= 30 && pct24 > 10);
+        limit24hBar.classList.toggle("is-low", pct24 <= 10);
+    }
+    if (limit24hReset) limit24hReset.textContent = formatResetCountdown(w24.resetAt, w24.resetInSec);
+}
+
+async function refreshUserLimits() {
+    if (!limitRingWrap) return;
+    try {
+        const res = await fetch("/api/limits", { credentials: "same-origin" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.userLimits) applyLimitRingState(data.userLimits);
+    } catch { /* ignore transient network error */ }
+}
+
+if (limitRingBtn && limitRingWrap) {
+    limitRingBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const nextOpen = !limitRingWrap.classList.contains("is-open");
+        limitRingWrap.classList.toggle("is-open", nextOpen);
+        limitRingBtn.setAttribute("aria-expanded", String(nextOpen));
+        if (nextOpen) refreshUserLimits();
+    });
+    document.addEventListener("click", (e) => {
+        if (!e.target.closest("#accountLimitRingWrap")) {
+            limitRingWrap.classList.remove("is-open");
+            limitRingBtn.setAttribute("aria-expanded", "false");
+        }
+    });
+}
+
+window.addEventListener("forma:limits-updated", refreshUserLimits);
+window.addEventListener("forma:profile-updated", refreshUserLimits);
+setInterval(() => {
+    if (lastLimitsPayload && limitRingWrap && !limitRingWrap.hidden) {
+        const w5 = lastLimitsPayload.fiveHour || lastLimitsPayload.window5h;
+        const w24 = lastLimitsPayload.daily || lastLimitsPayload.window24h;
+        if (limit5hReset && w5) limit5hReset.textContent = formatResetCountdown(w5.resetAt, w5.resetInSec);
+        if (limit24hReset && w24) limit24hReset.textContent = formatResetCountdown(w24.resetAt, w24.resetInSec);
+    }
+}, 60000);
+refreshUserLimits();
