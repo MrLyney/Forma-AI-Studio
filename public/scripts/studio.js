@@ -285,15 +285,6 @@ ui.bindRow=(row,chat)=>{
         },750);
     };
     item.onpointerleave=()=>{clearTimeout(delayed);if(pop.dataset.kind==="preview")hide()};
-    row.oncontextmenu=e=>{
-        if(window.formaUser?.isGuest)return;
-        e.preventDefault();hide();pop.dataset.kind="menu";
-        for(const action of row.querySelectorAll(".chat-action")){
-            const b=document.createElement("button");b.type="button";b.textContent=action.title;
-            b.onclick=()=>{hide();action.click()};pop.append(b);
-        }
-        place(e.clientX,e.clientY);
-    };
 };
 const removing=new Map();
 ui.confirmRemoval=id=>new Promise(resolve=>{

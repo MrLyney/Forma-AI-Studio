@@ -5593,7 +5593,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/i18n.js?v=250" defer></script>
 <script type="module" src="/static/scripts/forma-3d.js?v=250" defer></script>
 <link rel="stylesheet" href="/static/styles/studio.css?v=250">
-<script src="/static/scripts/studio.js?v=250" defer></script>
+<script src="/static/scripts/studio.js?v=251" defer></script>
 <script src="/static/scripts/revisions.js?v=250" defer></script>
 </body>
 </html>`;
