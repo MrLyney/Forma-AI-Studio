@@ -279,7 +279,7 @@ async function loadChats() {
     try {
         const serverChats = await api("/api/chats");
         if(obsolete())return;
-        restoreHistory([...serverChats].filter(c=>c.messages?.length).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updatedAt-a.updatedAt));
+        restoreHistory([...serverChats].filter(c=>c.messages?.length || activeGenerations.has(c.id) || c.id === activeId).sort((a,b)=>Number(b.pinned)-Number(a.pinned)||b.updatedAt-a.updatedAt));
         cacheChats();
         const userSyncToken = window.formaUser?.id || "";
         if (!window.formaUser?.isGuest && chats.length > 0 && userSyncToken && startupMemorySyncKey !== userSyncToken) {

@@ -225,25 +225,37 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
         async loadChats(userId) {
             const isGuest = String(userId).startsWith("guest-");
             const owner = isGuest ? guestOwnerKey(userId) : userId;
-            const { data } = await sb.from("forma_histories")
-                .select("chats")
-                .eq("owner", owner)
-                .maybeSingle();
-            return Array.isArray(data?.chats) ? data.chats : [];
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const { data, error } = await sb.from("forma_histories")
+                    .select("chats")
+                    .eq("owner", owner)
+                    .maybeSingle();
+                if (!error) return Array.isArray(data?.chats) ? data.chats : [];
+                lastErr = error;
+                if (attempt < 2) await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+            }
+            throw lastErr || new Error("Supabase loadChats failed");
         },
 
         async writeChats(userId, chats) {
             const isGuest = String(userId).startsWith("guest-");
             const owner = isGuest ? guestOwnerKey(userId) : userId;
-            const { error } = await sb.from("forma_histories").upsert({
-                owner,
-                user_id: isGuest ? null : userId,
-                version: randomUUID(),
-                chats: Array.isArray(chats) ? chats : [],
-                expires_ms: isGuest ? Date.now() + sessionDurationMs : null,
-                updated_at: new Date().toISOString()
-            }, { onConflict: "owner" });
-            if (error) throw error;
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                const { error } = await sb.from("forma_histories").upsert({
+                    owner,
+                    user_id: isGuest ? null : userId,
+                    version: randomUUID(),
+                    chats: Array.isArray(chats) ? chats : [],
+                    expires_ms: isGuest ? Date.now() + sessionDurationMs : null,
+                    updated_at: new Date().toISOString()
+                }, { onConflict: "owner" });
+                if (!error) return;
+                lastErr = error;
+                if (attempt < 2) await new Promise((r) => setTimeout(r, 250 * (attempt + 1)));
+            }
+            throw lastErr || new Error("Supabase writeChats failed");
         }
     };
 }

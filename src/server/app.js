@@ -1926,15 +1926,20 @@ async function writeChats(userId, chats) {
     }
     const chatsFile = chatHistoryFile(userId);
     await mkdir(dirname(chatsFile), { recursive: true });
-    const temporaryFile = `${chatsFile}.tmp`;
+    const temporaryFile = `${chatsFile}.${randomUUID()}.tmp`;
     await writeFile(temporaryFile, JSON.stringify(chats, null, 2), "utf8");
     await rename(temporaryFile, chatsFile);
 }
 
-function updateChats(userId, update) {
+function updateChats(userId, update, { allowEmpty = false } = {}) {
     const operation = writeQueue.then(async () => {
         const chats = await loadChats(userId);
+        const prevCount = chats.length;
         const result = await update(chats);
+        if (result === null) return null;
+        if (!allowEmpty && prevCount > 0 && chats.length === 0) {
+            throw new Error("Refusing to overwrite non-empty chat history with empty array");
+        }
         await writeChats(userId, chats);
         return result;
     });
@@ -2591,7 +2596,7 @@ app.delete("/api/chats", async (req, res) => {
         await updateChats(req.user.id, (chats) => {
             chats.length = 0;
             return true;
-        });
+        }, { allowEmpty: true });
         res.status(204).end();
     } catch (error) {
         console.error("Bulk chat deletion failed:", error.message);
@@ -2605,8 +2610,8 @@ app.delete("/api/chats/:id", async (req, res) => {
     try {
         const deleted = await updateChats(req.user.id, (chats) => {
             const index = chats.findIndex((item) => item.id === req.params.id);
-            return index < 0 ? false : Boolean(chats.splice(index, 1).length);
-        });
+            return index < 0 ? null : Boolean(chats.splice(index, 1).length);
+        }, { allowEmpty: true });
         if (!deleted) return res.status(404).json({ error: "Диалог не найден." });
         res.status(204).end();
     } catch (error) {
@@ -3314,8 +3319,11 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         : {})
                 }));
                 await updateChats(req.user.id, (chats) => {
-                    const chat = chats.find((item) => item.id === chatId);
-                    if (!chat) return null;
+                    let chat = chats.find((item) => item.id === chatId);
+                    if (!chat) {
+                        chat = { id: chatId, title: earlyTitle || "Новый диалог", messages: [], createdAt: Date.now(), updatedAt: Date.now() };
+                        chats.unshift(chat);
+                    }
                     if (isFirstMessage) chat.title = earlyTitle;
                     chat.messages.push({
                         role: "user",
