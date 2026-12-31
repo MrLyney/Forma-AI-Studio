@@ -42,7 +42,7 @@ export const RESEARCH_MODE_CONFIG = {
         maxAdditionalCycles: 0,
         maxPages: 3,
         maxParallel: 6,
-        maxDurationMs: 3_200,
+        maxDurationMs: 4_500,
         maxExcerptChars: 2800,
         maxApiCalls: 3
     },

@@ -3366,6 +3366,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             };
             req.on("aborted", markClientAborted);
             res.on("close", markClientAborted);
+            const isJobAborted = () => (serverJob ? serverJob.explicitStop : (clientAborted || res.destroyed || res.writableEnded));
 
             const uiLanguage = ["ru", "uk", "en"].includes(String(req.body?.language || "").toLowerCase())
                 ? String(req.body.language).toLowerCase()
@@ -3646,14 +3647,15 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     ]
                 }
             ];
-            if (clientAborted || res.destroyed || res.writableEnded) {
+            if (isJobAborted()) {
+                if (serverJob) activeServerJobs.delete(chatId);
                 return res.end();
             }
             if (
                 searchRequest &&
                 !isContinuation &&
                 !req.user.isGuest &&
-                !clientAborted &&
+                !isJobAborted() &&
                 (researchResult.sources?.length || 0) < 3 &&
                 (researchResult.durationMs || 0) < 10_000 &&
                 (researchResult.mode === "deep" || researchResult.verification?.status !== "CONFIRMED")
@@ -3753,7 +3755,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             let continuationCount = 0;
             // Step A (temp 0.0, responseSchema) -> 0ms JS validateClaims() -> Step B Writer
             let twoStageWriterUsed = false;
-            if (clientAborted || res.destroyed || res.writableEnded) {
+            if (isJobAborted()) {
+                if (serverJob) activeServerJobs.delete(chatId);
                 return res.end();
             }
             const subQCountA = (searchRequest && !isContinuation && !req.user.isGuest)
@@ -3762,7 +3765,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const shouldRunStepA = searchRequest
                 && !isContinuation
                 && !req.user.isGuest
-                && !clientAborted
+                && !isJobAborted()
                 && citationRegistry.entries.length > 0
                 && typeof llmService.extractGroundedClaims === "function"
                 && (
@@ -3851,7 +3854,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && !req.user.isGuest
                 && !forceDeterministicNoSourceReply
                 && (wantsMathCalculation(originalUserMessage) || /(?:сравн\p{L}*\s+.*в\s+процент|изменен\p{L}*\s+в\s+%|разниц\p{L}*\s+между|посчита\p{L}*|вычисл\p{L}*)/iu.test(originalUserMessage));
-            if (needsPostSearchMath && !clientAborted) {
+            if (needsPostSearchMath && !isJobAborted()) {
                 const mathToolDecl = RESEARCH_FUNCTION_DECLARATIONS.filter((d) => d.name === "calculate_math");
                 if (mathToolDecl.length) {
                     const mathExecutor = createResearchToolExecutor({
@@ -3886,7 +3889,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && llmService.getKeyPoolSize() >= 2
                 && (["extra_high", "ultra"].includes(thinkingStrength) || (thinkingStrength === "high" && !searchRequest))
                 && (originalUserMessage.length >= 35 || /\b(?:архитект|алгоритм|сравни|оптимиз|рефактор|почему|плюсы\s+и\s+минусы|tradeoff|debug|баг)\b/iu.test(originalUserMessage));
-            if (shouldUseParallelBranches && !clientAborted) {
+            if (shouldUseParallelBranches && !isJobAborted()) {
                 const parallelBrief = await Promise.race([
                     llmService.generateParallelHypotheses({
                         message: originalUserMessage,
@@ -3913,13 +3916,16 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             let lineGoalReached = false;
             let transientRetries = 0;
             const { fullThinkingConfig, thoughtsOnlyConfig } = llmService.buildThinkingConfigs(thinkingStrength, showThinking);
-            if (clientAborted || res.destroyed || res.writableEnded) return res.end();
+            if (isJobAborted()) {
+                if (serverJob) activeServerJobs.delete(chatId);
+                return res.end();
+            }
             if (forceDeterministicNoSourceReply) {
                 reply = buildUnfoundLookupReply();
                 finishReason = "STOP";
                 sendEvent("chunk", { text: reply });
             } else do {
-                if (clientAborted || res.destroyed || res.writableEnded) break;
+                if (isJobAborted()) break;
                 finishReason = "";
                 segmentReply = "";
                 const segmentStart = reply.length;
@@ -3959,7 +3965,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 let searchAllowed = tryGoogleSearch;
                 let urlContextAllowed = tryUrlContext;
                 for (const candidateModel of candidateQueue) {
-                    if (clientAborted) break;
+                    if (isJobAborted()) break;
                     if (candidateModel !== requestModel) {
                         requestModel = candidateModel;
                         sendEvent("routing", { ...routing, model: requestModel });
@@ -3977,7 +3983,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                             break;
                         } catch (err) {
                             if (openTimer) { clearTimeout(openTimer); openTimer = null; }
-                            if (clientAborted) throw err;
+                            if (isJobAborted()) throw err;
                             lastStreamErr = err;
                             const msg = String(err?.message || err?.name || "");
                             const isThinkingErr = Boolean(fullThinkingConfig && /thinking|budget|includeThoughts|invalid/i.test(msg));
@@ -4018,7 +4024,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
                 try {
                     for await (const chunk of stream) {
-                        if (clientAborted || res.destroyed || res.writableEnded) break;
+                        if (isJobAborted()) break;
                         finishReason = chunk.candidates?.[0]?.finishReason || finishReason;
                         collectGroundingResults(chunk.candidates?.[0], groundedResults);
                         publishSources();
@@ -4078,7 +4084,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         if (!hasImages && !req.user.isGuest && !shoppingSearch) sendEvent("chunk", { text: tail });
                     }
                 } catch (midStreamError) {
-                    if (clientAborted) throw midStreamError;
+                    if (isJobAborted()) throw midStreamError;
                     const msg = String(midStreamError?.message || midStreamError?.name || "");
                     const isTimeoutOrAbort = midStreamError?.name === "AbortError" || midStreamError?.name === "TimeoutError" || /aborted|timed out|timeout/i.test(msg);
                     const canRetry = transientRetries < 2 && (isTimeoutOrAbort || /503|UNAVAILABLE|high demand|overloaded|429|RESOURCE_EXHAUSTED|404|NOT_FOUND/i.test(msg));
@@ -4176,9 +4182,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         }]
                     }
                 );
-            } while (shouldContinue && !clientAborted && !res.destroyed && !res.writableEnded);
+            } while (shouldContinue && !isJobAborted());
 
-            if (clientAborted || res.destroyed || res.writableEnded) {
+            if (isJobAborted()) {
+                if (serverJob) activeServerJobs.delete(chatId);
                 return res.end();
             }
 
@@ -4293,7 +4300,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && reply.length >= 320
                 && ["high", "extra_high", "ultra"].includes(thinkingStrength)
                 && Boolean(llmService.critiqueAndReviseDraft);
-            if (shouldRunCritique && !clientAborted && !res.destroyed && !res.writableEnded) {
+            if (shouldRunCritique && !isJobAborted()) {
                 const critiqueSources = groundedResults.sources.slice(0, 6)
                     .map((s, idx) => `[${idx + 1}] ${s.title || s.domain}: ${String(s.pageExcerpt || s.snippet || "").slice(0, 600)}`)
                     .join("\n\n");
