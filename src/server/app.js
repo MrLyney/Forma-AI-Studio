@@ -1999,8 +1999,8 @@ function recordGeminiUsageCall(count = 1) {
 
 const FREE_5H_WINDOW_MS = 5 * 60 * 60 * 1000;
 const FREE_24H_WINDOW_MS = 24 * 60 * 60 * 1000;
-const FREE_5H_LIMIT = Math.max(5, Number(process.env.FORMA_FREE_5H_LIMIT || 45));
-const FREE_24H_LIMIT = Math.max(FREE_5H_LIMIT, Number(process.env.FORMA_FREE_24H_LIMIT || 120));
+const FREE_5H_LIMIT = Math.max(5, Number(process.env.FORMA_FREE_5H_LIMIT || 100));
+const FREE_24H_LIMIT = Math.max(FREE_5H_LIMIT, Number(process.env.FORMA_FREE_24H_LIMIT || 300));
 const userUsageWindows = new Map();
 
 function pruneUserWindow(userId, now = Date.now()) {
@@ -2060,13 +2060,13 @@ function checkAndConsumeUserLimit(userId) {
     if (snap.window5h.remaining <= 0) {
         return {
             allowed: false,
-            error: `Исчерпан 5-часовой лимит бесплатного тарифа (${FREE_5H_LIMIT} запросов). Обновится через ${formatResetEta(snap.window5h.resetInSec)}. Снимите лимиты и получите свой API-ключ всего за $6.`
+            error: `Исчерпан 5-часовой лимит (${FREE_5H_LIMIT} запросов). Обновится через ${formatResetEta(snap.window5h.resetInSec)}.`
         };
     }
     if (snap.window24h.remaining <= 0) {
         return {
             allowed: false,
-            error: `Исчерпан суточный лимит бесплатного тарифа (${FREE_24H_LIMIT} запросов). Обновится через ${formatResetEta(snap.window24h.resetInSec)}. Перейдите на тариф за $6, чтобы продолжить без ограничений.`
+            error: `Исчерпан суточный лимит (${FREE_24H_LIMIT} запросов). Обновится через ${formatResetEta(snap.window24h.resetInSec)}.`
         };
     }
     const list = pruneUserWindow(userId);
@@ -4457,7 +4457,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <style>
 .chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
 </style>
-<link rel="stylesheet" href="/static/styles/accounts.css?v=254">
+<link rel="stylesheet" href="/static/styles/accounts.css?v=255">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
 <link rel="stylesheet" href="/static/styles/theme-polish.css?v=250">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
@@ -4516,22 +4516,17 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                     </svg>
                     <div class="account-limit-popover" id="accountLimitPopover" role="tooltip">
                         <div class="limit-pop-head">
-                            <strong>Лимиты Free</strong>
-                            <span class="limit-pop-badge">$6 · Pro</span>
+                            <strong>Лимиты запросов</strong>
                         </div>
                         <div class="limit-pop-row">
-                            <div class="limit-pop-meta"><span><i class="limit-swatch is-5h" aria-hidden="true"></i>5-часовое окно</span><strong id="limit5hCount">— / —</strong></div>
+                            <div class="limit-pop-meta"><span>5-часовое окно</span><strong id="limit5hCount">— / —</strong></div>
                             <div class="limit-pop-bar"><span class="is-5h" id="limit5hBar" style="width:100%"></span></div>
                             <small id="limit5hReset">Сброс через 5 ч</small>
                         </div>
                         <div class="limit-pop-row">
-                            <div class="limit-pop-meta"><span><i class="limit-swatch is-24h" aria-hidden="true"></i>Суточный лимит</span><strong id="limit24hCount">— / —</strong></div>
+                            <div class="limit-pop-meta"><span>Суточный лимит</span><strong id="limit24hCount">— / —</strong></div>
                             <div class="limit-pop-bar"><span class="is-24h" id="limit24hBar" style="width:100%"></span></div>
                             <small id="limit24hReset">Сброс через 24 ч</small>
-                        </div>
-                        <div class="limit-pop-foot">
-                            <i class="fa-solid fa-bolt" aria-hidden="true"></i>
-                            <span>Топовые модели и свой API-ключ — от $6/мес</span>
                         </div>
                     </div>
                 </div>
@@ -5247,7 +5242,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=262">
 <script src="/static/scripts/mini-chat.js?v=250" defer></script>
 <script src="/static/scripts/profile70.js?v=261" defer></script>
-<script src="/static/scripts/accounts.js?v=265" defer></script>
+<script src="/static/scripts/accounts.js?v=266" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
 <script src="/static/scripts/gemini-client.js?v=251" defer></script>

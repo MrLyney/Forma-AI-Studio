@@ -169,8 +169,8 @@ async function run(request,env,ctx){
             daily:{remainingPct:100},
             userLimits:{
                 tier:"free",
-                fiveHour:{limit:45,used:0,remaining:45,remainingPct:100,resetAt:now+5*3600000},
-                daily:{limit:120,used:0,remaining:120,remainingPct:100,resetAt:now+24*3600000}
+                fiveHour:{limit:100,used:0,remaining:100,remainingPct:100,resetAt:now+5*3600000},
+                daily:{limit:300,used:0,remaining:300,remainingPct:100,resetAt:now+24*3600000}
             }
         });
     }

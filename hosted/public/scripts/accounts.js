@@ -739,8 +739,8 @@ function applyLimitRingState(ul) {
     lastLimitsPayload = ul;
     limitRingWrap.hidden = false;
 
-    const w5 = ul.fiveHour || ul.window5h || { limit: 45, remaining: 45, remainingPct: 100, resetAt: Date.now() };
-    const w24 = ul.daily || ul.window24h || { limit: 120, remaining: 120, remainingPct: 100, resetAt: Date.now() };
+    const w5 = ul.fiveHour || ul.window5h || { limit: 100, remaining: 100, remainingPct: 100, resetAt: Date.now() };
+    const w24 = ul.daily || ul.window24h || { limit: 300, remaining: 300, remainingPct: 100, resetAt: Date.now() };
     const pct5 = Math.max(0, Math.min(100, Number(w5.remainingPct ?? 100)));
     const pct24 = Math.max(0, Math.min(100, Number(w24.remainingPct ?? 100)));
 

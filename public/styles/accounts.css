@@ -136,47 +136,31 @@ html[data-theme="dark"] .account-back:hover:not(:disabled){background:#202a23;co
 @media(prefers-reduced-motion:reduce){.account-menu,.preference-group.enter-next,.preference-group.enter-previous{animation:none}.preference-progress-track span,.preference-options button{transition:none}}
 .account-pill{display:flex;align-items:center;gap:6px;width:100%;min-width:0}
 .account-pill>.account-button{flex:1 1 auto;min-width:0}
-.account-limit-ring-wrap{position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;border:1px solid transparent;cursor:pointer;transition:background-color .18s ease,border-color .18s ease,transform .18s ease}
-.account-limit-ring-wrap:hover,.account-limit-ring-wrap:focus-visible{background:#ffffff14;border-color:#ffffff24;transform:scale(1.06);outline:none}
+.account-limit-ring-wrap{position:relative;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;border:1px solid transparent;cursor:pointer;transition:background-color .16s ease,border-color .16s ease}
+.account-limit-ring-wrap:hover,.account-limit-ring-wrap:focus-visible{background:color-mix(in srgb,var(--ink) 8%,transparent);border-color:var(--line);outline:none}
 .account-limit-ring-wrap[hidden]{display:none!important}
-.account-limit-ring{width:28px;height:28px;overflow:visible}
-.account-limit-ring .ring-track{fill:none;stroke:#ffffff26;stroke-width:2.7;stroke-linecap:round}
-.account-limit-ring .ring-progress{fill:none;stroke-width:2.7;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:0;transition:stroke-dashoffset .45s cubic-bezier(.22,1,.36,1),stroke .25s ease}
-.account-limit-ring .ring-5h{stroke:#4cc9f0}
-.account-limit-ring .ring-daily{stroke:#8dd657}
-.account-limit-ring .ring-progress.is-warn{stroke:#f5b747}
-.account-limit-ring .ring-progress.is-low{stroke:#ff5e73}
-.account-limit-popover{position:absolute;left:auto;right:-48px;bottom:calc(100% + 12px);width:232px;padding:12px 13px;border:1px solid #3c4e43;border-radius:15px;background:linear-gradient(160deg,#222e27 0%,#151d18 100%);color:#edf2e8;box-shadow:inset 0 1px 0 #ffffff14,0 20px 48px #0000009c;z-index:120;opacity:0;visibility:hidden;transform:translateY(6px) scale(.97);pointer-events:none;transition:opacity .18s ease,transform .18s ease,visibility .18s ease}
-.account-limit-ring-wrap:hover .account-limit-popover,.account-limit-ring-wrap:focus-within .account-limit-popover,.account-limit-ring-wrap.is-open .account-limit-popover{opacity:1;visibility:visible;transform:translateY(0) scale(1);pointer-events:auto}
-.limit-pop-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:9px;margin-bottom:10px;border-bottom:1px solid #ffffff16}
-.limit-pop-head strong{font-size:12.5px;font-weight:700;letter-spacing:.01em;color:#f3f7f0}
-.limit-pop-badge{padding:2px 8px;border-radius:999px;border:1px solid #d7fa6738;background:#d7fa671c;color:#d7fa67;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+.account-limit-ring{width:26px;height:26px;overflow:visible}
+.account-limit-ring .ring-track{fill:none;stroke:color-mix(in srgb,var(--ink) 18%,transparent);stroke-width:2.6;stroke-linecap:round}
+.account-limit-ring .ring-progress{fill:none;stroke-width:2.6;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:0;transition:stroke-dashoffset .4s cubic-bezier(.22,1,.36,1),stroke .2s ease}
+.account-limit-ring .ring-5h{stroke:color-mix(in srgb,var(--ink) 65%,transparent)}
+.account-limit-ring .ring-daily{stroke:var(--ink)}
+.account-limit-ring .ring-progress.is-warn{stroke:#d99b26}
+.account-limit-ring .ring-progress.is-low{stroke:#e05252}
+.account-limit-popover{position:absolute;left:auto;right:-48px;bottom:calc(100% + 10px);width:228px;padding:12px 13px;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);box-shadow:0 18px 46px rgba(0,0,0,.18);z-index:120;opacity:0;visibility:hidden;transform:translateY(5px);pointer-events:none;transition:opacity .16s ease,transform .16s ease,visibility .16s ease}
+html[data-theme="dark"] .account-limit-popover{box-shadow:0 22px 54px rgba(0,0,0,.55)}
+.account-limit-ring-wrap:hover .account-limit-popover,.account-limit-ring-wrap:focus-within .account-limit-popover,.account-limit-ring-wrap.is-open .account-limit-popover{opacity:1;visibility:visible;transform:translateY(0);pointer-events:auto}
+.limit-pop-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:8px;margin-bottom:9px;border-bottom:1px solid var(--line)}
+.limit-pop-head strong{font-size:12px;font-weight:600;color:var(--ink)}
 .limit-pop-row{display:flex;flex-direction:column;gap:5px}
-.limit-pop-row+.limit-pop-row{margin-top:9px;padding-top:9px;border-top:1px solid #ffffff12}
+.limit-pop-row+.limit-pop-row{margin-top:9px;padding-top:9px;border-top:1px solid var(--line)}
 .limit-pop-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px}
-.limit-pop-meta span{display:inline-flex;align-items:center;gap:6px;color:#c2cfc4}
-.limit-pop-meta strong{font-variant-numeric:tabular-nums;font-size:11.5px;font-weight:700;color:#f0f5ed;white-space:nowrap}
-.limit-swatch{width:7px;height:7px;border-radius:50%;display:inline-block;flex:0 0 auto}
-.limit-swatch.is-5h{background:#4cc9f0;box-shadow:0 0 6px #4cc9f066}
-.limit-swatch.is-24h{background:#8dd657;box-shadow:0 0 6px #8dd65766}
-.limit-pop-bar{height:5px;border-radius:999px;background:#ffffff16;overflow:hidden}
-.limit-pop-bar span{display:block;height:100%;border-radius:999px;transition:width .4s cubic-bezier(.22,1,.36,1)}
-.limit-pop-bar span.is-5h{background:linear-gradient(90deg,#3ab8e6,#7ee0ff)}
-.limit-pop-bar span.is-24h{background:linear-gradient(90deg,#77c447,#d7fa67)}
-.limit-pop-bar span.is-warn{background:linear-gradient(90deg,#e09f3e,#f5b747)}
-.limit-pop-bar span.is-low{background:linear-gradient(90deg,#e63946,#ff5e73)}
-.limit-pop-row small{font-size:10px;color:#8ea092;text-align:right;font-variant-numeric:tabular-nums}
-.limit-pop-foot{display:flex;align-items:center;gap:7px;margin-top:10px;padding-top:9px;border-top:1px solid #ffffff16;font-size:10.5px;line-height:1.35;color:#c9dec0}
-.limit-pop-foot i{color:#d7fa67;font-size:11.5px;flex:0 0 auto}
-html[data-theme="light"] .account-limit-ring .ring-track{stroke:#29382e24}
-html[data-theme="light"] .account-limit-ring-wrap:hover,html[data-theme="light"] .account-limit-ring-wrap:focus-visible{background:#d1ddce;border-color:#c5d0c3}
-html[data-theme="light"] .account-limit-popover{border-color:#cfd9cd;background:linear-gradient(160deg,#ffffff 0%,#f2f5ef 100%);color:#29382e;box-shadow:inset 0 1px 0 #ffffff,0 16px 42px #2334252e}
-html[data-theme="light"] .limit-pop-head{border-bottom-color:#29382e18}
-html[data-theme="light"] .limit-pop-head strong,html[data-theme="light"] .limit-pop-meta strong{color:#223026}
-html[data-theme="light"] .limit-pop-row+.limit-pop-row{border-top-color:#29382e14}
-html[data-theme="light"] .limit-pop-meta span,html[data-theme="light"] .limit-pop-row small{color:#5e6e61}
-html[data-theme="light"] .limit-pop-bar{background:#29382e18}
-html[data-theme="light"] .limit-pop-badge{border-color:#34453a28;background:#34453a14;color:#2e4a36}
-html[data-theme="light"] .limit-pop-foot{border-top-color:#29382e18;color:#354a39}
-html[data-theme="light"] .limit-pop-foot i{color:#49752a}
+.limit-pop-meta span{color:var(--muted)}
+.limit-pop-meta strong{font-variant-numeric:tabular-nums;font-size:11.5px;font-weight:600;color:var(--ink);white-space:nowrap}
+.limit-pop-bar{height:4px;border-radius:999px;background:color-mix(in srgb,var(--ink) 12%,transparent);overflow:hidden}
+.limit-pop-bar span{display:block;height:100%;border-radius:999px;transition:width .38s cubic-bezier(.22,1,.36,1)}
+.limit-pop-bar span.is-5h{background:color-mix(in srgb,var(--ink) 70%,transparent)}
+.limit-pop-bar span.is-24h{background:var(--ink)}
+.limit-pop-bar span.is-warn{background:#d99b26}
+.limit-pop-bar span.is-low{background:#e05252}
+.limit-pop-row small{font-size:10px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:640px){.account-limit-popover{left:auto;right:0;top:calc(100% + 10px);bottom:auto}}
