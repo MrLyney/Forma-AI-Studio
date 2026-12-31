@@ -828,11 +828,14 @@
     document.body.appendChild(ctxMenu);
 
     function closeContextMenu() {
+        document.body.classList.remove("ag-ctx-open");
         ctxMenu.hidden = true;
         ctxMenu.replaceChildren();
     }
 
     function openContextMenu(x, y, title, items) {
+        document.querySelectorAll(".chat-row.actions-open").forEach((r) => r.classList.remove("actions-open"));
+        document.body.classList.add("ag-ctx-open");
         ctxMenu.replaceChildren();
         if (title) {
             const head = document.createElement("div");

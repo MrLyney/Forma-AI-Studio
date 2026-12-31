@@ -7063,6 +7063,8 @@ html[data-theme="dark"] .chat-row:hover {
 .message-text table{width:100%!important;table-layout:auto}
 .message-text table th,.message-text table td{word-break:normal!important;overflow-wrap:break-word!important}
 .message-text table thead th{white-space:nowrap}
+body.ag-ctx-open .chat-actions{display:none!important}
+#agContextMenu{z-index:950!important}
 
 
 /* Collapsible Left Sidebar */

@@ -3328,7 +3328,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 });
                 title = earlyTitle;
                 userMessagePersisted = true;
-            } catch { /* fall back to end-of-request persistence */ }
+            } catch (earlyPersistErr) {
+                console.error("Early user message persist failed:", earlyPersistErr?.message || earlyPersistErr);
+            }
         }
         if (llmService.isConfigured()) {
             res.status(200);
@@ -4687,7 +4689,7 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 </style>
 <link rel="stylesheet" href="/static/styles/accounts.css?v=256">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=252">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=253">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
 </head>
 <body>
@@ -5476,7 +5478,7 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/gemini-client.js?v=254" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=252" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=250" defer></script>
-<script src="/static/scripts/ui-controls.js?v=250" defer></script>
+<script src="/static/scripts/ui-controls.js?v=251" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=250" defer></script>
 <script src="/static/scripts/interface-effects.js?v=250" defer></script>
 <script src="/static/scripts/i18n.js?v=250" defer></script>
