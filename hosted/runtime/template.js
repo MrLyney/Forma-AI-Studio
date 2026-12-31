@@ -50,6 +50,11 @@ function buildVerificationEmailHtml({ title, subtitle, code }) {
 
 export function message({ to, code, purpose }) {
     const purposeMeta = {
+        login: {
+            subject: "Код входа в Forma",
+            title: "Подтвердите вход",
+            subtitle: "Введите код в окне входа. Никому его не сообщайте."
+        },
         register: {
             subject: `Подтверждение регистрации в ${brand.name}`,
             title: `Добро пожаловать в ${brand.name}`,

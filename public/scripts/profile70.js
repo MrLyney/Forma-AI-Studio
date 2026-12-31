@@ -185,7 +185,7 @@
         history.replaceState(null,"","/");
         if(!code)throw Error("Вход отменён. Выберите способ входа.");
         const result=await call("exchange",{code});
-        if(!result.needsName)return;
+        if(!result.needsName)return result;
         const modal=document.createElement("dialog");
         modal.className="account-dialog";
         modal.innerHTML='<section class="account-panel"><h2>Как вас называть?</h2><form class="account-form"><label>Имя<input required minlength="2" maxlength="40" autocomplete="nickname" autofocus></label><p class="account-error" role="alert"></p><button class="account-submit" type="submit">Продолжить</button><button type="button" class="account-switch-copy">Отмена</button></form></section>';
@@ -202,5 +202,6 @@
             };
             modal.showModal();
         }).finally(()=>modal.remove());
+        return {created:true};
     };
 })();

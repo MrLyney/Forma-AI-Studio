@@ -12,3 +12,32 @@ img.forma-photo{display:block;width:100%!important;height:100%!important;object-
 #socialButtons button{flex:1;background:transparent;color:inherit;font:500 13px system-ui;border:1px solid color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;padding:11px;cursor:pointer;white-space:nowrap}
 #socialButtons button:hover{background:color-mix(in srgb,currentColor 7%,transparent)}
 #socialButtons i{margin-right:6px}
+
+/* Account picker and the email verification step share the native account dialog. */
+.guest-mode #accountMenu button[data-account-action="switch"]{display:flex}
+#authView [hidden],#switchDialog [hidden],#socialButtons.auth-off{display:none!important}
+#accountDialogTitle{margin-bottom:20px;letter-spacing:-.035em}
+#authView .account-form{gap:14px}
+#authView .account-form input:focus-visible{outline:2px solid color-mix(in srgb,currentColor 32%,transparent);outline-offset:2px}
+#loginCodeForm input{font-size:22px;text-align:center;letter-spacing:.36em;font-variant-numeric:tabular-nums}
+#codeDestination{overflow-wrap:anywhere;margin:0 0 4px}
+#loginBack,#signOutAll{cursor:pointer;color:inherit;opacity:.75;padding:8px}
+#switchDialog{width:min(420px,calc(100vw - 28px));max-height:90dvh;overflow:auto}
+#switchDialog .account-panel{padding:26px}
+#switchTitle{font-size:21px;line-height:1.3;margin:0 32px 4px 0;letter-spacing:-.03em}
+#switchDeadline{font-size:12px;opacity:.68;margin:0}
+#switchList{display:grid;gap:6px;margin:20px 0;max-height:46dvh;overflow:auto}
+.switch-line,.switch-row{display:flex;align-items:center;gap:10px;min-width:0}
+.switch-line{border-radius:13px;border:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.switch-line:has(button:enabled):hover,.switch-line:focus-within{background:color-mix(in srgb,currentColor 7%,transparent)}
+.switch-row,.forget-name{font:inherit;border:none;color:inherit;cursor:pointer;background:transparent}
+.switch-row{flex:1;text-align:left;padding:11px 12px}
+.switch-row strong{flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px}
+.switch-row small{font-size:12px;opacity:.74}
+.switch-row:disabled{cursor:default;opacity:1}
+.switch-row:disabled small:before{content:"✓ ";font-weight:700}
+.switch-icon{display:grid;place-items:center;flex:none;width:38px;height:38px;border-radius:50%;overflow:hidden;background:color-mix(in srgb,currentColor 12%,transparent);font-weight:600}
+.switch-icon img{width:100%;height:100%;object-fit:cover}
+.forget-name{padding:10px;font-size:20px}
+#addAccount{width:100%}
+#signOutAll{display:block;margin:10px auto 0}

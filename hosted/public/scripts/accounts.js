@@ -69,6 +69,10 @@ window.formaUpdatePreferences = async (preferences) => {
 
 function setCurrentUser(user) {
     window.formaUser = user;
+    if(user?.id && !user.isGuest){
+        saveNames([user,...savedNames().filter(a=>a.id!==user.id)]);
+        syncAccountClock();
+    }
     window.formaPhoto.refresh(user);
     const isGuest = user?.isGuest === true;
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
@@ -86,7 +90,7 @@ function setCurrentUser(user) {
     accountMenu.querySelector('[data-account-action="preferences"]').hidden = isGuest || !user;
     accountMenu.querySelector('[data-account-action="memory"]').hidden = isGuest || !user;
     accountMenu.querySelector('[data-account-action="settings"]').hidden = !user;
-    accountMenu.querySelector('[data-account-action="switch"]').hidden = isGuest || !user;
+    accountMenu.querySelector('[data-account-action="switch"]').hidden = false;
     accountMenu.querySelector('[data-account-action="logout"]').hidden = isGuest || !user;
 }
 
@@ -120,6 +124,161 @@ function clearErrors() {
     });
 }
 
+const switchDialog = document.getElementById("switchDialog");
+const loginCodeForm = document.getElementById("loginCodeForm");
+const authCodeError = document.getElementById("authCodeError");
+let pendingLogin = null;
+let expiresTimer;
+const savedNamesKey = "forma:account-labels:v1";
+const accountPost = (action, data={}) => accountRequest("/api/auth/"+action, {
+    method:"POST",body:JSON.stringify(data)
+});
+function savedNames(){
+    try {
+        const entries=JSON.parse(localStorage.getItem(savedNamesKey)||"[]");
+        return entries.filter(x=>typeof x?.id==="string" && typeof x?.username==="string").slice(0,32);
+    } catch { return []; }
+}
+function saveNames(entries){
+    try { localStorage.setItem(savedNamesKey,JSON.stringify(entries.slice(0,32).map(({id,username})=>({id,username})))); } catch {}
+}
+function notifyAccountTabs(){
+    try { localStorage.setItem("forma:account-change",String(Date.now())); } catch {}
+}
+function reloadAccount(){
+    notifyAccountTabs();
+    location.reload();
+}
+window.addEventListener("storage",e=>{
+    if(e.key==="forma:account-change")location.reload();
+});
+async function syncAccountClock(){
+    if(!window.formaUser || window.formaUser.isGuest)return;
+    const id=window.formaUser.id;
+    try {
+        const data=await accountRequest("/api/auth/accounts",{cache:"no-store"});
+        if(window.formaUser?.id!==id)return;
+        if(!data.accounts.some(a=>a.current && a.id===id))return location.reload();
+        clearTimeout(expiresTimer);
+        expiresTimer=setTimeout(syncAccountClock,Math.min(2147483000,Math.max(data.expiresAt-data.serverTime+500,1000)));
+    } catch { clearTimeout(expiresTimer);expiresTimer=setTimeout(syncAccountClock,60000); }
+}
+window.addEventListener("pageshow",e=>{if(e.persisted)syncAccountClock()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncAccountClock()});
+function switchError(error){
+    const node=document.getElementById("switchError");
+    node.textContent=error.message;
+    node.hidden=false;
+}
+async function openSwitchDialog(){
+    const list=document.getElementById("switchList");
+    const deadline=document.getElementById("switchDeadline");
+    const all=document.getElementById("signOutAll");
+    list.replaceChildren();
+    deadline.textContent="";
+    all.hidden=true;
+    document.getElementById("switchError").hidden=true;
+    if(!switchDialog.open)switchDialog.showModal();
+    try{
+        const {accounts,expiresAt}=await accountRequest("/api/auth/accounts",{cache:"no-store"});
+        if(!switchDialog.open)return;
+        const inactive=savedNames().filter(old=>!accounts.some(a=>a.id===old.id));
+        saveNames([...accounts,...inactive]);
+        all.hidden=!accounts.length;
+        deadline.textContent=expiresAt ? (window.formaT?.("Вход действует до")||"Вход действует до")+" "+new Date(expiresAt).toLocaleDateString(document.documentElement.lang||"ru",{day:"numeric",month:"long",year:"numeric"}) : "";
+        for(const a of [...accounts,...inactive]){
+            const expired=inactive.includes(a);
+            const line=document.createElement("div");
+            line.className="switch-line";
+            const row=document.createElement("button");
+            row.type="button";
+            row.className="switch-row";
+            row.disabled=!!a.current;
+            const icon=document.createElement("span");
+            icon.className="switch-icon";
+            if(a.avatar)window.formaPhoto.paint(icon,{preferences:{avatar:a.avatar}});
+            else icon.textContent=a.username.slice(0,1).toUpperCase();
+            const label=document.createElement("strong");
+            label.textContent=a.username;
+            label.translate=false;
+            const status=document.createElement("small");
+            status.textContent=a.current?"Текущий":expired?"Войти":"Перейти";
+            row.append(icon,label,status);
+            row.onclick=async()=>{
+                if(expired){switchDialog.close();showAuth(false);return}
+                row.disabled=true;
+                try{await accountPost("switch",{id:a.id});reloadAccount()}
+                catch(e){await openSwitchDialog();switchError(e)}
+            };
+            line.append(row);
+            if(expired){
+                const forget=document.createElement("button");
+                forget.className="forget-name";
+                forget.type="button";
+                forget.title="Убрать из списка";
+                forget.setAttribute("aria-label","Убрать из списка "+a.username);
+                forget.textContent="×";
+                forget.onclick=()=>{saveNames(savedNames().filter(n=>n.id!==a.id));line.remove()};
+                line.append(forget);
+            }
+            list.append(line);
+        }
+    }catch(e){switchError(e)}
+}
+document.getElementById("closeSwitch").onclick=()=>switchDialog.close();
+document.getElementById("addAccount").onclick=()=>{switchDialog.close();showAuth(false)};
+document.getElementById("signOutAll").onclick=async()=>{
+    try{await accountPost("logout",{all:true});reloadAccount()}catch(e){switchError(e)}
+};
+
+function setAuthStep(code){
+    loginCodeForm.hidden=!code;
+    document.getElementById("socialButtons").classList.toggle("auth-off",code);
+    document.querySelector("#authView .guest-entry").hidden=code || (!!window.formaUser && !window.formaUser.isGuest);
+    loginForm.hidden=code||registering;
+    registerForm.hidden=code||!registering;
+    const tr=window.formaT||((s)=>s);
+    document.getElementById("accountDialogTitle").textContent=tr(code?"Код входа":registering?"Регистрация":"Вход");
+}
+function promptLoginCode(challenge){
+    showAuth(false);
+    pendingLogin=challenge;
+    setAuthStep(true);
+    document.getElementById("codeDestination").textContent=challenge.local
+        ? "Код в терминале сервера. Действует 10 минут."
+        : (window.formaT?.("Код отправлен на")||"Код отправлен на")+" "+challenge.email+". "+(window.formaT?.("Действует 10 минут.")||"Действует 10 минут.");
+    loginCodeForm.elements.verificationCode.focus();
+}
+function clearLogin(){
+    pendingLogin=null;
+    loginForm.reset();
+    registerForm.reset();
+    loginCodeForm.reset();
+    authCodeError.hidden=true;
+    for(const field of document.querySelectorAll("#authView .password-field input[type=text]")){
+        field.closest(".password-field").querySelector("[data-password-toggle]").click();
+    }
+}
+accountDialog.addEventListener("close",clearLogin);
+document.getElementById("loginBack").onclick=()=>showAuth(false);
+loginCodeForm.onsubmit=async e=>{
+    e.preventDefault();
+    if(!pendingLogin)return;
+    const btn=loginCodeForm.querySelector('[type="submit"]');
+    btn.disabled=true;
+    authCodeError.hidden=true;
+    try{
+        const {challenge,email}=pendingLogin;
+        const result=await accountPost("login",{challenge,email,verificationCode:loginCodeForm.elements.verificationCode.value});
+        migrateLegacyLocalData(result.user,result.isOnlyAccount);
+        reloadAccount();
+    }catch(error){
+        authCodeError.textContent=error.message;
+        authCodeError.hidden=false;
+        loginCodeForm.elements.verificationCode.select();
+    }finally{btn.disabled=false}
+};
+
 function showAuth(register = false) {
     registering = register;
     clearErrors();
@@ -133,10 +292,8 @@ function showAuth(register = false) {
         regHint.textContent = "";
     }
     const tr = (s) => (typeof window.formaT === "function" ? window.formaT(s) : s);
-    document.getElementById("accountDialogTitle").textContent = tr(register ? "Создай аккаунт" : "С возвращением");
-    document.getElementById("authDescription").textContent = tr(register
-        ? "Создайте профиль для сохранения чатов и настроек."
-        : "Войдите, чтобы открыть свои диалоги и настройки.");
+    clearLogin();
+    setAuthStep(false);
     accountDialog.setAttribute("aria-labelledby", "accountDialogTitle");
     document.getElementById("accountDialogClose")?.setAttribute("aria-label", tr(register ? "Закрыть окно регистрации" : "Закрыть окно входа"));
     if (!accountDialog.open) accountDialog.showModal();
@@ -245,6 +402,7 @@ loginForm.addEventListener("submit", async (event) => {
     clearErrors();
     const formData = new FormData(loginForm);
     const submit = loginForm.querySelector("[type=submit]");
+    const email=formData.get("email");
     submit.disabled = true;
     try {
         const result = await accountRequest("/api/auth/login", {
@@ -254,15 +412,7 @@ loginForm.addEventListener("submit", async (event) => {
                 password: formData.get("password")
             })
         });
-        migrateLegacyLocalData(result.user, result.isOnlyAccount);
-        registering = false;
-        setCurrentUser(result.user);
-        if (!result.user.preferences.onboardingComplete) {
-            onboardingForNewSession = true;
-            showOnboarding(result.user, true);
-        } else {
-            finishAccountSetup(result.user);
-        }
+        if(accountDialog.open && !registering && loginForm.elements.email.value===email)promptLoginCode(result);
     } catch (error) {
         loginError.textContent = error.message;
         loginError.hidden = false;
@@ -328,6 +478,8 @@ registerForm.addEventListener("submit", async (event) => {
             })
         });
         migrateLegacyLocalData(result.user, result.migrateLegacyData);
+        notifyAccountTabs();
+        if(window.formaUser && !window.formaUser.isGuest)return location.reload();
         registering = true;
         onboardingForNewSession = true;
         setCurrentUser(result.user);
@@ -422,29 +574,19 @@ accountMenu.addEventListener("click", async (event) => {
         window.dispatchEvent(new CustomEvent("forma:open-settings"));
         return;
     }
-    if (button.dataset.accountAction === "switch" || button.dataset.accountAction === "logout") {
-        try {
-            await accountRequest("/api/auth/logout", { method: "POST", body: "{}" });
-            if (button.dataset.accountAction === "logout") {
-                await beginGuestSession();
-            } else {
-                setCurrentUser(null);
-                window.dispatchEvent(new CustomEvent("forma:account-logout"));
-                showAuth(false);
-            }
-        } catch (error) {
-            loginError.textContent = error.message;
-            loginError.hidden = false;
-            showAuth(false);
-        }
+    if(button.dataset.accountAction==="switch")return openSwitchDialog();
+    if(button.dataset.accountAction==="logout"){
+        try{await accountPost("logout");reloadAccount()}
+        catch(error){await openSwitchDialog();switchError(error)}
     }
 });
 
 (async () => {
     try {
-        await window.formaSocial();
+        const social=await window.formaSocial();
         const me = await accountRequest("/api/auth/me");
         migrateLegacyLocalData(me.user, me.isOnlyAccount);
+        if(social?.created)notifyAccountTabs();
         if (!me.user) {
             await beginGuestSession();
         } else if (!me.user.preferences.onboardingComplete) {
@@ -457,6 +599,7 @@ accountMenu.addEventListener("click", async (event) => {
             resolveAccountReady(me.user);
             window.dispatchEvent(new CustomEvent("forma:profile-updated", { detail: { user: me.user } }));
         }
+        if(social?.needsCode)promptLoginCode(social);
     } catch (error) {
         resolveAccountReady(null);
         showAuth(false);
@@ -474,10 +617,6 @@ window.addEventListener("forma:language-changed", () => {
         );
         renderPreferenceStep("next");
     } else if (accountDialog?.open && authView && !authView.hidden) {
-        const tr = window.formaT || ((s) => s);
-        document.getElementById("accountDialogTitle").textContent = tr(registering ? "Создай аккаунт" : "С возвращением");
-        document.getElementById("authDescription").textContent = tr(registering
-            ? "Создайте профиль для сохранения чатов и настроек."
-            : "Войдите, чтобы открыть свои диалоги и настройки.");
+        setAuthStep(!!pendingLogin);
     }
 });

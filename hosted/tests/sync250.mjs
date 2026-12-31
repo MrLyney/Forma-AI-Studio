@@ -7,7 +7,7 @@ const scripts=["gemini-client","v2-workspace","mini-chat","profile70","studio","
 for(const name of scripts){
     const file="public/scripts/"+name+".js";
     new vm.Script(read(file,"utf8"),{filename:file});
-    assert(html.includes(name+".js?v=250"),name);
+    assert(html.includes(name+".js?v="+(name==="profile70"?"261":"250")),name);
 }
 const ids=[...html.matchAll(/\bid="([\w-]+)"/g)].map(m=>m[1]);
 for(const id of ["agCanvasFixErrorsBtn","agCanvasCodeGutter","agCanvasColorStrip","agCanvasPopoutBtn","agCanvasReplaceAllBtn","agBlockZoomDialog","agShortcutsDialog","zenFocusToggle","agZenExitPill"])

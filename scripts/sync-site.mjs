@@ -16,8 +16,8 @@ const files=[
     ...["accounts","canvas-ai","diagrams","gemini-client","i18n","mini-chat","profile70","revisions","settings","studio","ui-controls","v2-workspace","workspace-tools","writing-style"].map(n=>"public/scripts/"+n+".js"),
     ...["mini","studio","theme-polish","v2-features","workspace70"].map(n=>"public/styles/"+n+".css")
 ];
-for(const path of [...files,"runtime/voice.js"]){
-    const src=read(join(root,path==="runtime/voice.js"?"src/services/voice.js":path));
+for(const path of [...files,"runtime/voice.js","services/account-switch.js"]){
+    const src=read(join(root,path==="runtime/voice.js"?"src/services/voice.js":path==="services/account-switch.js"?"src/services/account-switch.js":path));
     if(src!==read(join(site,path)))changes.set(path,src);
 }
 const app=read(join(root,"src/server/app.js"));

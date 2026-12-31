@@ -105,7 +105,7 @@ async function run(request,env,ctx){
     if(method!=="GET" && method!=="HEAD" && request.headers.get("Origin")!==url.origin)throw fail("Откройте приложение заново.",403);
     if(method!=="GET" && method!=="HEAD" && !(request.headers.get("content-type")||"").includes("application/json") && method!=="DELETE")throw fail("Нужен JSON.",415);
     if(path.startsWith("/api/auth/social/"))return socialRoute(request,env,path,json);
-    if(path==="/api/auth/logout")return accountRoute(request,env,path,null,json);
+    if(["/api/auth/logout","/api/auth/accounts","/api/auth/switch"].includes(path))return accountRoute(request,env,path,null,json);
     const {owner,user,cookie}=await identity(request,env,path==="/api/guest/session");
     if(user?.preferences) {
         const id=user.preferences.voiceProfile;

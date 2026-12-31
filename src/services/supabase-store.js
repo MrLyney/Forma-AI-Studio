@@ -60,7 +60,7 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
 
         async getUserByEmail(email) {
             const norm = String(email || "").trim().toLowerCase();
-            const { data } = await sb.from("forma_users").select("*").ilike("email", norm).maybeSingle();
+            const { data } = await sb.from("forma_users").select("*").eq("email", norm).maybeSingle();
             return data || null;
         },
 
@@ -139,10 +139,19 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
             if (error) throw error;
         },
 
-        async createSession(userId) {
+        async listSessions(tokens) {
+            const hashes=tokens.map(t=>hashToken(t));
+            const {data,error}=await sb.from("forma_sessions").select("token_hash,user_id,expires_ms,account:forma_users(username,preferences)")
+                .in("token_hash",hashes).gt("expires_ms",Date.now());
+            if(error)throw error;
+            return data.filter(r=>r.account).map(r=>({token:tokens[hashes.indexOf(r.token_hash)],id:r.user_id,expires:Number(r.expires_ms),
+                username:r.account.username,avatar:r.account.preferences?.avatar}));
+        },
+
+        async createSession(userId, expiresMs = Date.now() + sessionDurationMs) {
             const token = randomBytes(32).toString("base64url");
             const tokenHash = hashToken(token);
-            const expiresMs = Date.now() + sessionDurationMs;
+
             const { error } = await sb.from("forma_sessions").insert({
                 token_hash: tokenHash,
                 user_id: userId,
@@ -169,7 +178,8 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
 
         async deleteSession(token) {
             if (!token) return;
-            await sb.from("forma_sessions").delete().eq("token_hash", hashToken(token));
+            const { error } = await sb.from("forma_sessions").delete().eq("token_hash", hashToken(token));
+            if (error) throw error;
         },
 
         async issueVerificationCode(email, purpose, code) {
@@ -206,8 +216,10 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
                 await sb.from("forma_codes").update({ attempts: (row.attempts || 0) + 1 }).eq("target", target);
                 return { ok: false, error: "Неверный код подтверждения." };
             }
-            await sb.from("forma_codes").delete().eq("target", target);
-            return { ok: true };
+            const {data:used,error}=await sb.from("forma_codes").delete().eq("target", target)
+                .eq("code_hash",row.code_hash).lt("attempts",5).gt("expires_ms",Date.now()).select("target");
+            if(error)throw error;
+            return used?.length ? {ok:true} : {ok:false,error:"Код уже использован или истёк."};
         },
 
         async loadChats(userId) {

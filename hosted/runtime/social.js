@@ -1,6 +1,6 @@
 import {rest,accountFields} from "./database.js";
 import {fail,count,hash} from "./store.js";
-import {issueSession,passwordKey} from "./accounts.js";
+import {issueSession,passwordKey,requestLoginCode} from "./accounts.js";
 
 const base="https://jeoyhjcvbkmldyacumgb.supabase.co/auth/v1";
 const providers=["google","github","discord"];
@@ -56,7 +56,7 @@ export async function socialRoute(req,env,path,json){
         const [row]=await rest(env,"forma_users?select="+accountFields+"&email=eq."+encodeURIComponent(data.email));
         if(row){
             if(row.preferences?.socialId&&row.preferences.socialId!==data.uid)throw fail("Войдите по почте.",403);
-            return issueSession(env,row.owner,json);
+            return requestLoginCode(req,env,row.owner,data.email,json);
         }
         const ticket=random();
         await env.DB.prepare("DELETE FROM forma_codes WHERE target LIKE 'social:%' AND expires<=?").bind(Date.now()).run();
@@ -74,5 +74,5 @@ export async function socialRoute(req,env,path,json){
     const id=crypto.randomUUID();
     await rest(env,"forma_users","POST",{id,email,username,date_of_birth:null,password_hash:await passwordKey(random()),
         preferences:{onboardingComplete:true,avatar,socialId:uid}});
-    return issueSession(env,id,json);
+    return issueSession(req,env,id,json);
 }

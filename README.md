@@ -225,8 +225,8 @@ Forma создаёт текстовые правила профиля. Веса 
 
 <table>
 <tr>
-<td width="33%" align="center" valign="top"><a href="screenshots/tour-signin.jpg"><img src="screenshots/tour-signin.jpg" alt="Вход по почте" width="100%"></a><br><sub>Вход по почте</sub></td>
-<td width="33%" align="center" valign="top"><a href="screenshots/tour-signup.jpg"><img src="screenshots/tour-signup.jpg" alt="Регистрация и код подтверждения" width="100%"></a><br><sub>Регистрация и код подтверждения</sub></td>
+<td width="33%" align="center" valign="top"><a href="screenshots/auth-login.png"><img src="screenshots/auth-login.png" alt="Вход по почте" width="100%"></a><br><sub>Вход по почте</sub></td>
+<td width="33%" align="center" valign="top"><a href="screenshots/auth-signup.png"><img src="screenshots/auth-signup.png" alt="Регистрация и код подтверждения" width="100%"></a><br><sub>Регистрация и код подтверждения</sub></td>
 <td width="33%" align="center" valign="top"><a href="screenshots/tour-preferences.jpg"><img src="screenshots/tour-preferences.jpg" alt="Выбор подробности ответов" width="100%"></a><br><sub>Выбор подробности ответов</sub></td>
 </tr>
 <tr>
@@ -472,6 +472,21 @@ Forma создаёт текстовые правила профиля. Веса 
 
 Порог автоматического TXT выше предела локального маршрута. Если локально текст длиной от 4 001 до 5 999 символов не отправляется, прикрепи его как файл вручную.
 
+### Несколько аккаунтов в одном браузере
+
+Открой меню профиля и выбери **Сменить аккаунт → Добавить аккаунт**. Введи почту и пароль, затем шестизначный код из письма. Код действует 10 минут. При входе в существующий профиль через Google, GitHub или Discord тоже понадобится код Forma.
+
+<table><tr>
+<td width="33%" valign="top"><img src="screenshots/auth-picker.png" alt="Выбор активного аккаунта"><br><sub>Два активных профиля</sub></td>
+<td width="33%" valign="top"><img src="screenshots/auth-picker2.png" alt="Выход из одного профиля"><br><sub>Повторный вход после выхода</sub></td>
+<td width="33%" valign="top"><img src="screenshots/auth-mobilepicker.png" alt="Переключение с телефона"><br><sub>Мобильное окно</sub></td>
+</tr></table>
+
+- **Перейти** открывает действующую сессию без нового пароля. Переключение действует во вкладках этого браузера.
+- **Выйти** завершает текущую сессию. Имя остаётся в списке на устройстве, его можно убрать крестиком. Чтобы войти заново, понадобится новый код.
+- **Выйти из всех аккаунтов** завершает сохранённые сессии в этом браузере. На чужом компьютере выбирай именно этот пункт.
+- **Общий срок входа составляет 30 дней** с первого входа в группе. Добавление профиля и переключения не продлевают его. Если завершить все сессии, следующий вход начнёт новый период.
+
 **Гостевой доступ.** Подходит для знакомства с обычным текстовым диалогом. Гость работает в Eco с ограничениями на генерацию кода и структурированных ответов. Для полной демонстрации создай тестовый аккаунт. Вход через Google, GitHub или Discord зависит от настройки конкретного сайта.
 
 <a id="start"></a>
@@ -703,7 +718,8 @@ flowchart TD
 | --- | --- | --- |
 | Состояние | `GET /health`, `GET /models`, `GET /limits` | Проверка конфигурации, доступных моделей и локальной оценки использования |
 | Гость | `GET /guest/session` | Получить гостевую сессию |
-| Вход | `POST /auth/send-code`, `POST /auth/register`, `POST /auth/login` | Получить код, создать аккаунт, войти |
+| Вход | `POST /auth/send-code`, `POST /auth/register`, `POST /auth/login` | Подтвердить регистрацию или войти в два шага. После проверки пароля повтори POST /auth/login с полями email, challenge и verificationCode |
+| Переключение | GET /auth/accounts, POST /auth/switch | Получить список и выбрать действующую сессию по id. POST /auth/logout с полем all=true завершает все сессии этого браузера |
 | Сессия | `GET /auth/me`, `POST /auth/logout` | Прочитать пользователя или завершить сеанс |
 | Профиль | `PATCH /auth/profile`, `PATCH /auth/account/username`, `PATCH /auth/account/email`, `PATCH /auth/account/password` | Изменить предпочтения и реквизиты |
 | Диалоги | `GET /chats`, `POST /chats`, `PATCH /chats/:id` | Получить список, создать чат и изменить его данные |

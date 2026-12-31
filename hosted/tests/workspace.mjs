@@ -63,6 +63,9 @@ try{
     assert.equal(session.user_id,created.id);
     assert(result.cookie.includes("HttpOnly"));
     await assert.rejects(request("create",{username:"Иван"},exchange.cookie));
-    assert.equal((await request("exchange",{code:"other"},start.cookie)).body.user.id,created.id);
+    // Existing users must not receive a new session when the mail transport is unavailable.
+    session=null;
+    await assert.rejects(request("exchange",{code:"other"},start.cookie),e=>e.status===503);
+    assert.equal(session,null);
 }finally{globalThis.fetch=real}
 console.log("PASS scoped drafts, private mode, social signup, existing user, callback and profile checks");

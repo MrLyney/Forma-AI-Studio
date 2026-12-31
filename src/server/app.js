@@ -1,3 +1,4 @@
+import { activeToken, sessionGroup, deadline, roster, packSessions } from "../services/account-switch.js";
 import {collectLabels} from "../services/ui-catalog.js";
 import {interfaceAI} from "../services/interface-ai.js";
 import {visualPolicy,requiresVisualSearch,loadVisualContext} from "../services/vision-context.js";
@@ -1223,13 +1224,24 @@ function readCookie(req, name) {
     return "";
 }
 
-function setSessionCookie(res, token) {
-    const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
-    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_DURATION_MS / 1000}${secure}`);
+function writeGroup(res, active, rows, expires) {
+    const {value,age}=packSessions(active,rows,expires);
+    const secure=process.env.NODE_ENV==="production"?"; Secure":"";
+    res.setHeader("Set-Cookie", SESSION_COOKIE+"="+value+"; Path=/; HttpOnly; SameSite=Strict; Max-Age="+age+secure);
 }
-
-function clearSessionCookie(res) {
-    res.setHeader("Set-Cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0`);
+async function savedSessions(req) {
+    return sessionGroup(readCookie(req,SESSION_COOKIE), async tokens=>{
+        if(supabaseStore)return supabaseStore.listSessions(tokens);
+        const find=authDatabase.prepare("SELECT users.*,sessions.expires_at AS expires FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=?");
+        return tokens.flatMap(token=>{
+            const row=find.get(hashSessionToken(token));
+            return row?[{token,id:row.id,username:row.username,avatar:safeUser(row).preferences?.avatar,expires:row.expires}]:[];
+        });
+    });
+}
+async function revokeSession(token) {
+    if(supabaseStore)return supabaseStore.deleteSession(token);
+    authDatabase.prepare("DELETE FROM sessions WHERE token_hash=?").run(hashSessionToken(token));
 }
 
 const authRateLimit = createRateLimiter({
@@ -1244,12 +1256,11 @@ const accountSettingsRateLimit = createRateLimiter({
 });
 
 async function requireAuth(req, res, next) {
-    const token = readCookie(req, SESSION_COOKIE);
+    const token = activeToken(readCookie(req, SESSION_COOKIE));
     if (!token || token.length > 200) return res.status(401).json({ error: "Войдите в аккаунт, чтобы продолжить." });
     if (supabaseStore) {
         const row = await supabaseStore.getUserBySessionToken(token);
         if (!row) {
-            clearSessionCookie(res);
             return res.status(401).json({ error: "Сессия истекла. Войдите снова." });
         }
         req.user = safeUser(row);
@@ -1263,7 +1274,6 @@ async function requireAuth(req, res, next) {
     `).get(tokenHash, Date.now());
     if (!row) {
         authDatabase.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
-        clearSessionCookie(res);
         return res.status(401).json({ error: "Сессия истекла. Войдите снова." });
     }
     req.user = safeUser(row);
@@ -1271,7 +1281,7 @@ async function requireAuth(req, res, next) {
 }
 
 async function findAccountFromCookie(req) {
-    const token = readCookie(req, SESSION_COOKIE);
+    const token = activeToken(readCookie(req, SESSION_COOKIE));
     if (!token || token.length > 200) return null;
     if (supabaseStore) {
         const row = await supabaseStore.getUserBySessionToken(token);
@@ -1344,16 +1354,14 @@ async function requireChatAccess(req, res, next) {
 }
 
 async function createSession(userId, res) {
-    if (supabaseStore) {
-        const token = await supabaseStore.createSession(userId);
-        setSessionCookie(res, token);
-        return;
-    }
-    const token = randomBytes(32).toString("base64url");
-    const expiresAt = Date.now() + SESSION_DURATION_MS;
-    authDatabase.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
-        .run(hashSessionToken(token), userId, expiresAt);
-    setSessionCookie(res, token);
+    const rows=await savedSessions(res.req);
+    const expires=deadline(rows);
+    const token=supabaseStore ? await supabaseStore.createSession(userId,expires) : randomBytes(32).toString("base64url");
+    if(!supabaseStore)authDatabase.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)")
+        .run(hashSessionToken(token), userId, expires);
+    const keep=rows.filter(r=>r.id!==userId).slice(0,31);
+    for(const old of rows.filter(r=>!keep.includes(r)))await revokeSession(old.token);
+    writeGroup(res,token,keep,expires);
 }
 
 function validDateOfBirth(value) {
@@ -1436,7 +1444,7 @@ async function issueVerificationCode(email, purpose) {
     const code = String(randomInt(100000, 1000000));
     if (supabaseStore) {
         await supabaseStore.issueVerificationCode(normalizedEmail, purpose, code);
-        return sendVerificationEmail({ to: normalizedEmail, code, purpose });
+        return sendVerificationEmail({ to: normalizedEmail, code, purpose: purpose.startsWith("login-") ? "login" : purpose });
     }
     const codeHash = hashSessionToken(code);
     const now = Date.now();
@@ -1445,7 +1453,7 @@ async function issueVerificationCode(email, purpose) {
         INSERT INTO email_verification_codes (id, email, purpose, code_hash, attempts, expires_at, created_at)
         VALUES (?, ?, ?, ?, 0, ?, ?)
     `).run(randomUUID(), normalizedEmail, purpose, codeHash, now + 10 * 60_000, now);
-    const delivery = await sendVerificationEmail({ to: normalizedEmail, code, purpose });
+    const delivery = await sendVerificationEmail({ to: normalizedEmail, code, purpose: purpose.startsWith("login-") ? "login" : purpose });
     return delivery;
 }
 
@@ -1607,18 +1615,26 @@ app.post("/api/auth/register", authRateLimit, async (req, res) => {
 
 app.post("/api/auth/login", authRateLimit, async (req, res) => {
     const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-    const password = typeof req.body?.password === "string" ? req.body.password : "";
-    if (!email || email.length > 254 || !password || password.length > 128) {
-        return res.status(400).json({ error: "Введите почту и пароль." });
-    }
+    const {password,challenge,verificationCode}=req.body||{};
+    if(!email || email.length>254)return res.status(400).json({error:"Введите почту."});
     try {
-        const row = supabaseStore
-            ? await supabaseStore.getUserByEmail(email)
+        const row=supabaseStore ? await supabaseStore.getUserByEmail(email)
             : authDatabase.prepare("SELECT * FROM users WHERE email = ?").get(email);
-        const valid = await verifyPasswordAgainstRow(password, row);
-        if (!row || !valid) {
-            return res.status(401).json({ error: "Неверная почта или пароль." });
+        if(!challenge) {
+            if(typeof password!=="string" || !password || password.length>128 ||
+                !await verifyPasswordAgainstRow(password,row) || !row)
+                return res.status(401).json({error:"Неверная почта или пароль."});
+            if(!isSmtpConfigured() && process.env.NODE_ENV==="production")
+                return res.status(503).json({error:"Почта для подтверждения входа не настроена."});
+            const ticket=randomBytes(32).toString("hex");
+            const purpose="login-"+hashSessionToken(row.id+":"+row.password_hash+":"+ticket);
+            await issueVerificationCode(email,purpose);
+            return res.json({needsCode:true,email,challenge:ticket,local:!isSmtpConfigured()});
         }
+        if(!row || typeof challenge!=="string" || !/^[0-9a-f]{64}$/.test(challenge))
+            return res.status(401).json({error:"Начните вход заново."});
+        const check=await verifyEmailCode(email,"login-"+hashSessionToken(row.id+":"+row.password_hash+":"+challenge),verificationCode);
+        if(!check.ok)return res.status(401).json({error:check.error});
         await createSession(row.id, res);
         const isOnlyAccount = supabaseStore
             ? (await supabaseStore.countUsers()) === 1
@@ -1634,12 +1650,11 @@ app.post("/api/auth/login", authRateLimit, async (req, res) => {
 });
 
 app.get("/api/auth/me", async (req, res) => {
-    const token = readCookie(req, SESSION_COOKIE);
+    const token = activeToken(readCookie(req, SESSION_COOKIE));
     if (!token || token.length > 200) return res.json({ user: null });
     if (supabaseStore) {
         const row = await supabaseStore.getUserBySessionToken(token);
         if (!row) {
-            clearSessionCookie(res);
             return res.json({ user: null });
         }
         return res.json({
@@ -1655,7 +1670,6 @@ app.get("/api/auth/me", async (req, res) => {
     `).get(tokenHash, Date.now());
     if (!row) {
         authDatabase.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
-        clearSessionCookie(res);
         return res.json({ user: null });
     }
     res.json({
@@ -1664,16 +1678,22 @@ app.get("/api/auth/me", async (req, res) => {
     });
 });
 
-app.post("/api/auth/logout", async (req, res) => {
-    const token = readCookie(req, SESSION_COOKIE);
-    if (token) {
-        if (supabaseStore) {
-            await supabaseStore.deleteSession(token);
-        } else {
-            authDatabase.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashSessionToken(token));
-        }
-    }
-    clearSessionCookie(res);
+app.get("/api/auth/accounts", async (req,res)=>{
+    res.set("Cache-Control","private, no-store").json(roster(await savedSessions(req)));
+});
+app.post("/api/auth/switch", async (req,res)=>{
+    const rows=await savedSessions(req);
+    const selected=rows.find(r=>r.id===req.body?.id);
+    if(!selected)return res.status(401).json({error:"Войдите в этот аккаунт заново."});
+    writeGroup(res,selected.token,rows);
+    res.json({ok:true});
+});
+app.post("/api/auth/logout", async (req,res)=>{
+    const rows=await savedSessions(req);
+    const all=req.body?.all===true;
+    const remove=rows.filter(r=>all || r.current);
+    await Promise.all(remove.map(r=>revokeSession(r.token)));
+    writeGroup(res,null,rows.filter(r=>!remove.includes(r)));
     res.status(204).end();
 });
 
@@ -4635,20 +4655,37 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
         <small id="agDropSub">Изображения, код, PDF и документы</small>
     </div>
 </div>
+<dialog class="account-dialog" id="switchDialog" aria-labelledby="switchTitle">
+    <section class="account-panel">
+        <button id="closeSwitch" class="account-dialog-close" aria-label="Закрыть" type="button"><i class="fa-solid fa-xmark"></i></button>
+        <h2 id="switchTitle">Сменить аккаунт</h2>
+        <p id="switchDeadline"></p>
+        <div id="switchList"></div>
+        <p class="account-error" role="alert" id="switchError" hidden></p>
+        <button type="button" class="account-submit" id="addAccount"><i class="fa-solid fa-plus"></i> Добавить аккаунт</button>
+        <button type="button" class="account-skip" id="signOutAll" hidden>Выйти из всех аккаунтов</button>
+    </section>
+</dialog>
 <dialog class="account-dialog" id="accountDialog" aria-labelledby="accountDialogTitle">
     <section class="account-panel">
         <button class="account-dialog-close" id="accountDialogClose" type="button" aria-label="Закрыть окно входа" title="Закрыть"><i class="fa-solid fa-xmark"></i></button>
         <div class="account-brand"><span class="account-brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M12 1.5C12.35 7.45 16.55 11.65 22.5 12C16.55 12.35 12.35 16.55 12 22.5C11.65 16.55 7.45 12.35 1.5 12C7.45 11.65 11.65 7.45 12 1.5Z"/></svg></span><span>Forma <small>Local studio</small></span></div>
         <section id="authView">
-            <h1 id="accountDialogTitle">С возвращением</h1>
-            <p class="account-description" id="authDescription">Войдите, чтобы открыть свои диалоги и настройки.</p>
+            <h1 id="accountDialogTitle">Вход</h1>
+            <form id="loginCodeForm" class="account-form" hidden>
+                <p class="account-description" id="codeDestination"></p>
+                <label>Код из 6 цифр<input name="verificationCode" autocomplete="one-time-code" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required></label>
+                <p class="account-error" id="authCodeError" role="alert" hidden></p>
+                <button class="account-submit" type="submit">Подтвердить</button>
+                <button type="button" class="account-skip" id="loginBack">Назад ко входу</button>
+            </form>
             <div id="socialButtons" hidden></div>
             <form id="loginForm" class="account-form" autocomplete="on">
                 <label>Электронная почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
                 <label>Пароль<div class="password-field"><input name="password" type="password" autocomplete="current-password" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" title="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
                 <p class="account-error" id="loginError" role="alert" hidden></p>
-                <button class="account-submit" type="submit">Войти</button>
-                <p class="account-switch-copy">Впервые здесь? <button type="button" data-auth-view="register">Создать аккаунт</button></p>
+                <button class="account-submit" type="submit">Продолжить</button>
+                <p class="account-switch-copy"><button type="button" data-auth-view="register">Создать аккаунт</button></p>
             </form>
             <form id="registerForm" class="account-form" autocomplete="on" hidden>
                 <label>Имя пользователя<input name="username" type="text" autocomplete="nickname" minlength="2" maxlength="32" required></label>
@@ -4656,15 +4693,14 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <label>Дата рождения<input name="dateOfBirth" type="date" autocomplete="bday" required></label>
                 <label>Пароль <small>не менее 10 символов</small><div class="password-field"><input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" title="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
                 <div class="register-code-box" id="registerCodeBox">
-                    <label>Код подтверждения с почты <div class="code-send-row"><input name="verificationCode" id="registerVerificationCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 цифр"><button class="settings-action-btn" id="registerSendCodeBtn" type="button">Отправить код</button></div></label>
+                    <label>Код из письма <div class="code-send-row"><input name="verificationCode" id="registerVerificationCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="6 цифр"><button class="settings-action-btn" id="registerSendCodeBtn" type="button">Отправить код</button></div></label>
                     <p class="account-privacy" id="registerCodeHint" hidden></p>
                 </div>
-                <p class="account-privacy">Данные хранятся локально на этом компьютере. Пароль сохраняется только в виде криптографического хеша.</p>
                 <p class="account-error" id="registerError" role="alert" hidden></p>
                 <button class="account-submit" type="submit">Создать аккаунт</button>
-                <p class="account-switch-copy">Уже есть аккаунт? <button type="button" data-auth-view="login">Войти</button></p>
+                <p class="account-switch-copy"><button type="button" data-auth-view="login">Войти</button></p>
             </form>
-            <div class="guest-entry"><button class="account-skip" id="guestContinue" type="button">Продолжить без аккаунта</button><p>Только обычный текстовый чат. Без кода, таблиц, файлов и изображений.</p></div>
+            <div class="guest-entry"><button class="account-skip" id="guestContinue" type="button">Продолжить без аккаунта</button></div>
         </section>
         <section id="onboardingView" hidden>
             <h1 id="onboardingTitle">Настроим Forma</h1>
@@ -5087,10 +5123,10 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <button type="button" class="ag-zen-exit-pill" id="agZenExitPill" hidden title="Выйти из дзен-режима (Alt+Z)"><i class="fa-solid fa-compress"></i><span>Обычный режим · Alt+Z</span></button>
 <script src="/static/scripts/settings.js?v=250" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=250" defer></script>
-<link rel="stylesheet" href="/static/styles/workspace70.css?v=250">
+<link rel="stylesheet" href="/static/styles/workspace70.css?v=261">
 <script src="/static/scripts/mini-chat.js?v=250" defer></script>
-<script src="/static/scripts/profile70.js?v=250" defer></script>
-<script src="/static/scripts/accounts.js?v=250" defer></script>
+<script src="/static/scripts/profile70.js?v=261" defer></script>
+<script src="/static/scripts/accounts.js?v=261" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
 <script src="/static/scripts/gemini-client.js?v=250" defer></script>

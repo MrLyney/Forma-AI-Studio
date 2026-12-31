@@ -147,6 +147,11 @@ function buildVerificationEmailHtml({ title, subtitle, code }) {
 
 export async function sendVerificationEmail({ to, code, purpose }) {
     const purposeMeta = {
+        login: {
+            subject: "Код входа в Forma",
+            title: "Подтвердите вход",
+            subtitle: "Введите код в окне входа. Никому его не сообщайте."
+        },
         register: {
             subject: `${code} — код подтверждения регистрации в Forma AI Studio`,
             title: "Подтвердите регистрацию",
