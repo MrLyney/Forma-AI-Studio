@@ -356,10 +356,12 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
                 <label>Код из 6 цифр<input name="verificationCode" autocomplete="one-time-code" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" required></label>
                 <p class="account-error" id="authCodeError" role="alert" hidden></p>
                 <button class="account-submit" type="submit">Подтвердить</button>
+                <button type="button" class="account-skip" id="resendLogin" hidden>Отправить код ещё раз</button>
                 <button type="button" class="account-skip" id="loginBack">Назад ко входу</button>
             </form>
             <div id="socialButtons" hidden></div>
             <form id="loginForm" class="account-form" autocomplete="on">
+                <div id="selectedAccount" hidden><bdi id="selectedAddress" translate="no" dir="ltr"></bdi><button id="changeLogin" type="button" class="account-skip">Сменить</button></div>
                 <label>Электронная почта<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
                 <label>Пароль<div class="password-field"><input name="password" type="password" autocomplete="current-password" maxlength="128" required><button class="password-toggle" type="button" data-password-toggle aria-label="Показать пароль" title="Показать пароль"><i class="fa-regular fa-eye"></i></button></div></label>
                 <p class="account-error" id="loginError" role="alert" hidden></p>
@@ -802,10 +804,10 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <button type="button" class="ag-zen-exit-pill" id="agZenExitPill" hidden title="Выйти из дзен-режима (Alt+Z)"><i class="fa-solid fa-compress"></i><span>Обычный режим · Alt+Z</span></button>
 <script src="/static/scripts/settings.js?v=250" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=250" defer></script>
-<link rel="stylesheet" href="/static/styles/workspace70.css?v=261">
+<link rel="stylesheet" href="/static/styles/workspace70.css?v=262">
 <script src="/static/scripts/mini-chat.js?v=250" defer></script>
 <script src="/static/scripts/profile70.js?v=261" defer></script>
-<script src="/static/scripts/accounts.js?v=261" defer></script>
+<script src="/static/scripts/accounts.js?v=262" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
 <script src="/static/scripts/gemini-client.js?v=250" defer></script>

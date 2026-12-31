@@ -126,6 +126,7 @@ export async function accountRoute(req,env,path,user,json){
             return requestLoginCode(req,env,owner,email,json);
         }
         if(!owner || typeof b.challenge!=="string" || !/^[a-f0-9-]{36}$/.test(b.challenge))throw fail("Начните вход заново.",401);
+        if(b.resend===true)return requestLoginCode(req,env,owner,email,json,b.challenge);
         await redeem(db,await hash("login:"+owner+":"+email+":"+b.challenge),b.verificationCode);
     }else{
         validPassword(b.password);
@@ -138,22 +139,31 @@ export async function accountRoute(req,env,path,user,json){
     }
     return issueSession(req,env,owner,json);
 }
-export async function requestLoginCode(req,env,owner,email,json){
-    const challenge=crypto.randomUUID();
+export async function requestLoginCode(req,env,owner,email,json,previous=null){
+    const challenge=previous || crypto.randomUUID();
     const target=await hash("login:"+owner+":"+email+":"+challenge);
     const addr=await hash(req.headers.get("CF-Connecting-IP")||"public");
+    const old=previous && await env.DB.prepare("SELECT code_hash,expires FROM forma_codes WHERE target=? AND attempts<5 AND expires>?").bind(target,Date.now()).first();
+    if(previous && !old)throw fail("Начните вход заново.",401);
+    if(old && old.expires>Date.now()+540000)throw fail("Повторить отправку можно через минуту.",429);
     await count(env.DB,"login-mail:"+await hash(email),1,60000);
     await count(env.DB,"login-client:"+addr,12,3600000);
     await count(env.DB,"mail-day",100);
     const code=String(100000+crypto.getRandomValues(new Uint32Array(1))[0]%900000);
     const digest=await hash(target+":"+code);
-    await env.DB.prepare("INSERT INTO forma_codes(target,code_hash,expires) VALUES (?,?,?)").bind(target,digest,Date.now()+600000).run();
+    if(old){
+        // A concurrent successful redemption must never be revived by resend.
+        const updated=await env.DB.prepare("UPDATE forma_codes SET code_hash=?,expires=? WHERE target=? AND code_hash=? AND attempts<5 AND expires>? RETURNING target")
+            .bind(digest,Date.now()+600000,target,old.code_hash,Date.now()).first();
+        if(!updated)throw fail("Начните вход заново.",401);
+    }else await env.DB.prepare("INSERT INTO forma_codes(target,code_hash,expires) VALUES (?,?,?)").bind(target,digest,Date.now()+600000).run();
     try{await (await import("./smtp.js")).deliver(env,{to:email,code,purpose:"login"});}
     catch{
-        await env.DB.prepare("DELETE FROM forma_codes WHERE target=? AND code_hash=?").bind(target,digest).run();
+        if(old)await env.DB.prepare("UPDATE forma_codes SET code_hash=?,expires=? WHERE target=? AND code_hash=?").bind(old.code_hash,old.expires,target,digest).run();
+        else await env.DB.prepare("DELETE FROM forma_codes WHERE target=? AND code_hash=?").bind(target,digest).run();
         throw fail("Письмо не отправлено. Попробуйте позже.",503);
     }
-    return json({needsCode:true,challenge,email});
+    return json({needsCode:true,challenge,email,canResend:true});
 }
 export async function issueSession(req,env,owner,json){
     const rows=await savedSessions(req,env);

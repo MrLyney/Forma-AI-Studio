@@ -32,6 +32,12 @@ img.forma-photo{display:block;width:100%!important;height:100%!important;object-
 .switch-line:has(button:enabled):hover,.switch-line:focus-within{background:color-mix(in srgb,currentColor 7%,transparent)}
 .switch-row,.forget-name{font:inherit;border:none;color:inherit;cursor:pointer;background:transparent}
 .switch-row{flex:1;text-align:left;padding:11px 12px}
+#selectedAccount:not([hidden]){display:flex;align-items:center;gap:12px;font-size:14px}
+#selectedAddress{flex:1;min-width:0;overflow-wrap:anywhere}
+#selectedAccount #changeLogin{width:auto;margin:0}
+#loginForm label[hidden],#resendLogin[hidden]{display:none!important}
+#resendLogin:disabled{opacity:.6;cursor:default}
+.switch-row strong span{display:block;overflow:hidden;text-overflow:ellipsis;opacity:.64;font-size:12px;font-weight:400;margin-top:3px}
 .switch-row strong{flex:1;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px}
 .switch-row small{font-size:12px;opacity:.74}
 .switch-row:disabled{cursor:default;opacity:1}

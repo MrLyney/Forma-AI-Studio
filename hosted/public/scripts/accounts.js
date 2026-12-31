@@ -128,7 +128,13 @@ const switchDialog = document.getElementById("switchDialog");
 const loginCodeForm = document.getElementById("loginCodeForm");
 const authCodeError = document.getElementById("authCodeError");
 let pendingLogin = null;
-let expiresTimer;
+let expiresTimer, resendTimer;
+let authRevision=0;
+const resendLogin=document.getElementById("resendLogin");
+const selectedAccount=document.getElementById("selectedAccount");
+function knownEmail(entry){
+    return typeof entry?.email==="string" && entry.email.length<=254 && /^[^@\s]+@[^@\s]+$/.test(entry.email) ? entry.email : "";
+}
 const savedNamesKey = "forma:account-labels:v1";
 const accountPost = (action, data={}) => accountRequest("/api/auth/"+action, {
     method:"POST",body:JSON.stringify(data)
@@ -140,7 +146,7 @@ function savedNames(){
     } catch { return []; }
 }
 function saveNames(entries){
-    try { localStorage.setItem(savedNamesKey,JSON.stringify(entries.slice(0,32).map(({id,username})=>({id,username})))); } catch {}
+    try { localStorage.setItem(savedNamesKey,JSON.stringify(entries.slice(0,32).map(({id,username,email})=>({id,username,email:knownEmail({email})})))); } catch {}
 }
 function notifyAccountTabs(){
     try { localStorage.setItem("forma:account-change",String(Date.now())); } catch {}
@@ -182,7 +188,10 @@ async function openSwitchDialog(){
     try{
         const {accounts,expiresAt}=await accountRequest("/api/auth/accounts",{cache:"no-store"});
         if(!switchDialog.open)return;
-        const inactive=savedNames().filter(old=>!accounts.some(a=>a.id===old.id));
+        const known=savedNames();
+        // Session summaries deliberately omit email. Preserve the local hint by user ID.
+        for(const account of accounts)account.email=knownEmail(known.find(x=>x.id===account.id));
+        const inactive=known.filter(old=>!accounts.some(a=>a.id===old.id));
         saveNames([...accounts,...inactive]);
         all.hidden=!accounts.length;
         deadline.textContent=expiresAt ? (window.formaT?.("Вход действует до")||"Вход действует до")+" "+new Date(expiresAt).toLocaleDateString(document.documentElement.lang||"ru",{day:"numeric",month:"long",year:"numeric"}) : "";
@@ -201,11 +210,19 @@ async function openSwitchDialog(){
             const label=document.createElement("strong");
             label.textContent=a.username;
             label.translate=false;
+            const address=knownEmail(a);
+            if(address){
+                const hint=document.createElement("span");
+                const [local,domain]=address.split("@");
+                hint.textContent=local[0]+"•••@"+domain;
+                hint.dir="ltr";
+                label.append(hint);
+            }
             const status=document.createElement("small");
             status.textContent=a.current?"Текущий":expired?"Войти":"Перейти";
             row.append(icon,label,status);
             row.onclick=async()=>{
-                if(expired){switchDialog.close();showAuth(false);return}
+                if(expired){switchDialog.close();showAuth(false,knownEmail(a));return}
                 row.disabled=true;
                 try{await accountPost("switch",{id:a.id});reloadAccount()}
                 catch(e){await openSwitchDialog();switchError(e)}
@@ -240,6 +257,14 @@ function setAuthStep(code){
     const tr=window.formaT||((s)=>s);
     document.getElementById("accountDialogTitle").textContent=tr(code?"Код входа":registering?"Регистрация":"Вход");
 }
+function chooseLogin(){
+    if(savedNames().length)return openSwitchDialog();
+    showAuth(false);
+}
+document.getElementById("changeLogin").onclick=()=>{
+    accountDialog.close();
+    chooseLogin();
+};
 function promptLoginCode(challenge){
     showAuth(false);
     pendingLogin=challenge;
@@ -247,9 +272,49 @@ function promptLoginCode(challenge){
     document.getElementById("codeDestination").textContent=challenge.local
         ? "Код в терминале сервера. Действует 10 минут."
         : (window.formaT?.("Код отправлен на")||"Код отправлен на")+" "+challenge.email+". "+(window.formaT?.("Действует 10 минут.")||"Действует 10 минут.");
+    const until=Date.now()+60000;
+    resendLogin.hidden=!challenge.canResend;
+    function tick(){
+        const seconds=Math.max(0,Math.ceil((until-Date.now())/1000));
+        resendLogin.disabled=seconds>0;
+        resendLogin.textContent=seconds?"Повторить через "+seconds+" с":"Отправить код ещё раз";
+        if(seconds)resendTimer=setTimeout(tick,1000);
+    }
+    if(challenge.canResend)tick();
     loginCodeForm.elements.verificationCode.focus();
 }
+resendLogin.onclick=async()=>{
+    const ticket=pendingLogin;
+    const submit=loginCodeForm.querySelector('[type="submit"]');
+    if(!ticket?.canResend || resendLogin.disabled || submit.disabled)return;
+    submit.disabled=resendLogin.disabled=true;
+    authCodeError.hidden=true;
+    try{
+        const result=await accountPost("login",{challenge:ticket.challenge,email:ticket.email,resend:true});
+        if(ticket===pendingLogin)promptLoginCode(result);
+    }catch(error){
+        if(ticket===pendingLogin){
+            authCodeError.textContent=error.message;
+            authCodeError.hidden=false;
+            resendLogin.disabled=false;
+        }
+    }finally{submit.disabled=false}
+};
+for(const input of [loginCodeForm.elements.verificationCode,registerForm.elements.verificationCode]){
+    input?.addEventListener("paste",event=>{
+        const digits=event.clipboardData?.getData("text").replace(/[\s-]/g,"");
+        if(!/^\d{6}$/.test(digits))return;
+        event.preventDefault();
+        input.value=digits;
+        input.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+}
 function clearLogin(){
+    authRevision++;
+    clearTimeout(resendTimer);
+    selectedAccount.hidden=true;
+    loginForm.elements.email.closest("label").hidden=false;
+    loginForm.elements.email.readOnly=false;
     pendingLogin=null;
     loginForm.reset();
     registerForm.reset();
@@ -259,11 +324,12 @@ function clearLogin(){
         field.closest(".password-field").querySelector("[data-password-toggle]").click();
     }
 }
-accountDialog.addEventListener("close",clearLogin);
-document.getElementById("loginBack").onclick=()=>showAuth(false);
+accountDialog.addEventListener("close",()=>{if(!accountDialog.open)clearLogin()});
+document.getElementById("loginBack").onclick=()=>showAuth(false,pendingLogin?.email);
 loginCodeForm.onsubmit=async e=>{
     e.preventDefault();
-    if(!pendingLogin)return;
+    const ticket=pendingLogin;
+    if(!ticket || loginCodeForm.querySelector('[type="submit"]').disabled)return;
     const btn=loginCodeForm.querySelector('[type="submit"]');
     btn.disabled=true;
     authCodeError.hidden=true;
@@ -273,13 +339,14 @@ loginCodeForm.onsubmit=async e=>{
         migrateLegacyLocalData(result.user,result.isOnlyAccount);
         reloadAccount();
     }catch(error){
+        if(ticket!==pendingLogin)return;
         authCodeError.textContent=error.message;
         authCodeError.hidden=false;
         loginCodeForm.elements.verificationCode.select();
     }finally{btn.disabled=false}
 };
 
-function showAuth(register = false) {
+function showAuth(register = false, email = "") {
     registering = register;
     clearErrors();
     authView.hidden = false;
@@ -297,7 +364,14 @@ function showAuth(register = false) {
     accountDialog.setAttribute("aria-labelledby", "accountDialogTitle");
     document.getElementById("accountDialogClose")?.setAttribute("aria-label", tr(register ? "Закрыть окно регистрации" : "Закрыть окно входа"));
     if (!accountDialog.open) accountDialog.showModal();
-    (register ? registerForm : loginForm).querySelector("input")?.focus();
+    if(!register && knownEmail({email})){
+        selectedAccount.hidden=false;
+        document.getElementById("selectedAddress").textContent=email;
+        loginForm.elements.email.value=email;
+        loginForm.elements.email.readOnly=true;
+        loginForm.elements.email.closest("label").hidden=true;
+        loginForm.elements.password.focus();
+    }else (register ? registerForm : loginForm).querySelector("input")?.focus();
 }
 
 function updatePreferenceButton() {
@@ -403,6 +477,7 @@ loginForm.addEventListener("submit", async (event) => {
     const formData = new FormData(loginForm);
     const submit = loginForm.querySelector("[type=submit]");
     const email=formData.get("email");
+    const revision=authRevision;
     submit.disabled = true;
     try {
         const result = await accountRequest("/api/auth/login", {
@@ -412,8 +487,10 @@ loginForm.addEventListener("submit", async (event) => {
                 password: formData.get("password")
             })
         });
-        if(accountDialog.open && !registering && loginForm.elements.email.value===email)promptLoginCode(result);
+        if(revision===authRevision && accountDialog.open && !registering && loginForm.elements.email.value===email)promptLoginCode(result);
     } catch (error) {
+        if(revision!==authRevision)return;
+        loginForm.elements.password.select();
         loginError.textContent = error.message;
         loginError.hidden = false;
     } finally {
@@ -424,6 +501,10 @@ loginForm.addEventListener("submit", async (event) => {
 const registerSendCodeBtn = document.getElementById("registerSendCodeBtn");
 const registerCodeHint = document.getElementById("registerCodeHint");
 
+registerForm.elements.email.addEventListener("input",()=>{
+    registerCodeHint.hidden=true;
+    registerForm.elements.verificationCode.value="";
+});
 registerSendCodeBtn?.addEventListener("click", async () => {
     clearErrors();
     const emailInput = registerForm.querySelector('input[name="email"]');
@@ -434,12 +515,14 @@ registerSendCodeBtn?.addEventListener("click", async () => {
         emailInput?.focus();
         return;
     }
+    const revision=authRevision;
     registerSendCodeBtn.disabled = true;
     try {
         const res = await accountRequest("/api/auth/send-code", {
             method: "POST",
             body: JSON.stringify({ purpose: "register", email })
         });
+        if(authRevision!==revision || emailInput.value.trim()!==email)return;
         registerCodeHint.textContent = res.devCode
             ? `SMTP не настроен — ваш код подтверждения: ${res.devCode}`
             : `Код подтверждения отправлен на ${res.email}. Проверьте почту.`;
@@ -513,7 +596,7 @@ savePreferencesButton.addEventListener("click", () => savePreferences(true));
 document.getElementById("skipPreferences").addEventListener("click", () => savePreferences(true, true));
 preferenceBackButton.addEventListener("click", () => movePreferenceStep(-1));
 document.getElementById("guestContinue").addEventListener("click", beginGuestSession);
-window.addEventListener("forma:require-account", () => showAuth(false));
+window.addEventListener("forma:require-account", chooseLogin);
 
 document.querySelectorAll("[data-password-toggle]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -563,7 +646,7 @@ accountMenu.addEventListener("click", async (event) => {
         return;
     }
     if (button.dataset.accountAction === "signin") {
-        showAuth(false);
+        chooseLogin();
         return;
     }
     if (button.dataset.accountAction === "memory") {
