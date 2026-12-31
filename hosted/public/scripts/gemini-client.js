@@ -3642,7 +3642,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
 
     if (!responseData.incognito && !responseData.chat) throw new Error("Сервер не вернул обновлённый диалог.");
     activeGenerations.delete(chatId);
-    window.dispatchEvent(new CustomEvent("forma:limits-updated"));
+    window.dispatchEvent(new CustomEvent("forma:limits-updated", { detail: { userLimits: responseData?.userLimits || null } }));
     const typingEl = activeId === chatId ? document.getElementById("typing") : null;
     const preservedFigures = typingEl ? collectInlineFigures(typingEl.querySelector(".live-response-preview")) : null;
     typingEl?.remove();

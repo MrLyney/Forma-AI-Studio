@@ -138,6 +138,11 @@ if (supabaseStore) {
         expires_at INTEGER NOT NULL,
         created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS user_usage_limits (
+        user_id TEXT PRIMARY KEY,
+        timestamps TEXT NOT NULL DEFAULT '[]',
+        updated_at INTEGER NOT NULL
+    );
 `);
     authDatabase.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(Date.now());
     authDatabase.prepare("DELETE FROM guest_sessions WHERE expires_at <= ?").run(Date.now());
@@ -2003,12 +2008,48 @@ const FREE_5H_LIMIT = Math.max(5, Number(process.env.FORMA_FREE_5H_LIMIT || 100)
 const FREE_24H_LIMIT = Math.max(FREE_5H_LIMIT, Number(process.env.FORMA_FREE_24H_LIMIT || 300));
 const userUsageWindows = new Map();
 
-function pruneUserWindow(userId, now = Date.now()) {
-    const list = userUsageWindows.get(userId) || [];
-    const cutoff = now - FREE_24H_WINDOW_MS;
-    const filtered = list.filter((ts) => ts > cutoff);
-    if (filtered.length) userUsageWindows.set(userId, filtered);
+function readStoredUsageTimestamps(userId) {
+    if (!userId || userId === "anonymous") return [];
+    if (userUsageWindows.has(userId)) return userUsageWindows.get(userId);
+    if (authDatabase) {
+        try {
+            const row = authDatabase.prepare("SELECT timestamps FROM user_usage_limits WHERE user_id = ?").get(userId);
+            if (row?.timestamps) {
+                const parsed = JSON.parse(row.timestamps);
+                if (Array.isArray(parsed)) {
+                    userUsageWindows.set(userId, parsed);
+                    return parsed;
+                }
+            }
+        } catch { /* ignore */ }
+    }
+    return [];
+}
+
+function writeStoredUsageTimestamps(userId, list, now = Date.now()) {
+    if (!userId || userId === "anonymous") return;
+    if (list.length) userUsageWindows.set(userId, list);
     else userUsageWindows.delete(userId);
+    if (authDatabase) {
+        try {
+            if (list.length) {
+                authDatabase.prepare(
+                    "INSERT INTO user_usage_limits (user_id, timestamps, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET timestamps = excluded.timestamps, updated_at = excluded.updated_at"
+                ).run(userId, JSON.stringify(list), now);
+            } else {
+                authDatabase.prepare("DELETE FROM user_usage_limits WHERE user_id = ?").run(userId);
+            }
+        } catch { /* ignore */ }
+    }
+}
+
+function pruneUserWindow(userId, now = Date.now()) {
+    const list = readStoredUsageTimestamps(userId);
+    const cutoff = now - FREE_24H_WINDOW_MS;
+    const filtered = list.filter((ts) => Number.isFinite(ts) && ts > cutoff);
+    if (filtered.length !== list.length) {
+        writeStoredUsageTimestamps(userId, filtered, now);
+    }
     return filtered;
 }
 
@@ -2069,10 +2110,11 @@ function checkAndConsumeUserLimit(userId) {
             error: `Исчерпан суточный лимит (${FREE_24H_LIMIT} запросов). Обновится через ${formatResetEta(snap.window24h.resetInSec)}.`
         };
     }
-    const list = pruneUserWindow(userId);
-    list.push(Date.now());
-    userUsageWindows.set(userId, list);
-    return { allowed: true };
+    const list = pruneUserWindow(userId, Date.now());
+    const now = Date.now();
+    list.push(now);
+    writeStoredUsageTimestamps(userId, list, now);
+    return { allowed: true, userLimits: getUserLimitsSnapshot(userId) };
 }
 
 function getApiUsageSnapshot(userId = "anonymous") {
@@ -2125,10 +2167,10 @@ app.get("/api/health", (req, res) => {
     res.json({ status: "ok", mode: llmService.isConfigured() ? "gemini" : "demo", model: llmService.isConfigured() ? MODEL : null, localCodeExec: ENABLE_LOCAL_CODE_EXEC });
 });
 
-app.get("/api/limits", (req, res) => {
+app.get("/api/limits", async (req, res) => {
     let account = null;
     let guest = null;
-    try { account = findAccountFromCookie(req); } catch { /* ignore */ }
+    try { account = await findAccountFromCookie(req); } catch { /* ignore */ }
     if (!account) {
         try { guest = findGuestFromCookie(req); } catch { /* ignore */ }
     }
@@ -2508,7 +2550,7 @@ app.post("/api/canvas/chat", requireChatAccess, aiRateLimit, async (req, res) =>
         candidateModels,
         thinkingBudget
     });
-    res.json(result);
+    res.json({ ...result, userLimits: getUserLimitsSnapshot(req.user.id) });
 });
 
 app.patch("/api/chats/:id", async (req, res) => {
@@ -2698,7 +2740,7 @@ app.post("/api/canvas/save", async (req, res) => {
     if (!result) {
         return res.status(409).json({ error: "Код изменился в другом окне. Обновите чат перед сохранением." });
     }
-    res.json(result);
+    res.json({ ...result, userLimits: getUserLimitsSnapshot(req.user.id) });
 });
 
 // The Web Response adapter keeps the six voice profiles identical to the hosted Worker.
@@ -4385,7 +4427,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 continuationAvailable: isTruncated,
                 searchResults,
                 offers: marketOffers,
-                chat: updatedChat
+                chat: updatedChat,
+                userLimits: getUserLimitsSnapshot(req.user.id)
             });
             res.end();
             // 3.9 Background semantic indexing (Mini-RAG tags + summary) when chat grows
@@ -4459,7 +4502,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             return chat;
         });
         if (!updatedChat) return res.status(404).json({ error: "Диалог удалён до завершения ответа." });
-        res.json({ mode, model: llmService.isConfigured() ? requestModel : null, reply, chat: updatedChat });
+        res.json({ mode, model: llmService.isConfigured() ? requestModel : null, reply, chat: updatedChat, userLimits: getUserLimitsSnapshot(req.user.id) });
     } catch (error) {
         console.error("Gemini request failed:", error.message);
         const errorMessage = error?.isUserFacing ? error.message : "Ошибка";
@@ -5306,11 +5349,11 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=262">
 <script src="/static/scripts/mini-chat.js?v=250" defer></script>
 <script src="/static/scripts/profile70.js?v=261" defer></script>
-<script src="/static/scripts/accounts.js?v=266" defer></script>
+<script src="/static/scripts/accounts.js?v=267" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=251" defer></script>
-<script src="/static/scripts/canvas-ai.js?v=251" defer></script>
+<script src="/static/scripts/gemini-client.js?v=252" defer></script>
+<script src="/static/scripts/canvas-ai.js?v=252" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=250" defer></script>
 <script src="/static/scripts/ui-controls.js?v=250" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=250" defer></script>

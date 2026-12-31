@@ -162,6 +162,15 @@ async function run(request,env,ctx){
     }
     if(path==="/api/limits"&&method==="GET"){
         const now=Date.now();
+        const key="usage/"+owner;
+        const obj=await env.BUCKET.get(key).catch(()=>null);
+        const rawList=obj?await obj.json().catch(()=>[]):[];
+        const list=(Array.isArray(rawList)?rawList:[]).filter(ts=>Number.isFinite(ts)&&ts>now-24*3600000);
+        const hits5h=list.filter(ts=>ts>now-5*3600000);
+        const rem5h=Math.max(0,100-hits5h.length);
+        const rem24h=Math.max(0,300-list.length);
+        const reset5h=hits5h.length?hits5h[0]+5*3600000:now+5*3600000;
+        const reset24h=list.length?list[0]+24*3600000:now+24*3600000;
         return json({
             betaUnlimited:true,
             keyCount:[env.GEMINI_API_KEY,env.GEMINI_API_KEY_2,env.GEMINI_API_KEY_3].filter(k=>k?.trim()).length||1,
@@ -169,8 +178,8 @@ async function run(request,env,ctx){
             daily:{remainingPct:100},
             userLimits:{
                 tier:"free",
-                fiveHour:{limit:100,used:0,remaining:100,remainingPct:100,resetAt:now+5*3600000},
-                daily:{limit:300,used:0,remaining:300,remainingPct:100,resetAt:now+24*3600000}
+                fiveHour:{limit:100,used:hits5h.length,remaining:rem5h,remainingPct:Math.round((rem5h/100)*100),resetAt:reset5h},
+                daily:{limit:300,used:list.length,remaining:rem24h,remainingPct:Math.round((rem24h/300)*100),resetAt:reset24h}
             }
         });
     }
@@ -228,6 +237,18 @@ async function run(request,env,ctx){
     registerHistory(app,storage);
     if(path==="/api/interface-ai"||path==="/api/voice/speak"||path==="/api/voice/transcribe"||path==="/api/canvas/chat"||path==="/api/chat"||path==="/api/chat/compare"||path.startsWith("/api/memory/")||path==="/api/models/probe"){
         if(method!=="POST")throw fail("Метод недоступен.",405);
+        if(path==="/api/chat"||path==="/api/canvas/chat"||path==="/api/chat/compare"){
+            const now=Date.now();
+            const key="usage/"+owner;
+            const obj=await env.BUCKET.get(key).catch(()=>null);
+            const rawList=obj?await obj.json().catch(()=>[]):[];
+            const list=(Array.isArray(rawList)?rawList:[]).filter(ts=>Number.isFinite(ts)&&ts>now-24*3600000);
+            const hits5h=list.filter(ts=>ts>now-5*3600000);
+            if(hits5h.length>=100)throw fail("Исчерпан 5-часовой лимит (100 запросов).",429);
+            if(list.length>=300)throw fail("Исчерпан суточный лимит (300 запросов).",429);
+            list.push(now);
+            ctx.waitUntil(env.BUCKET.put(key,JSON.stringify(list)));
+        }
         if(!env.GEMINI_API_KEY||!model)throw fail("Модель не настроена.",503);
         const keys=[...new Set([env.GEMINI_API_KEY,env.GEMINI_API_KEY_2,env.GEMINI_API_KEY_3]
             .map(key=>key?.trim()).filter(Boolean))];

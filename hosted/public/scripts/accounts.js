@@ -800,7 +800,13 @@ if (limitRingBtn && limitRingWrap) {
     });
 }
 
-window.addEventListener("forma:limits-updated", refreshUserLimits);
+window.addEventListener("forma:limits-updated", (event) => {
+    if (event?.detail?.userLimits) {
+        applyLimitRingState(event.detail.userLimits);
+    } else {
+        refreshUserLimits();
+    }
+});
 window.addEventListener("forma:profile-updated", refreshUserLimits);
 setInterval(() => {
     if (lastLimitsPayload && limitRingWrap && !limitRingWrap.hidden) {
