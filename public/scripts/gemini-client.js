@@ -3342,6 +3342,131 @@ function showTyping(task, labelOverride = "", domains = []) {
     conversation.scrollTop = conversation.scrollHeight;
 }
 
+function normalizeMemoryValue(val) {
+    const clean = String(val || "").trim();
+    if (!clean || /^\*?\(\s*(?:пусто|empty|none|нет)\s*\)\*?$/i.test(clean)) return "";
+    return clean;
+}
+
+const chatUndoStacks = new Map();
+
+async function persistReplacedChatMessages(chatId, nextMessages) {
+    const res = await api(`/api/chats/${encodeURIComponent(chatId)}/messages/replace`, {
+        method: "POST",
+        body: JSON.stringify({ messages: nextMessages })
+    });
+    if (res?.chat) {
+        const idx = chats.findIndex((c) => c.id === chatId);
+        if (idx >= 0) chats[idx] = res.chat;
+        cacheChats();
+        renderHistory();
+        if (activeId === chatId) openChat(chatId, false, { skipRise: true });
+    }
+}
+
+async function executeSlashAction(slash) {
+    const cmd = String(slash || "").toLowerCase().trim();
+    const chat = currentChat();
+    if (cmd === "new") {
+        startNewChat();
+        return true;
+    }
+    if (cmd === "memory") {
+        window.dispatchEvent(new CustomEvent("forma:open-memory"));
+        return true;
+    }
+    if (cmd === "help") {
+        showToast("Команды: /undo, /redo, /retry, /clear, /copy, /pin, /export, /memory, /new, /review, /fix, /tldr, /table");
+        return true;
+    }
+    if (cmd === "undo") {
+        if (!chat || !chat.messages?.length) { showToast("Нечего откатывать."); return true; }
+        if (isChatGenerating(chat.id)) { showToast("Сначала остановите генерацию."); return true; }
+        const snapshot = chat.messages.map((m) => ({ ...m }));
+        const undoStack = chatUndoStacks.get(chat.id) || [];
+        undoStack.push(snapshot);
+        chatUndoStacks.set(chat.id, undoStack);
+        const trimmed = [...chat.messages];
+        if (trimmed.at(-1)?.role === "assistant") trimmed.pop();
+        if (trimmed.at(-1)?.role === "user") trimmed.pop();
+        if (incognitoMode && chat.id === "incognito") {
+            chat.messages = trimmed;
+            openChat("incognito", false, { skipRise: true });
+        } else {
+            await persistReplacedChatMessages(chat.id, trimmed);
+        }
+        showToast("Откат выполнен (в память не сохраняется).");
+        return true;
+    }
+    if (cmd === "redo") {
+        if (!chat) return true;
+        const undoStack = chatUndoStacks.get(chat.id) || [];
+        if (!undoStack.length) { showToast("Нет действий для возврата."); return true; }
+        const redoTarget = undoStack.pop();
+        chatUndoStacks.set(chat.id, undoStack);
+        if (incognitoMode && chat.id === "incognito") {
+            chat.messages = redoTarget;
+            openChat("incognito", false, { skipRise: true });
+        } else {
+            await persistReplacedChatMessages(chat.id, redoTarget);
+        }
+        showToast("Сообщения возвращены.");
+        return true;
+    }
+    if (cmd === "retry") {
+        if (!chat || !chat.messages?.length) return true;
+        const lastAstIdx = chat.messages.map((m) => m.role).lastIndexOf("assistant");
+        if (lastAstIdx >= 1) regenerateResponse(chat.id, lastAstIdx);
+        else showToast("Нет ответа для перегенерации.");
+        return true;
+    }
+    if (cmd === "clear") {
+        if (!chat || !chat.messages?.length) return true;
+        const undoStack = chatUndoStacks.get(chat.id) || [];
+        undoStack.push(chat.messages.map((m) => ({ ...m })));
+        chatUndoStacks.set(chat.id, undoStack);
+        if (incognitoMode && chat.id === "incognito") {
+            chat.messages = [];
+            openChat("incognito", false, { skipRise: true });
+        } else {
+            await persistReplacedChatMessages(chat.id, []);
+        }
+        showToast("Чат очищен. Можно вернуть через /undo.");
+        return true;
+    }
+    if (cmd === "copy") {
+        const lastAst = [...(chat?.messages || [])].reverse().find((m) => m.role === "assistant");
+        if (!lastAst?.text) { showToast("Нет ответа для копирования."); return true; }
+        navigator.clipboard?.writeText(lastAst.text).then(() => showToast("Ответ скопирован.")).catch(() => {});
+        return true;
+    }
+    if (cmd === "pin") {
+        if (!chat || chat.id === "incognito") return true;
+        const rowPin = historyList.querySelector(`.chat-row[data-id="${CSS.escape(chat.id)}"] .chat-action[data-action="pin"]`);
+        rowPin?.click();
+        return true;
+    }
+    if (cmd === "export") {
+        if (!chat || !chat.messages?.length) { showToast("Чат пуст."); return true; }
+        const md = [`# ${chat.title || "Forma AI Studio"}\n`].concat(
+            chat.messages.map((m) => `## ${m.role === "assistant" ? "Forma" : "Вы"}\n\n${m.text || ""}`)
+        ).join("\n\n---\n\n");
+        const blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${(chat.title || "forma-chat").replace(/[^\w\u0400-\u04FF-]+/g, "_")}.md`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        return true;
+    }
+    return false;
+}
+
+window.addEventListener("forma:slash-action", (e) => {
+    void executeSlashAction(e?.detail?.slash);
+});
+
 async function sendMessage(raw) {
     const text = raw.trim();
     if (isChatGenerating(activeId)) return;
@@ -3356,6 +3481,12 @@ async function sendMessage(raw) {
     }
 
     const files = [...pendingAttachments];
+    if (!files.length && /^\/(undo|redo|retry|clear|copy|pin|export|memory|new|help)$/i.test(text)) {
+        input.value = "";
+        rememberDraft();
+        void executeSlashAction(text.slice(1).toLowerCase());
+        return;
+    }
     const txt = files.find(f=>/\.txt$/i.test(f.name));
     const styleType = window.formaStyle.intent(text,Boolean(txt));
     let writingStyle;
@@ -3867,7 +3998,9 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
             .then((r) => (r.ok ? r.json() : null))
             .then((data) => {
                 if (data?.changed && typeof data.memory === "string") {
-                    localStorage.setItem(scopedStorageKey(memoryKey), data.memory);
+                    const cleanMem = normalizeMemoryValue(data.memory);
+                    localStorage.setItem(scopedStorageKey(memoryKey), cleanMem);
+                    window.dispatchEvent(new CustomEvent("forma:memory-updated", { detail: { memory: cleanMem } }));
                 }
             })
             .catch(() => {});
@@ -3974,6 +4107,11 @@ window.addEventListener("forma:account-ready", () => {
     incognitoChat = null;
     incognitoMode = false;
     document.body.classList.remove("incognito-active");
+    if (window.formaUser && !window.formaUser.isGuest && typeof window.formaUser.preferences?.memory === "string") {
+        const srvMem = normalizeMemoryValue(window.formaUser.preferences.memory);
+        localStorage.setItem(scopedStorageKey(memoryKey), srvMem);
+        window.dispatchEvent(new CustomEvent("forma:memory-updated", { detail: { memory: srvMem } }));
+    }
     chats = [];
     activeId = explicitNew ? null : localStorage.getItem(scopedStorageKey(activeChatKey));
     loadChats();
@@ -5294,13 +5432,20 @@ async function rebuildMemoryFromAllChats({ silent = false } = {}) {
             body: JSON.stringify({ currentMemory })
         });
         const data = res.ok ? await res.json() : null;
-        if (data && typeof data.memory === "string" && data.memory.trim()) {
-            const nextMemory = data.memory.trim();
+        if (data && typeof data.memory === "string") {
+            const nextMemory = normalizeMemoryValue(data.memory);
             localStorage.setItem(scopedStorageKey(memoryKey), nextMemory);
             localStorage.setItem(scopedStorageKey("forma-ai-memory-all-synced"), "1");
             if (inputEl) inputEl.value = nextMemory;
+            if (nextMemory && !window.formaUser?.isGuest) {
+                fetch("/api/memory/save", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ memory: nextMemory })
+                }).catch(() => {});
+            }
             window.dispatchEvent(new CustomEvent("forma:memory-updated", { detail: { memory: nextMemory } }));
-            if (!silent) showToast(`Память собрана из всех диалогов (${data.totalChats || chats.length}).`);
+            if (!silent) showToast(nextMemory ? `Память собрана из всех диалогов (${data.totalChats || chats.length}).` : "Личных фактов в диалогах пока нет.");
         } else if (!silent) {
             showToast("Не удалось обновить память из диалогов.");
         }
@@ -5319,7 +5464,7 @@ window.addEventListener("forma:open-memory", () => {
         window.dispatchEvent(new CustomEvent("forma:require-account"));
         return;
     }
-    document.getElementById("memoryInput").value = localStorage.getItem(scopedStorageKey(memoryKey)) || "";
+    document.getElementById("memoryInput").value = normalizeMemoryValue(localStorage.getItem(scopedStorageKey(memoryKey)) || window.formaUser?.preferences?.memory || "");
     document.getElementById("memoryDialog").showModal();
     if (chats.length > 0 && !localStorage.getItem(scopedStorageKey("forma-ai-memory-all-synced"))) {
         rebuildMemoryFromAllChats({ silent: true });
@@ -5334,7 +5479,16 @@ document.getElementById("memoryDialog").addEventListener("click", (event) => {
 });
 document.getElementById("memoryForm").addEventListener("submit", (event) => {
     event.preventDefault();
-    localStorage.setItem(scopedStorageKey(memoryKey), document.getElementById("memoryInput").value.trim());
+    const cleanMem = normalizeMemoryValue(document.getElementById("memoryInput").value);
+    localStorage.setItem(scopedStorageKey(memoryKey), cleanMem);
+    window.dispatchEvent(new CustomEvent("forma:memory-updated", { detail: { memory: cleanMem } }));
+    if (window.formaUser && !window.formaUser.isGuest) {
+        fetch("/api/memory/save", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ memory: cleanMem })
+        }).catch(() => {});
+    }
     document.getElementById("memoryDialog").close();
 });
 document.getElementById("renameForm").addEventListener("submit", async (event) => {

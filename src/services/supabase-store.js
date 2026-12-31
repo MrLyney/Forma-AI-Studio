@@ -183,12 +183,15 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
         },
 
         async issueVerificationCode(email, purpose, code) {
-            const target = `${purpose}:${String(email || "").trim().toLowerCase()}`;
+            const normalizedEmail = String(email || "").trim().toLowerCase();
+            const dbPurpose = purpose.startsWith("login-") ? "login" : purpose;
+            const target = `${dbPurpose}:${normalizedEmail}`;
+            const codeHash = hashToken(purpose.startsWith("login-") ? `${purpose}:${code}` : code);
             const now = Date.now();
             await sb.from("forma_codes").delete().eq("target", target);
             const { error } = await sb.from("forma_codes").insert({
                 target,
-                code_hash: hashToken(code),
+                code_hash: codeHash,
                 attempts: 0,
                 expires_ms: now + 10 * 60_000,
                 created_at: new Date(now).toISOString()
@@ -197,7 +200,9 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
         },
 
         async verifyEmailCode(email, purpose, cleanCode) {
-            const target = `${purpose}:${String(email || "").trim().toLowerCase()}`;
+            const normalizedEmail = String(email || "").trim().toLowerCase();
+            const dbPurpose = purpose.startsWith("login-") ? "login" : purpose;
+            const target = `${dbPurpose}:${normalizedEmail}`;
             const { data: row } = await sb.from("forma_codes")
                 .select("*")
                 .eq("target", target)
@@ -210,7 +215,7 @@ export function createSupabaseStore({ url, secretKey, sessionDurationMs }) {
                 await sb.from("forma_codes").delete().eq("target", target);
                 return { ok: false, error: "Превышено число попыток. Запросите новый код." };
             }
-            const providedHash = Buffer.from(hashToken(cleanCode), "hex");
+            const providedHash = Buffer.from(hashToken(purpose.startsWith("login-") ? `${purpose}:${cleanCode}` : cleanCode), "hex");
             const expectedHash = Buffer.from(String(row.code_hash || ""), "hex");
             if (providedHash.length !== expectedHash.length || !timingSafeEqual(providedHash, expectedHash)) {
                 await sb.from("forma_codes").update({ attempts: (row.attempts || 0) + 1 }).eq("target", target);

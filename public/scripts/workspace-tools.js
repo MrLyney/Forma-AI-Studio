@@ -2,6 +2,56 @@
 (() => {
     const BUILTIN_SLASH_COMMANDS = [
         {
+            slash: "undo",
+            action: true,
+            titles: { ru: "Откатить последний запрос и ответ", uk: "Відкотити останній запит і відповідь", en: "Undo last message & reply" }
+        },
+        {
+            slash: "redo",
+            action: true,
+            titles: { ru: "Вернуть отменённое сообщение", uk: "Повернути скасоване повідомлення", en: "Redo undone message" }
+        },
+        {
+            slash: "retry",
+            action: true,
+            titles: { ru: "Перегенерировать последний ответ", uk: "Перегенерувати останню відповідь", en: "Retry last response" }
+        },
+        {
+            slash: "clear",
+            action: true,
+            titles: { ru: "Очистить текущий чат", uk: "Очистити поточний чат", en: "Clear current chat" }
+        },
+        {
+            slash: "copy",
+            action: true,
+            titles: { ru: "Копировать последний ответ", uk: "Копіювати останню відповідь", en: "Copy last reply" }
+        },
+        {
+            slash: "pin",
+            action: true,
+            titles: { ru: "Закрепить / открепить чат", uk: "Закріпити / відкріпити чат", en: "Pin / unpin chat" }
+        },
+        {
+            slash: "export",
+            action: true,
+            titles: { ru: "Скачать чат (.md)", uk: "Завантажити чат (.md)", en: "Export chat (.md)" }
+        },
+        {
+            slash: "memory",
+            action: true,
+            titles: { ru: "Открыть память Forma", uk: "Відкрити пам’ять Forma", en: "Open Forma memory" }
+        },
+        {
+            slash: "new",
+            action: true,
+            titles: { ru: "Новый диалог", uk: "Новий діалог", en: "New chat" }
+        },
+        {
+            slash: "help",
+            action: true,
+            titles: { ru: "Список всех команд", uk: "Список усіх команд", en: "List all commands" }
+        },
+        {
             slash: "review",
             titles: { ru: "Код-ревью", uk: "Код-рев’ю", en: "Code review" },
             prompts: {
@@ -100,8 +150,9 @@
         const lang = typeof window.formaGetLang === "function" ? window.formaGetLang() : "ru";
         const localizedBuiltins = BUILTIN_SLASH_COMMANDS.map((c) => ({
             slash: c.slash,
+            action: c.action === true,
             title: c.titles[lang] || c.titles.ru,
-            prompt: c.prompts[lang] || c.prompts.ru
+            prompt: c.prompts ? (c.prompts[lang] || c.prompts.ru) : ""
         }));
         const custom = window.formaUser?.preferences?.savedPrompts || [];
         return [...custom, ...localizedBuiltins];
@@ -114,8 +165,15 @@
 
     function applySlashCommand(cmd) {
         if (!messageInput || !cmd) return;
-        messageInput.value = cmd.prompt;
         closeSlashMenu();
+        if (cmd.action) {
+            messageInput.value = "";
+            messageInput.dispatchEvent(new Event("input"));
+            messageInput.focus();
+            window.dispatchEvent(new CustomEvent("forma:slash-action", { detail: { slash: cmd.slash } }));
+            return;
+        }
+        messageInput.value = cmd.prompt;
         messageInput.dispatchEvent(new Event("input"));
         messageInput.focus();
         messageInput.setSelectionRange?.(cmd.prompt.length, cmd.prompt.length);

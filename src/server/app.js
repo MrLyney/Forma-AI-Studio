@@ -1823,15 +1823,49 @@ app.get("/uploads/:filename", requireChatAccess, (req, res) => {
     });
 });
 
+function sanitizeMemoryText(raw) {
+    const text = typeof raw === "string" ? raw.trim().slice(0, 12000) : "";
+    if (!text || /^\*?\(\s*(?:пусто|empty|none|нет)\s*\)\*?$/iu.test(text)) return "";
+    return text;
+}
+
+async function saveUserMemoryToAccount(user, memoryText) {
+    if (!user || user.isGuest) return "";
+    const clean = sanitizeMemoryText(memoryText);
+    const prefs = { ...(user.preferences || {}), memory: clean };
+    if (supabaseStore) {
+        await supabaseStore.updateUserPreferences(user.id, prefs);
+    } else if (authDatabase) {
+        authDatabase.prepare("UPDATE users SET preferences = ? WHERE id = ?").run(JSON.stringify(prefs), user.id);
+    }
+    user.preferences = prefs;
+    return clean;
+}
+
+app.post("/api/memory/save", requireAuth, async (req, res) => {
+    if (req.user.isGuest) return res.status(403).json({ error: "Память аккаунта доступна после входа." });
+    try {
+        const saved = await saveUserMemoryToAccount(req.user, req.body?.memory || "");
+        res.json({ memory: saved });
+    } catch (error) {
+        console.error("Memory save failed:", error.message);
+        res.status(500).json({ error: "Не удалось сохранить память аккаунта." });
+    }
+});
+
 app.post("/api/memory/synthesize", requireAuth, aiRateLimit, async (req, res) => {
-    if (!llmService.isConfigured()) return res.json({ memory: req.body?.currentMemory || "", changed: false });
-    const currentMemory = typeof req.body?.currentMemory === "string" ? req.body.currentMemory.trim().slice(0, 12000) : "";
+    if (!llmService.isConfigured()) return res.json({ memory: sanitizeMemoryText(req.body?.currentMemory), changed: false });
+    const currentMemory = sanitizeMemoryText(req.body?.currentMemory);
     const userMessage = typeof req.body?.userMessage === "string" ? req.body.userMessage.trim().slice(0, 4000) : "";
     const assistantReply = typeof req.body?.assistantReply === "string" ? req.body.assistantReply.trim().slice(0, 2000) : "";
     if (!userMessage) return res.json({ memory: currentMemory, changed: false });
 
     const synthesized = await llmService.synthesizeUserMemory({ currentMemory, userMessage, assistantReply });
-    return res.json(synthesized);
+    const cleanMemory = sanitizeMemoryText(synthesized?.memory);
+    if (synthesized?.changed && !req.user.isGuest) {
+        await saveUserMemoryToAccount(req.user, cleanMemory).catch(() => {});
+    }
+    return res.json({ ...synthesized, memory: cleanMemory });
 });
 
 app.post("/api/memory/rebuild", requireAuth, aiRateLimit, async (req, res) => {
@@ -2703,6 +2737,29 @@ function applyStopToChatMessages(chat, { message = "", partialText = "", continu
 }
 
 const activeServerJobs = new Map();
+
+app.post("/api/chats/:id/messages/replace", async (req, res) => {
+    const chatId = req.params.id;
+    if (!UUID_PATTERN.test(chatId)) return res.status(400).json({ error: "Некорректный идентификатор диалога." });
+    if (!Array.isArray(req.body?.messages)) return res.status(400).json({ error: "Некорректный список сообщений." });
+    const sanitizedMessages = req.body.messages
+        .filter((m) => m && ["user", "assistant"].includes(m.role) && typeof m.text === "string")
+        .slice(-500);
+    try {
+        const updatedChat = await updateChats(req.user.id, (chats) => {
+            const chat = chats.find((item) => item.id === chatId);
+            if (!chat) return null;
+            chat.messages = sanitizedMessages;
+            chat.updatedAt = Date.now();
+            return chat;
+        });
+        if (!updatedChat) return res.status(404).json({ error: "Диалог не найден." });
+        res.json({ chat: updatedChat });
+    } catch (error) {
+        console.error("Chat messages replace failed:", error.message);
+        res.status(500).json({ error: "Не удалось обновить сообщения диалога." });
+    }
+});
 
 app.post("/api/chats/:id/stop", async (req, res) => {
     const chatId = req.params.id;
@@ -5483,9 +5540,9 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/accounts.js?v=267" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=255" defer></script>
+<script src="/static/scripts/gemini-client.js?v=256" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=252" defer></script>
-<script src="/static/scripts/workspace-tools.js?v=250" defer></script>
+<script src="/static/scripts/workspace-tools.js?v=251" defer></script>
 <script src="/static/scripts/ui-controls.js?v=251" defer></script>
 <script src="/static/scripts/v2-workspace.js?v=250" defer></script>
 <script src="/static/scripts/interface-effects.js?v=250" defer></script>
