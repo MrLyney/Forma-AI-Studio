@@ -167,7 +167,23 @@ export function createLlmService({
     const catalog = fixedModels?.map(id => ({id, name:id, verified:false}));
 
     async function generate({model, contents, config}) {
-        if (!adapter) return ai.models.generateContent({model,contents,config});
+        if (!adapter) {
+            try {
+                return await ai.models.generateContent({model, contents, config});
+            } catch (err) {
+                const msg = String(err?.message || "");
+                const fallbackCandidates = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", defaultModel]
+                    .filter((m, idx, arr) => m && m !== model && arr.indexOf(m) === idx);
+                if (fallbackCandidates.length && /404|429|503|NOT_FOUND|RESOURCE_EXHAUSTED|UNAVAILABLE|tool|search|not supported/i.test(msg)) {
+                    for (const altModel of fallbackCandidates) {
+                        try {
+                            return await ai.models.generateContent({model: altModel, contents, config});
+                        } catch {}
+                    }
+                }
+                throw err;
+            }
+        }
         const source = await adapter.stream({model, contents:[{role:"user",parts:[{text:contents}]}],
             temperature:config.temperature, maxOutputTokens:config.maxOutputTokens});
         let text = "";

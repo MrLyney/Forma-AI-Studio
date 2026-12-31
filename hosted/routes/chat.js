@@ -716,6 +716,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 signals.follow=true;
                 requestSystemPrompt+="\nThe current request asks for a list. Retain the subject and requested formatting in the prior user turn. If exhaustive coverage is impossible, give a useful non-exhaustive selection and state the coverage limit once.";
             }
+            const lastAssistantText = String([...historySlice].reverse().find((m) => m.role === "assistant")?.text || "");
+            const lastWasSearchFailure = /поисковый сервис временно недоступен|не удалось проверить|timed out|search service is unavailable/iu.test(lastAssistantText);
+            const isMetaAboutSearchError = lastWasSearchFailure && /(?:почему|чому|why)\s+(?:он\s+)?(?:тебе\s+)?не\s*доступ|почему\s+не\s+(?:работает|ищет)|в\s+плане\s+почему|^(?:почему|чому|why)\??$/iu.test(originalUserMessage.trim());
+            if (isMetaAboutSearchError) {
+                searchRequest = false;
+            }
             const userHistory=historySlice.filter(m=>!m.styleControl && m.role==="user");
             const generalSearch=!hasImages && searchRequest && !isContinuation && !weatherResult?.source && !explicitUrls.length
                 && !shoppingSearch && !visualSearch
@@ -755,7 +761,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     searchRequest=false;
                     requestSystemPrompt=contextualSystemPrompt+"\n"+requestPolicy(originalUserMessage)+
                         "\nThe web lookup was inconclusive. Provide only widely established examples, state once that the list is partial, and retain the user's requested format. No citations, claims of recency, exhaustiveness or exact totals.";
-                }else if(!checked)checked=noEvidence(originalUserMessage,responseLanguage,opts.status);
+                }
             }
             let researchResult = { sources: [], images: [], claims: [], contextText: "", mode: "quick", verification: null };
             if (!checked && searchRequest && !isContinuation) {
@@ -789,6 +795,11 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 for (const img of researchResult.images || []) {
                     if (!groundedResults.images.some((x) => x.url === img.url)) groundedResults.images.push(img);
                 }
+                if (generalSearch && !researchResult.sources?.length && !researchResult.contextText) {
+                    checked = noEvidence(originalUserMessage, responseLanguage, opts.status);
+                }
+            } else if (!checked && generalSearch) {
+                checked = noEvidence(originalUserMessage, responseLanguage, opts.status);
             }
 
             if(checked){
