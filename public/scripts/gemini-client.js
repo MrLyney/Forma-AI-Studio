@@ -1034,7 +1034,12 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
             img.remove();
             return;
         }
-        const alt = (img.getAttribute("alt") || "").trim();
+        const rawAlt = (img.getAttribute("alt") || "").trim();
+        const prefixSize = /^(mini|hero|large)\s*:\s*/i.exec(rawAlt);
+        const suffixSize = /\s*\|\s*(mini|hero|large)$/i.exec(rawAlt);
+        const imageSize = (prefixSize?.[1] || suffixSize?.[1] || "").toLowerCase();
+        const alt = rawAlt.replace(/^(?:mini|hero|large)\s*:\s*/i, "").replace(/\s*\|\s*(?:mini|hero|large)$/i, "").trim();
+        if (alt !== rawAlt) img.setAttribute("alt", alt);
         const figCtx = {
             sources,
             images,
@@ -1047,6 +1052,12 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
             img.replaceWith(reused);
         } else {
             buildInlineFigure(img, safeSrc, figCtx);
+        }
+        const figEl = reused || img.closest(".inline-response-figure");
+        if (figEl && imageSize) {
+            figEl.dataset.imageSize = imageSize;
+            figEl.classList.toggle("is-hero", imageSize === "hero" || imageSize === "large");
+            figEl.classList.toggle("is-mini", imageSize === "mini");
         }
     });
 
@@ -1340,24 +1351,30 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         anchor.rel = "noopener noreferrer";
         anchor.classList.add("message-link");
     });
-    root.querySelectorAll("li").forEach((li) => {
-        const media = li.querySelector(":scope > .inline-response-figure, :scope > p > .inline-response-figure, :scope > img, :scope > p > img");
+    root.querySelectorAll("li, p").forEach((container) => {
+        const media = container.querySelector(":scope > .inline-response-figure, :scope > p > .inline-response-figure, :scope > img, :scope > p > img");
         if (!media) return;
         const fig = media.closest(".inline-response-figure") || media;
-        li.classList.add("entity-mini-row");
+        const sizeHint = fig.dataset?.imageSize || "";
+        if (sizeHint === "hero" || sizeHint === "large") return;
+        if (container.tagName === "P" && sizeHint !== "mini") return;
+        const clone = container.cloneNode(true);
+        clone.querySelectorAll(".inline-response-figure, img").forEach((n) => n.remove());
+        if (container.tagName === "P" && !clone.textContent.trim()) return;
+        container.classList.add("entity-mini-row");
         fig.classList.add("entity-mini-thumb");
-        if (fig.parentElement && fig.parentElement !== li) {
-            li.insertBefore(fig, li.firstChild);
-        } else if (fig !== li.firstChild) {
-            li.insertBefore(fig, li.firstChild);
+        if (fig.parentElement && fig.parentElement !== container) {
+            container.insertBefore(fig, container.firstChild);
+        } else if (fig !== container.firstChild) {
+            container.insertBefore(fig, container.firstChild);
         }
-        if (!li.querySelector(":scope > .entity-mini-body")) {
+        if (!container.querySelector(":scope > .entity-mini-body")) {
             const bodyWrap = document.createElement("div");
             bodyWrap.className = "entity-mini-body";
             while (fig.nextSibling) {
                 bodyWrap.appendChild(fig.nextSibling);
             }
-            li.appendChild(bodyWrap);
+            container.appendChild(bodyWrap);
         }
     });
     linkifyPlainUrlsAndCitations(root, sources, {
