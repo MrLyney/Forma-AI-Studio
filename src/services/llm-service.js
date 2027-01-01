@@ -504,16 +504,19 @@ export function createLlmService({
         const hasRichOrMultiFiles = hasFiles && (attachments.length > 1 || attachments.some((a) => a.kind === "pdf" || a.kind === "image" || (a.text && a.text.length > 3500)));
         const isComplexEngineering = /(?:\b(?:architect|architecture|algorithm|optimize|refactor|benchmark|security|concurrency|async|sql|regex|compiler|proof|theorem|debug|stack\s*trace)\b|архитектур|оптимиз|рефактор|алгоритм|доказательств|уязвимост|многопоточ|база\s+данных|спроектируй|подробн\p{L}*\s+разб|пошагов\p{L}*\s+план)/iu.test(text);
         const isCodeTask = /```|<[a-z][\s\S]*>|(?:\b(?:function|class|const|let|import|def|SELECT|CREATE|public|int\s+main|html|css|canvas|svg|component|modal|animation|responsive|widget)\b|код|скрипт|программ|в[её]рст|анимац|канвас|интерфейс|кнопк|форм|таблиц|график|api\b|express|react|python|c\+\+|rust|java|typescript|sql)/iu.test(text);
-        const isSimple = !hasFiles && !searchRequest && text.length <= 55 && !isComplexEngineering && !isCodeTask && !shoppingSearch;
+        const isSimple = !hasFiles && !searchRequest && text.length <= 140 && !isComplexEngineering && !isCodeTask && !shoppingSearch;
 
         let tier = "medium";
         let reason = "Сбалансированный режим";
-        if (isSimple && /^(?:привет|здравствуй|хай|hello|hi|ок|понятно|спасибо|как дела|кто ты|что умеешь|переведи|сколько будет)/iu.test(text)) {
+        if (isSimple && (text.length <= 65 || /^(?:привет|здравствуй|хай|hello|hi|ок|понятно|спасибо|как дела|кто ты|что умеешь|переведи|сколько будет|что такое|кто такой|объясни\s+(?:кратко|простыми)|how are you|what is)/iu.test(text))) {
             tier = "eco";
             reason = "Быстрый ответ без лишних затрат";
         } else if (isSimple) {
             tier = "low";
-            reason = "Лёгкий запрос — экономное обдумывание";
+            reason = "Лёгкий запрос — быстрое обдумывание";
+        } else if (isCodeTask && !hasFiles && !searchRequest && !isComplexEngineering && text.length <= 110) {
+            tier = "low";
+            reason = "Быстрая задача по коду";
         } else if (searchRequest && !isComplexEngineering && !hasRichOrMultiFiles) {
             tier = "medium";
             reason = "Веб-поиск и точный синтез по источникам";
@@ -635,9 +638,10 @@ export function createLlmService({
         }), { signal });
     }
 
-    async function decideSearchNeed(message, recentHistory = [], { hasImages = false } = {}) {
+    async function decideSearchNeed(message, recentHistory = [], { hasImages = false, timeoutMs = 1800 } = {}) {
         if (!ai) return null;
         try {
+            const abortSignal = composeAbortSignal(null, timeoutMs);
             const historySnippet = Array.isArray(recentHistory) && recentHistory.length
                 ? recentHistory.slice(-4).map((m) => `${m.role === "assistant" ? "AI" : "User"}: ${String(m.text || "").slice(0, 140)}`).join("\n")
                 : "";
@@ -649,8 +653,8 @@ export function createLlmService({
 Также оцени depth: "quick" | "extended" | "deep".
 ${historySnippet ? `Контекст:\n${historySnippet}\n` : ""}Запрос: "${String(message || "").slice(0, 300)}"
 Ответь строго JSON объектом: {"shouldSearch":true/false,"depth":"quick|extended|deep","reason":"кратко"}`,
-                config: { temperature: 0, maxOutputTokens: 96, responseMimeType: "application/json" }
-            }));
+                config: { temperature: 0, maxOutputTokens: 96, responseMimeType: "application/json", ...(abortSignal ? { abortSignal } : {}) }
+            }), { signal: abortSignal });
             const parsed = JSON.parse(String(response?.text || "{}").trim());
             return {
                 shouldSearch: Boolean(parsed.shouldSearch),

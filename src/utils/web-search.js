@@ -85,13 +85,18 @@ export async function analyzeSearchNeed(message, { webSearchMode = "auto", llmSe
     if (extendedTopicSignal) {
         return { shouldSearch: true, reason: "extended_research_signal", mode: "auto" };
     }
-    // Check casual/code exclusions before invoking LLM router
-    if (text.length <= 40 && !/\?/.test(text) && !hasImages) {
-        return { shouldSearch: false, reason: "short_conversational", mode: "auto" };
+    // Fast-path skip LLM search router for clearly conversational, short Q&A, math, translation, or coding queries
+    const obviousNonSearchSignal = /^(?:привет|здравствуй|хай|hello|hi|ок|хорошо|понятно|спасибо|благодарю|как\s+дела|кто\s+ты|что\s+ты\s+умеешь|переведи|сколько\s+будет|посчитай|вычисли|напиши\s+(?:код|скрипт|функц|класс|программ|стих|текст|письмо|сообщен|пример)|сделай\s+(?:код|скрипт|функц|кнопк|форм|игр|таймер|будильник|компонент|страниц)|исправь\s+(?:код|ошибк|баг)|объясни|что\s+такое|как\s+работает|в\s+ч[её]м\s+разница|зачем\s+нуж)/iu.test(text)
+        || (/\b(?:html|css|javascript|typescript|python|rust|java|c\+\+|react|sql|regex)\b/i.test(text) && !/\b(?:latest|release|version|новая\s+версия|последняя\s+версия|документац|changelog)\b/iu.test(text));
+    if (!hasImages && ((text.length <= 65 && !/https?:\/\//i.test(text)) || (text.length <= 180 && obviousNonSearchSignal))) {
+        return { shouldSearch: false, reason: "fast_no_search", mode: "auto" };
     }
     if (llmService?.decideSearchNeed) {
         try {
-            const decision = await llmService.decideSearchNeed(text, recentHistory, { hasImages });
+            const decision = await Promise.race([
+                llmService.decideSearchNeed(text, recentHistory, { hasImages }),
+                new Promise((resolve) => setTimeout(() => resolve(null), 1800))
+            ]);
             if (typeof decision?.shouldSearch === "boolean") {
                 return {
                     shouldSearch: decision.shouldSearch,

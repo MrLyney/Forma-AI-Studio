@@ -3367,48 +3367,51 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         let title = currentChat.title;
         let userMessagePersisted = false;
         let earlyUploadedImageUrls = new Map();
+        let earlyPersistPromise = Promise.resolve();
         if (!isIncognito && !isContinuation && !isRegenerate) {
-            try {
-                earlyUploadedImageUrls = await persistUploadedImages(attachments);
-                const earlyTitle = isFirstMessage && currentChat.title === "Новый диалог"
-                    ? subjectTitle(message || attachments.map((attachment) => attachment.name).join(", "))
-                    : currentChat.title;
-                const earlyStoredAttachments = attachments.map((attachment) => ({
-                    attachedAt: Date.now(),
-                    size: attachment.size,
-                    mimeType: attachment.mimeType,
-                    name: attachment.name,
-                    kind: attachment.kind,
-                    ...(earlyUploadedImageUrls.has(attachment) ? { url: earlyUploadedImageUrls.get(attachment) } : {}),
-                    ...(attachment.previewData && !earlyUploadedImageUrls.has(attachment) ? { previewData: attachment.previewData } : {}),
-                    ...(attachment.kind === "code" || attachment.kind === "pdf"
-                        ? {
-                            language: attachment.language || attachment.name.split(".").at(-1),
-                            text: attachment.text
+            earlyPersistPromise = (async () => {
+                try {
+                    earlyUploadedImageUrls = await persistUploadedImages(attachments);
+                    const earlyTitle = isFirstMessage && currentChat.title === "Новый диалог"
+                        ? subjectTitle(message || attachments.map((attachment) => attachment.name).join(", "))
+                        : currentChat.title;
+                    const earlyStoredAttachments = attachments.map((attachment) => ({
+                        attachedAt: Date.now(),
+                        size: attachment.size,
+                        mimeType: attachment.mimeType,
+                        name: attachment.name,
+                        kind: attachment.kind,
+                        ...(earlyUploadedImageUrls.has(attachment) ? { url: earlyUploadedImageUrls.get(attachment) } : {}),
+                        ...(attachment.previewData && !earlyUploadedImageUrls.has(attachment) ? { previewData: attachment.previewData } : {}),
+                        ...(attachment.kind === "code" || attachment.kind === "pdf"
+                            ? {
+                                language: attachment.language || attachment.name.split(".").at(-1),
+                                text: attachment.text
+                            }
+                            : {})
+                    }));
+                    await updateChats(req.user.id, (chats) => {
+                        let chat = chats.find((item) => item.id === chatId);
+                        if (!chat) {
+                            chat = { id: chatId, title: earlyTitle || "Новый диалог", messages: [], createdAt: Date.now(), updatedAt: Date.now() };
+                            chats.unshift(chat);
                         }
-                        : {})
-                }));
-                await updateChats(req.user.id, (chats) => {
-                    let chat = chats.find((item) => item.id === chatId);
-                    if (!chat) {
-                        chat = { id: chatId, title: earlyTitle || "Новый диалог", messages: [], createdAt: Date.now(), updatedAt: Date.now() };
-                        chats.unshift(chat);
-                    }
-                    if (isFirstMessage) chat.title = earlyTitle;
-                    chat.messages.push({
-                        role: "user",
-                        text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
-                        attachments: earlyStoredAttachments,
-                        ...(voiceInput ? { voiceInput: true } : {})
+                        if (isFirstMessage) chat.title = earlyTitle;
+                        chat.messages.push({
+                            role: "user",
+                            text: message || `Проанализируй прикреплённые файлы: ${attachments.map((attachment) => attachment.name).join(", ")}`,
+                            attachments: earlyStoredAttachments,
+                            ...(voiceInput ? { voiceInput: true } : {})
+                        });
+                        chat.updatedAt = Date.now();
+                        return chat;
                     });
-                    chat.updatedAt = Date.now();
-                    return chat;
-                });
-                title = earlyTitle;
-                userMessagePersisted = true;
-            } catch (earlyPersistErr) {
-                console.error("Early user message persist failed:", earlyPersistErr?.message || earlyPersistErr);
-            }
+                    title = earlyTitle;
+                    userMessagePersisted = true;
+                } catch (earlyPersistErr) {
+                    console.error("Early user message persist failed:", earlyPersistErr?.message || earlyPersistErr);
+                }
+            })();
         }
         if (llmService.isConfigured()) {
             res.status(200);
@@ -3968,7 +3971,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && llmService.generateParallelHypotheses
                 && llmService.getKeyPoolSize() >= 2
                 && (["extra_high", "ultra"].includes(thinkingStrength) || (thinkingStrength === "high" && !searchRequest))
-                && (originalUserMessage.length >= 35 || /\b(?:архитект|алгоритм|сравни|оптимиз|рефактор|почему|плюсы\s+и\s+минусы|tradeoff|debug|баг)\b/iu.test(originalUserMessage));
+                && (originalUserMessage.length >= 120 || (originalUserMessage.length >= 50 && /\b(?:архитект|алгоритм|сравни|оптимиз|рефактор|плюсы\s+и\s+минусы|tradeoff|debug|баг)\b/iu.test(originalUserMessage)));
             if (shouldUseParallelBranches && !isJobAborted()) {
                 const parallelBrief = await Promise.race([
                     llmService.generateParallelHypotheses({
@@ -4412,6 +4415,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 && !hasImages
                 && !isRecallQuery
                 && finishReason !== "MAX_TOKENS"
+                && (searchRequest || hasImages || attachments.length > 0 || originalUserMessage.length >= 100)
                 && reply.length >= 320
                 && ["high", "extra_high", "ultra"].includes(thinkingStrength)
                 && Boolean(llmService.critiqueAndReviseDraft);
@@ -4531,6 +4535,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 return res.end();
             }
 
+            await earlyPersistPromise;
             const uploadedImageUrls = earlyUploadedImageUrls.size ? earlyUploadedImageUrls : await persistUploadedImages(attachments);
 
         const updatedChat = await updateChats(req.user.id, (chats) => {
@@ -4688,6 +4693,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             return res.json({ mode, incognito: true, model: llmService.isConfigured() ? requestModel : null, reply, chat: null });
         }
 
+        await earlyPersistPromise;
         const updatedChat = await updateChats(req.user.id, (chats) => {
             const chat = chats.find((item) => item.id === chatId);
             if (!chat) return null;
