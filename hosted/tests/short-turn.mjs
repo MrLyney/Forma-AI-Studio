@@ -53,6 +53,10 @@ try{
     for(const text of ["Привет, что нового?","Цена биткоина сегодня","Какой сейчас курс доллара?","Что такое кэш? Найди источники","Как лечить аллергию?","Сравни Rust и Oxide"]){
         assert(!socialReply(text));assert(!directTask(text));
     }
+    const beforeMath=generates;
+    service.runAgentToolLoop=async()=>{throw Error("Unexpected math tool for an exact calculation")};
+    assert.equal((await run("Сколько будет 15% от 1299?")).reply,"194,85");
+    assert.equal(generates,beforeMath);
     // Conflict with another tab: never overwrite the other tab's write.
     let gets=0,writes=0;
     globalThis.fetch=async(url,opts)=>{

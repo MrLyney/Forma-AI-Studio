@@ -63,7 +63,7 @@ export function exportSource(s){
 const unusable=/captcha|access denied|just a moment|page not found|enable javascript|error 404|robot check|sign in to continue|verify you are human|checking your browser|страница не найдена/i;
 function readCandidate(src,opts){
     return opts.browser.openUrl(src.url,{query:[opts.subject?.english,opts.query].filter(Boolean).join(" ").slice(0,450),
-        maxExcerptChars:3900,useCache:!opts.current&&!opts.signals.correction});
+        maxExcerptChars:3900,useCache:!opts.current&&!opts.signals.correction&&!opts.correctionHint});
 }
 export async function hydrateEvidence(list,opts){
     const {signal,report,plan,current,browser}=opts;

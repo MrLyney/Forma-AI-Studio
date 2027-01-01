@@ -1,6 +1,14 @@
 // Search starting points, not a trust allowlist. Relevance and page evidence are
 // mandatory even for a recognized domain. Exact hosts or their subdomains only.
 const directories = [
+    [/кино|фильм|сериал|фільм|серіал|movie|filmography|imdb|tmdb/iu,"film and television",["imdb.com","themoviedb.org","afi.com","bfi.org.uk"],"Verify release territory, cut, season and credited role. Prefer distributor announcements."],
+    [/монитор|монітор|наушник|навушник|телевизор|headphones|displayport|oled/iu,"device testing",["rtings.com","tftcentral.co.uk","displayport.org"],"Match exact model, panel and revision. Distinguish measured performance from advertised specs."],
+    [/акци[ияй]|дивиденд|насдак|бирж|dividend|earnings|nasdaq|equities/iu,"securities",["sec.gov","nasdaq.com","nyse.com","investor.gov"],"Use filings and exchange records. Identify ticker, currency, session and quote delay."],
+    [/криптовалют|bitcoin|ethereum|биткоин|біткоїн/iu,"digital assets",["bitcoin.org","ethereum.org","coinbase.com","kraken.com"],"State currency, exchange and UTC observation time. Do not infer future prices."],
+    [/математик|интеграл|теорем|производн|calculus|integral|theorem/iu,"mathematics",["dlmf.nist.gov","ocw.mit.edu","mathworld.wolfram.com"],"Check assumptions and domain, distinguish the statement from examples."],
+    [/линукс|linux|ubuntu|debian|systemd|archlinux/iu,"Linux",["kernel.org","man7.org","ubuntu.com","debian.org","wiki.archlinux.org"],"Match distribution and version before giving commands."],
+    [/android|андроид|андроїд|macos|\bios\b|windows|виндовс/iu,"operating systems",["developer.android.com","support.google.com","support.apple.com","learn.microsoft.com","support.microsoft.com"],"Use vendor release notes matching OS and build."],
+    [/майнкрафт|minecraft|terraria|террария|террарія/iu,"sandbox games",["minecraft.net","minecraft.wiki","terraria.org","terraria.wiki.gg"],"Check platform, edition and mod status before stating mechanics."],
     [/\bgit\s+(?:fetch|pull|merge|diff|push|rebase|checkout|switch|restore|reset|log|status|branch|clone|commit|stash|worktree)\b/iu,"Git",["git-scm.com","docs.github.com","docs.gitlab.com"],"Prefer the manual for each command over landing pages. Separate downloading, inspecting and integrating changes. Mention configuration-dependent behavior."],
     [/\b(?:python|pip|venv|pypi)\b/iu,"Python",["docs.python.org","packaging.python.org","pypi.org"],"Check the Python version and distinguish standard library behavior from third-party packages."],
     [/\b(?:docker|compose.yaml|dockerfile)\b/iu,"Containers",["docs.docker.com","hub.docker.com"],"Check the specific product, command, version and operating system."],

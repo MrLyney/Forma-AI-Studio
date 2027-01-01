@@ -218,13 +218,19 @@ export function discoveryTerms(query,signals,items){
         if(subject&&subject.length<95)term=subject+" "+term;
     }
     const variants=[term.slice(0,160)];
+    const gameContext=[term,...signals.prior.slice(-2)].join(" ");
+    if(/дбд|dead by daylight|\bdbd\b/iu.test(gameContext)&&
+       /(?<!\p{L})(?:гул[ьяею]|гулем|ghoul|канеки|kaneki)(?!\p{L})/iu.test(gameContext)&&!/\bthe ghoul\b/iu.test(term)){
+        const aspect=/билд|перки|аддон|build|loadout/iu.test(gameContext)?" build perks add-ons":"";
+        variants.push("Dead by Daylight The Ghoul Ken Kaneki"+aspect);
+    }
     const names=term.match(/\b[A-Za-z][\w.+-]*(?:\s+[\d.]+)?\b/g);
     if(names&&/[а-яіїє]/iu.test(term)){
         const appendix=criteria.find(([pattern])=>pattern.test(query))?.[1];
         const translated=[...names,appendix].filter(Boolean).join(" ");
         if(translated.length>=3&&translated!==term)variants.push(translated);
     }
-    return variants;
+    return variants.slice(0,2);
 }
 export function supplemental(items,query=""){
     const catalog=new Map([

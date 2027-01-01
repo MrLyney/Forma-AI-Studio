@@ -3936,6 +3936,14 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                         }
                     });
 
+                    if(eventName==="verified_preview" && !continuation && activeId===chatId && !jobState.streamedReply &&
+                        typeof payload.reply==="string" && Array.isArray(payload.sources)){
+                        const preview=document.querySelector("#typing .live-response-preview");
+                        if(preview){
+                            preview.hidden=false;
+                            renderMarkdown(preview,payload.reply,{sources:payload.sources});
+                        }
+                    }
                     if (eventName === "sources" && Array.isArray(payload.sources)) {
                         jobState.sources = payload.sources;
                         if (activeId === chatId && jobState.streamedReply) {

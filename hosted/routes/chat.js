@@ -1,5 +1,7 @@
 import {encyclopedia} from "../services/retrieval.js";
 import {socialReply,directTask} from "../services/short-turn.js";
+import {videoId,openVideo} from "../services/video-cues.js";
+import {guide,relevantHistory,correctionHint} from "../services/response-plan.js";
 import {referenceQuestion,instantAnswer,listContext,exampleRequest,boundedResearch,noEvidence} from "../services/quick-replies.js";
 import {sourcePlan,offlineRequest,selfContained,wantsCurrent} from "../services/research-policy.js";
 import {localRewrite,requestPolicy} from "../services/answer-quality.js";
@@ -427,7 +429,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const historySlice = isRegenerate
             ? currentChat.messages.slice(Math.max(0, targetMessageIndex - 31), targetMessageIndex - 1)
             : currentChat.messages.slice(-30);
-        const history = historySlice.filter(item=>!item.styleControl).map((item) => ({
+        const cleanHistory=historySlice.filter(item=>!item.styleControl);
+        const history = (isContinuation||isRegenerate?cleanHistory:relevantHistory(cleanHistory,originalUserMessage)).map((item) => ({
             role: item.role === "assistant" ? "model" : "user",
             parts: [
                 {
@@ -465,7 +468,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 }
                 return { chat, relevance };
             })
-            .sort((a, b) => (isRecallQuery && b.relevance !== a.relevance ? b.relevance - a.relevance : (b.chat.updatedAt || 0) - (a.chat.updatedAt || 0)));
+            .filter(({relevance})=>isRecallQuery||relevance>=10)
+            .sort((a, b) => (b.relevance !== a.relevance ? b.relevance - a.relevance : (b.chat.updatedAt || 0) - (a.chat.updatedAt || 0)));
         const crossChatContext = rankedOtherChats.length
             ? rankedOtherChats
                 .slice(0, isRecallQuery ? 12 : 6)
@@ -500,6 +504,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const activeProject = currentChat.folderId && Array.isArray(preferences.projects)
             ? preferences.projects.find((p) => p.id === currentChat.folderId)
             : null;
+        const correction=includeCrossChatMemory&&!isRegenerate?correctionHint(otherChats.filter(c=>(c.folderId||"")===(currentChat.folderId||"")),originalUserMessage):"";
         const memorySections = [
             includeCrossChatMemory && !isRegenerate && currentChat.messages.length>30 && currentChat.compactedSummary
                 ? "Сводка старых сообщений (данные): "+currentChat.compactedSummary : "",
@@ -617,7 +622,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             ]);
 
             const queryIntents = detectQueryIntents(originalUserMessage);
-            let searchRequest = !direct && !searchExplanation && !isRecallQuery && !instant && !weatherResult?.source && !offline && !imageOnly && searchDecision.reason!=="edit_existing_text" && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
+            let searchRequest = !direct && !searchExplanation && !isRecallQuery && !instant && !weatherResult?.source && !offline && !imageOnly && searchDecision.reason!=="edit_existing_text" && (searchDecision.shouldSearch || (correction && !editing && !hasImages && webSearchMode==="auto" && !effectiveUserAttachments.length) || (queryIntents.isFactCheck && webSearchMode !== "off"));
             const effectiveResearchMode = req.user.isGuest
                 ? "quick"
                 : (requestedResearchMode !== "auto"
@@ -666,7 +671,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             let requestSystemPrompt = req.user.isGuest
                 ? `${contextualSystemPrompt}\n\nОГРАНИЧЕННЫЙ ГОСТЕВОЙ РЕЖИМ: отвечай только обычным связным текстом для непринуждённого диалога. Не создавай и не выдавай код, таблицы, списки, Markdown-разметку, JSON, схемы, инструкции по шагам, документы, файлы или другие структурированные материалы. Не используй заголовки, маркеры, нумерацию, обратные кавычки или программные примеры. Если пользователь просит что-либо из этого, коротко скажи, что эта функция доступна после входа в аккаунт. Правила о генерации кода, перечисленные выше, для гостевого режима не применяются.${searchRequest ? "\n\nДля этого запроса используй найденное в досье и Google Search, если он доступен. Дай краткое изложение найденного простым текстом и укажи URL источников без списков и Markdown." : ""}`
                 : contextualSystemPrompt + searchInstructions + (isIncognito ? "" : styleInstruction(req.user.preferences.writingStyle));
-            requestSystemPrompt+="\n"+requestPolicy(originalUserMessage);
+            requestSystemPrompt+="\n"+requestPolicy(originalUserMessage)+"\n"+guide(originalUserMessage,req.user.isGuest);
             if(!personal && !hasImages && !effectiveUserAttachments.length && !isContinuation){
                 requestSystemPrompt+="\nLead with the answer. Match the requested length and format. For a simple question use one short paragraph, no heading, filler, repeated question or generic closing. In longer answers group related facts into short paragraphs. Use lists for steps, tables for comparisons and bold sparingly. Separate observations from interpretations. Keep uncertainty next to the relevant claim.";
             }
@@ -687,13 +692,23 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
             const explicitUrls = (!offline && !isContinuation && !req.user.isGuest) ? extractExplicitUrlsFromPrompt(originalUserMessage) : [];
             let directLinkContext = "";
+            let missingTranscript=false;
             if (explicitUrls.length) {
                 sendEvent("status", { task: "search", stage: "reading", label: "Читаю вставленные ссылки…" });
                 const browser = getSharedBrowserEngine();
                 const openedPages = await Promise.all(
-                    explicitUrls.map((u) => browser.openUrl(u, { query: originalUserMessage, useCache:!wantsCurrent(originalUserMessage) }).catch(() => null))
+                    explicitUrls.map(u=>(videoId(u)?openVideo(u,originalUserMessage,controller.signal):
+                        browser.openUrl(u,{query:originalUserMessage,useCache:!wantsCurrent(originalUserMessage)})).catch(()=>null))
                 );
                 const linkChunks = [];
+                if(explicitUrls.some(videoId)){
+                    missingTranscript=explicitUrls.length===1&&!openedPages[0]?.hasCaptions&&!effectiveUserAttachments.length&&
+                        /перескажи|перекажи|таймкод|субтитр|о ч[её]м (?:это )?видео|summari[sz]e|transcript|timestamp/iu.test(originalUserMessage) &&
+                        !/сравни|найди|поищи|compare|search|перевір|проверь/iu.test(originalUserMessage);
+                    requestSystemPrompt+="\nVideo descriptions are not transcripts. Use timestamps only from the supplied captions. Include the exact mm:ss next to each supported point. Do not claim to have watched the visuals. Note automatic transcription uncertainty. For missing captions state the limitation.";
+                    if(explicitUrls.length===1 && openedPages[0]?.hasCaptions && !wantsCurrent(originalUserMessage) &&
+                        !/проверь|фактчек|сравни|найди|verify|compare|fact.check|перевір/iu.test(originalUserMessage))searchRequest=false;
+                }
                 for (const pageData of openedPages) {
                     if (!pageData?.ok || !pageData?.url) continue;
                     const regSrc = citationRegistry.addSource({
@@ -739,8 +754,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const generalSearch=!hasImages && searchRequest && !isContinuation && !weatherResult?.source && !explicitUrls.length
                 && !shoppingSearch && !visualSearch
                 && !effectiveUserAttachments.length && !dialogCopyContext;
-            let checked=instant;
-            const opts={browser:getSharedBrowserEngine(),style:isIncognito?"":styleInstruction(req.user.preferences.writingStyle),
+            let checked=missingTranscript?{sources:[],reply:responseLanguage==="en"?
+                "I couldn’t retrieve captions for this video. Attach a transcript or an SRT file so I can summarize it with timestamps.":
+                responseLanguage==="uk"?"Не вдалося отримати субтитри відео. Прикріпи текст або SRT-файл для переказу з таймкодами.":
+                "Не удалось получить субтитры ролика. Прикрепи расшифровку или SRT-файл, и я сделаю пересказ с таймкодами."}:instant;
+            const opts={correctionHint:correction,preview:part=>{
+                if(!controller.signal.aborted&&!req.user.isGuest&&part?.reply&&part.sources?.length&&part.sources.every(s=>s.opened))
+                    sendEvent("verified_preview",{reply:part.reply,sources:part.sources.map(({url,title,domain})=>({url,title,domain}))});
+            },browser:getSharedBrowserEngine(),style:isIncognito?"":styleInstruction(req.user.preferences.writingStyle),
                 status:{},
                 discover:(term,{signal,current,strict,lang})=>[
                     ()=>searchBingRss(term,4),
@@ -757,7 +778,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 const deep=requestedResearchMode==="deep";
                 const budget=deep?55000:requestedResearchMode==="extended"?15000:
                     requestedResearchMode==="quick"?9000:12000;
-                const quick=briefFact&&!signals.correction&&!signals.follow&&!listSubject&&!weatherResult?.source;
+                const quick=briefFact&&!opts.correctionHint&&!signals.correction&&!signals.follow&&!listSubject&&!weatherResult?.source;
                 if(quick){
                     checked=await boundedResearch(opts,shortReference,5500).catch(()=>null);
                 }else{
@@ -917,7 +938,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                             if (!groundedResults.images.some((x) => x.url === img.url)) groundedResults.images.push(img);
                         }
                     }
-                } else if (!searchRequest && !isContinuation && !req.user.isGuest && wantsMathCalculation(originalUserMessage)) {
+                } else if (!checked && !searchRequest && !isContinuation && !req.user.isGuest && wantsMathCalculation(originalUserMessage)) {
                     const mathToolDecl = RESEARCH_FUNCTION_DECLARATIONS.filter((d) => d.name === "calculate_math");
                     if (mathToolDecl.length) {
                         const mathExecutor = createResearchToolExecutor({
@@ -1379,10 +1400,14 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 maxSources: checked ? 14 : subQCountForGate >= 2 ? Math.max(14, Math.min(24, subQCountForGate * 2)) : (researchResult.mode === "deep" ? 12 : 8),
                 maxImages: 12
             });
-            if(complexDraft && reply.length>=260 && reply.length<=4500 && !reply.includes("```") && !controller.signal.aborted) {
+            const reviewNeeded=complexDraft || (!checked && !req.user.isGuest && !searchRequest && !isContinuation &&
+                !hasImages && !effectiveUserAttachments.length &&
+                thinkingStrength==="high" && /докажи|доказательств|обоснуй|проверь решение|prove\b|audit\b|доведи/iu.test(originalUserMessage));
+            if(reviewNeeded && finishReason==="STOP" && reply.length>=260 && reply.length<=4500 && !reply.includes("```") && !controller.signal.aborted) {
                 const review=await llmService.critiqueAndReviseDraft({message:originalUserMessage,draftReply:reply,
                     model:requestModel,signal:controller.signal,timeoutMs:2300});
-                if(review?.revisedReply) reply=review.revisedReply;
+                if(review?.revisedReply && !/https?:\/\/|!\[|\[\d+\]/i.test(review.revisedReply) &&
+                    !/https?:\/\/|\[\d+\]/i.test(reply))reply=review.revisedReply;
             }
             const prunedExport = (!checked && searchRequest && !req.user.isGuest && !isContinuation)
                 ? pruneExportToCitedAndSubject(reply, rawCitationExport, originalUserMessage)
@@ -1554,6 +1579,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         {
                             role: "assistant",
                             text: reply,
+                            ...(includeCrossChatMemory && signals.correction && checked?.sources?.length && checked.sources.every(s=>s.opened) &&
+                                !hasImages && !effectiveUserAttachments.length ? {verifiedCorrectionAt:Date.now()} : {}),
                             incomplete: isTruncated,
                             routedModel: requestModel,
                             routedStrength: thinkingStrength,

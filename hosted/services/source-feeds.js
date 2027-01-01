@@ -20,7 +20,7 @@ function lookup(url,title,fact,publishedAt="",record=null){
 function nodeRelease(q,now){
     const lts=/\blts\b|долгосрочн|довгостроков/iu.test(q);
     const major=q.match(/\bnode(?:\.js|js)?\s+v?(\d{1,2})(?:\.x)?(?![\d.])/i)?.[1];
-    return {url:"https://nodejs.org/dist/index.json",decode:data=>{
+    return {variant:[lts,major].join("-"),url:"https://nodejs.org/dist/index.json",decode:data=>{
         if(!Array.isArray(data))return;
         const release=data.filter(r=>semver.test(r?.version)&&validDay(r.date,now)&&
             (!lts||typeof r.lts==="string"&&r.lts)&&(!major||r.version.startsWith("v"+major+"."))).sort(byVersion)[0];
@@ -187,16 +187,35 @@ export function planFeeds(query,now=new Date()){
     return jobs.slice(0,3);
 }
 
-export async function readFeeds(query,{now=new Date(),signal,fetchImpl=fetch}={}){
+// Warm-worker cache. Only successfully decoded public registry records.
+// Avoid retaining prompts, headers, errors, partial responses or account data.
+const caches=new WeakMap();
+const ttl=host=>host==="bank.gov.ua"?30_000:host==="api.steampowered.com"?90_000:
+    ["api.crossref.org","openlibrary.org","eutils.ncbi.nlm.nih.gov"].includes(host)?3600_000:120_000;
+export async function readFeeds(query,{now=new Date(),signal,fetchImpl=fetch,refresh=false}={}){
+    let cache=caches.get(fetchImpl);
+    if(!cache){cache=new Map();caches.set(fetchImpl,cache);}
+    const bypass=refresh||/перепровер|проверь заново|без к[эе]ша|в эту минуту|прямо сейчас|перевір ще|right now|recheck|bypass cache/iu.test(query);
     const results=await Promise.allSettled(planFeeds(query,now).map(async job=>{
         const url=new URL(job.url);
         if(signal?.aborted||url.protocol!=="https:"||!providers.has(url.hostname))return;
+        const key=isoDay(now)+"|"+url.href+"|"+(job.variant||"");
+        const hit=cache.get(key);
+        const at=now.getTime();
+        if(!bypass&&hit&&at>=hit.at&&at-hit.at<ttl(url.hostname))return structuredClone(hit.data);
         const deadline=AbortSignal.timeout(4500);
         const res=await fetchImpl(url.href,{redirect:"error",headers:{Accept:"application/json"},
             signal:signal?AbortSignal.any([deadline,signal]):deadline,cache:"no-store"});
         if(!res.ok||signal?.aborted)return;
         const body=await readResponseBufferLimited(res,2000000);
-        return job.decode(JSON.parse(body.toString("utf8")));
+        const data=job.decode(JSON.parse(body.toString("utf8")));
+        if(signal?.aborted)return;
+        if(data&&(!Array.isArray(data)||data.length)&&JSON.stringify(data).length<16000&&!(cache.get(key)?.at>at)){
+            cache.delete(key);
+            if(cache.size>=96)cache.delete(cache.keys().next().value);
+            cache.set(key,{at,data:structuredClone(data)});
+        }
+        return data;
     }));
     return results.flatMap(x=>x.status==="fulfilled"&&x.value?x.value:[]);
 }

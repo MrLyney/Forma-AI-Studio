@@ -1,3 +1,4 @@
+import {captions} from "./services/video-cues.js";
 import {planFeeds} from "./services/source-feeds.js";
 import {wantsCurrent,offlineRequest,selfContained} from "./services/research-policy.js";
 import {localRewrite} from "./services/answer-quality.js";
@@ -1403,25 +1404,8 @@ export async function searchYouTubeVideos(query, limit = 5, originalMessage = ""
                     const shortDesc = pr?.videoDetails?.shortDescription || "";
                     const publishDate = normalizeIsoDate(pr?.microformat?.playerMicroformatRenderer?.publishDate || "");
                     if (publishDate) item.publishedAt = publishDate;
-                    let transcriptText = "";
-                    const tracks = pr?.captions?.playerCaptionsTracklistRenderer?.captionTracks;
-                    if (Array.isArray(tracks) && tracks.length) {
-                        const preferred = tracks.find((t) => /^ru/i.test(t.languageCode)) || tracks[0];
-                        if (preferred?.baseUrl) {
-                            try {
-                                const capResp = await fetch(preferred.baseUrl, { signal: watchCtrl.signal });
-                                if (capResp.ok) {
-                                    const capXml = await capResp.text();
-                                    transcriptText = [...capXml.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/gi)]
-                                        .map((m) => decodeHtmlEntities(m[1]))
-                                        .join(" ")
-                                        .replace(/\s+/g, " ")
-                                        .trim()
-                                        .slice(0, 3200);
-                                }
-                            } catch {}
-                        }
-                    }
+                    const transcriptText=await captions(pr?.captions?.playerCaptionsTracklistRenderer?.captionTracks,
+                        originalMessage||query,watchCtrl.signal);
                     if (shortDesc || publishDate || transcriptText) {
                         item.opened = true;
                         item.pageExcerpt = sanitizeUntrustedWebText([

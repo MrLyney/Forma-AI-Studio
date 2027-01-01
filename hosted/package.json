@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prebuild": "node tests/intelligence.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
     "build": "node build.js"
   },
   "dependencies": {
