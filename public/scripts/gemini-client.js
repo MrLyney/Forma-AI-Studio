@@ -902,7 +902,16 @@ function findClosingInlineDollar(src, start) {
 }
 
 function extractMathSegments(markdown) {
-    const src = String(markdown || "");
+    const src = String(markdown || "")
+        .split(/(```[\s\S]*?```)/g)
+        .map((seg, idx) => (idx % 2 === 1
+            ? seg
+            : seg
+                .replace(/\$\s*(?:\\|\r)?rightarrow\s*\$/gi, "→")
+                .replace(/(?:\\|\r)rightarrow\b/gi, "→")
+                .replace(/\$\s*(?:\\)?leftarrow\s*\$/gi, "←")
+                .replace(/\$\s*(?:\\)?leftrightarrow\s*\$/gi, "↔")))
+        .join("");
     const segments = [];
     let out = "";
     let i = 0;
@@ -995,7 +1004,8 @@ function renderMathElement(seg) {
     wrapper.className = seg.display ? "forma-math forma-math-display" : "forma-math forma-math-inline";
     if (window.katex?.renderToString) {
         try {
-            wrapper.innerHTML = window.katex.renderToString(seg.expr, {
+            const safeExpr = String(seg.expr || "").replace(/\r/g, "\\r");
+            wrapper.innerHTML = window.katex.renderToString(safeExpr, {
                 displayMode: Boolean(seg.display),
                 throwOnError: true,
                 strict: false

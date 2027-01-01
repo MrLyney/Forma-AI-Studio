@@ -7068,7 +7068,12 @@ html[data-theme="dark"] .chat-row:hover {
         box-sizing: border-box;
     }
 }
-.message-text .entity-mini-row{display:flex;align-items:flex-start;gap:12px;list-style:none;margin:10px 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.message-text ul:has(> .entity-mini-row),.message-text ol:has(> .entity-mini-row){padding-left:0!important;margin-left:0!important;list-style:none!important}
+.message-text .entity-mini-row{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;list-style:none;margin:10px auto;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:color-mix(in srgb,var(--ink) 3%,transparent)}
+.message-text h1{font-size:1.5em;font-weight:800;letter-spacing:-0.025em;line-height:1.25;margin:14px 0 8px}
+.message-text h2{font-size:1.34em;font-weight:800;letter-spacing:-0.02em;line-height:1.28;margin:14px 0 7px}
+.message-text h3{font-size:1.12em;font-weight:700;letter-spacing:-0.01em;line-height:1.35;margin:11px 0 5px}
+.message-text strong{font-weight:700}
 .message-text .entity-mini-row .entity-mini-thumb{width:64px;height:64px;flex:0 0 64px;margin:0!important;border-radius:9px;overflow:hidden}
 .message-text .entity-mini-row .entity-mini-thumb img,.message-text .entity-mini-row .entity-mini-thumb .inline-response-image-btn{width:64px!important;height:64px!important;object-fit:cover;display:block;border-radius:9px}
 .message-text .entity-mini-row .entity-mini-body{flex:1 1 auto;min-width:0;line-height:1.5}

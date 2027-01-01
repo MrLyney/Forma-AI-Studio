@@ -104,6 +104,11 @@ export function normalizeAssistantOutputText(rawText) {
             .replace(/([^\r\n \t])[ \t]*\r?\n+[ \t]*([.,;:!?]+)(?=[ \t]|$|\r?\n)/g, "$1$2")
             // Collapse spaces between words/brackets/citations and closing punctuation (e.g. `Supercell [1] .`)
             .replace(/([\]\)*"'`\p{L}\p{N}])[ \t]+([.,;:!?]+)(?=[ \t]|$|\r?\n)/gu, "$1$2")
+            // Fix broken LaTeX arrows (e.g. `$\rightarrow$` or `\r` mangled into `$ ightarrow$`) -> Unicode arrow
+            .replace(/\$\s*(?:\\|\r)?rightarrow\s*\$/gi, "→")
+            .replace(/(?:\\|\r)rightarrow\b/gi, "→")
+            .replace(/\$\s*(?:\\)?leftarrow\s*\$/gi, "←")
+            .replace(/\$\s*(?:\\)?leftrightarrow\s*\$/gi, "↔")
             // Clean empty spacing around citation tags `[ 1 ]` -> `[1]`
             .replace(/\[\s*(\d+(?:\s*,\s*\d+)*)\s*\]/g, (_, inner) => `[${inner.split(",").map((s) => s.trim()).join(", ")}]`)
             // Avoid 3+ consecutive newlines
@@ -461,7 +466,7 @@ export function pruneExportToCitedAndSubject(replyText, exported, userQuery = ""
     if (!sources.length) return { reply: replyText, searchResults: { sources, images, claims } };
 
     // Keep full source diversity when user explicitly asks for lists, top charts, comparisons, or alternatives
-    const isMultiEntityQuery = /(?:топ\b|чарт|лучшие|подборк|список|\d+\s+(?:игр|блюд|вариант|модел)|похож\p{L}*|аналог|альтернатив|сравни\b|vs\b|против)/iu.test(String(userQuery || ""));
+    const isMultiEntityQuery = /(?:топ\b|чарт|лучшие|подборк|список|посоветуй|порекомендуй|подбери|скидк|какие\s+[^\n]{0,30}игр|\d+\s+(?:игр|блюд|вариант|модел)|похож\p{L}*|аналог|альтернатив|сравни\b|vs\b|против)/iu.test(String(userQuery || ""));
     if (isMultiEntityQuery) {
         return { reply: replyText, searchResults: { sources, images: filterExportedGalleryImages(images), claims } };
     }
@@ -919,7 +924,7 @@ export function deduplicateParagraphsAndEntities(replyText, { sources = [], user
     const text = String(replyText || "");
     if (!text) return "";
 
-    const isMultiEntity = /(?:топ\b|чарт|лучшие|подборк|список|\d+\s+(?:игр|блюд|вариант|модел)|похож\p{L}*|аналог|альтернатив|сравни\b|vs\b|против)/iu.test(String(userQuery || ""));
+    const isMultiEntity = /(?:топ\b|чарт|лучшие|подборк|список|посоветуй|порекомендуй|подбери|скидк|какие\s+[^\n]{0,30}игр|\d+\s+(?:игр|блюд|вариант|модел)|похож\p{L}*|аналог|альтернатив|сравни\b|vs\b|против)/iu.test(String(userQuery || ""));
     const primaryTitle = String(sources?.[0]?.title || "").replace(/\s+(?:—|-)\s+(?:Steam|itch\.io|YouTube|Wikipedia).*$/i, "").trim();
     const primaryTokens = extractDistinctEntityTokens(primaryTitle);
     const rejectedNorms = (rejectedTitles || [])
