@@ -1,3 +1,6 @@
 .thinking-visual .task-symbol{animation:none!important;transform:none!important;box-shadow:none!important}
-.live-response-preview{margin-top:9px}
+.live-response-preview{margin-top:9px;transition:opacity .18s ease}
 .live-response-preview[hidden]{display:none}
+@keyframes ag-smooth-settle{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.message.assistant .message-text{transition:opacity .2s ease}
+.message.assistant .sources-section,.message.assistant .message-actions{animation:ag-smooth-settle .24s cubic-bezier(.22,1,.36,1) both}

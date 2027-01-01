@@ -14,7 +14,7 @@ for(const status of [404,429,503,400,401]){
 }
 const src=readFileSync("routes/chat.js","utf8");
 const part=(a,b)=>{const i=src.indexOf(a),j=src.indexOf(b,i);assert(i>=0&&j>i);return src.slice(i,j)};
-const meta=Function("historySlice","originalUserMessage","hasImages","effectiveUserAttachments",part("const previousReply=","const instant=")+"return searchExplanation");
+const meta=Function("historySlice","originalUserMessage","hasImages","effectiveUserAttachments",part("const previousReply=","const personal=")+"return searchExplanation");
 const history=[{role:"assistant",text:"Поисковый сервис временно недоступен."}];
 for(const query of ["Почему?","В плане почему он тебе недоступен?","Почему не работает?"])assert(meta(history,query,false,[]));
 assert(!meta(history,"Почему не работает Steam сегодня?",false,[]));

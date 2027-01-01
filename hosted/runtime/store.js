@@ -26,10 +26,14 @@ export async function identity(request,env,create=false) {
 }
 export function createStorage(env,owner) {
     const db=env.DB, bucket=env.BUCKET;
-    const load=()=>history(env,owner);
+    // One snapshot per request. The conditional write still detects concurrent edits.
+    let snapshot;
+    const load=()=>snapshot ||= history(env,owner);
     async function updateChats(_,update){
         for(let attempt=0;attempt<3;attempt++){
-            const {chats,version}=await load();
+            const pending=load();
+            snapshot=undefined;
+            const {chats,version}=await pending;
             const result=await update(chats);
             const body=JSON.stringify(chats);
             if (chats.length>200 || new TextEncoder().encode(body).length>12000000) throw fail("Освободите место в истории диалогов.",413);

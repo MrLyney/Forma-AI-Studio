@@ -64,7 +64,12 @@ app.post("/api/chats/:id/stop", async (req, res) => {
     const continuation = req.body?.continuation === true;
     const voiceInput = req.body?.voiceInput === true;
     const updatedChat = await updateChats(req.user.id, (chats) => {
-        const chat = chats.find((item) => item.id === chatId);
+        let chat = chats.find((item) => item.id === chatId);
+        if(req.body?.createChat===true && !continuation && message){
+            if(chat)return chat;
+            chat={id:chatId,title:message.slice(0,48),messages:[],createdAt:Date.now(),updatedAt:Date.now()};
+            chats.unshift(chat);
+        }
         if (!chat) return null;
         return applyStopToChatMessages(chat, { message, partialText, continuation, voiceInput });
     });

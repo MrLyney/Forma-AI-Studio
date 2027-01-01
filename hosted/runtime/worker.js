@@ -118,7 +118,7 @@ async function run(request,env,ctx){
     if(["/api/auth/register","/api/auth/login","/api/auth/send-code","/api/auth/account/email","/api/auth/account/password"].includes(path))return accountRoute(request,env,path,user,json);
     if(!user)throw fail("Войдите в Forma.",401);
     const guest=user.isGuest;
-    if(guest && !["/api/chats","/api/chat","/api/voice/speak","/api/interface-ai"].includes(path)) throw fail("Войдите в аккаунт Forma.",403);
+    if(guest && !(method==="POST" && /^\/api\/chats\/[a-f0-9-]{36}\/stop$/i.test(path)) && !["/api/chats","/api/chat","/api/voice/speak","/api/interface-ai"].includes(path)) throw fail("Войдите в аккаунт Forma.",403);
     if(path.startsWith("/uploads/") && (method==="GET"||method==="HEAD")){
         if(!/^\/uploads\/[a-f0-9-]{36}$/i.test(path))throw fail("Файл не найден.",404);
         if(method==="HEAD"){
@@ -202,13 +202,16 @@ async function run(request,env,ctx){
         if(!compiler)throw fail("Этот язык не поддерживается облачным runner.",400);
         if(!src.trim()||src.length>64000)throw fail("Некорректный размер кода.",400);
         const sessionId=crypto.randomUUID();
-        await env.BUCKET.put("codesess/"+sessionId,JSON.stringify({compiler,code:src}),{customMetadata:{expires:String(Date.now()+180000)}});
+        await env.BUCKET.put("codesess/"+owner+"/"+sessionId,JSON.stringify({compiler,code:src}),{customMetadata:{expires:String(Date.now()+180000)}});
         return json({sessionId},202);
     }
     if(path.startsWith("/api/code/sessions/")&&path.endsWith("/events")&&method==="GET"){
         const sessionId=path.slice("/api/code/sessions/".length,-"/events".length);
-        const obj=await env.BUCKET.get("codesess/"+sessionId);
-        if(!obj)throw fail("Сессия запуска не найдена.",404);
+        if(!/^[a-f0-9-]{36}$/i.test(sessionId))throw fail("Сессия не найдена.",404);
+        const key="codesess/"+owner+"/"+sessionId;
+        const obj=await env.BUCKET.get(key);
+        if(obj)ctx.waitUntil(env.BUCKET.delete(key));
+        if(!obj || !(Number(obj.customMetadata?.expires)>Date.now()))throw fail("Сессия запуска не найдена.",404);
         const {compiler,code}=await obj.json();
         const wandbox=await fetch("https://wandbox.org/api/compile.json",{
             method:"POST",
@@ -223,7 +226,11 @@ async function run(request,env,ctx){
             `data: ${JSON.stringify({type:"done",phase:wandbox.compiler_error?"compile":"run",exitCode,timedOut:false,output})}\n\n`;
         return new Response(sse,{headers:{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-store"}});
     }
-    if(path.startsWith("/api/code/sessions/")&&method==="DELETE")return json({ok:true});
+    if(path.startsWith("/api/code/sessions/")&&method==="DELETE"){
+        const id=path.slice("/api/code/sessions/".length);
+        if(/^[a-f0-9-]{36}$/i.test(id))await env.BUCKET.delete("codesess/"+owner+"/"+id);
+        return json({ok:true});
+    }
     if(path.startsWith("/api/code/"))throw fail("Этот режим запуска кода доступен в локальной версии.",403);
     const storage=createStorage(env,owner);
     const styleRequest=path==="/api/chat" && method==="POST" && body.writingStyle;
@@ -242,6 +249,9 @@ async function run(request,env,ctx){
     if(path==="/api/interface-ai"||path==="/api/voice/speak"||path==="/api/voice/transcribe"||path==="/api/canvas/chat"||path==="/api/chat"||path==="/api/chat/compare"||path.startsWith("/api/memory/")||path==="/api/models/probe"){
         if(method!=="POST")throw fail("Метод недоступен.",405);
         if(path==="/api/chat"||path==="/api/canvas/chat"||path==="/api/chat/compare"){
+            // Overlap history with quota I/O. The route still awaits authorization and quota.
+            if(path==="/api/chat" && !body.incognito && !styleRequest && (!body.createChat || user.preferences.shareRecentChats))
+                storage.loadChats(owner).catch(()=>{});
             const now=Date.now();
             const d=new Date(now);
             const dayStart=Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate(),0,0,0,0);

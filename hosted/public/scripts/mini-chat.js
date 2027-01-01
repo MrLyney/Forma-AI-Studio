@@ -136,7 +136,10 @@ function miniChat({input,messages,send}){
             function renderTypingRow(row,node){
                 node.className="mini-msg assistant is-typing";
                 const statusSrc=row.querySelector(".task-status");
-                if(statusSrc){
+                if(row.classList.contains("quiet-turn")){
+                    node.querySelector(".task-status")?.remove();
+                    delete node.dataset.statusSig;
+                }else if(statusSrc){
                     const sig=statusSrc.innerHTML;
                     if(node.dataset.statusSig!==sig){
                         node.dataset.statusSig=sig;

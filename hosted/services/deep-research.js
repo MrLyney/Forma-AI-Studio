@@ -652,7 +652,8 @@ export async function runDeepResearch(query, {
         || wantsVisualImages(cleanQuery)
         || detectForumCategory(cleanQuery).category === "gaming"
         || /(?:игр[аеуыо]?|товар|устройств|смартфон|телефон|ноутбук|авто|машин|город|страна|животн|пород|блюд|рецепт|фильм|сериал|персонаж|худож|архитект|что\s+(?:за|такое)|кто\s+такой|расскажи\s+(?:о|об|про))/iu.test(cleanQuery);
-    if ((isVisualSubjectQuery || citations.images.length > 0) && citations.images.length < 3) {
+    if ((cfg.mode!=="quick" || visualSearch || shoppingSearch || wantsVisualImages(cleanQuery)) &&
+        (isVisualSubjectQuery || citations.images.length > 0) && citations.images.length < 3) {
         const imgs = await searchImagesUniversal(plannedQueries[0] || cleanQuery, {
             limit: 8,
             existingImages: citations.images,

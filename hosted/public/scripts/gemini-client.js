@@ -236,7 +236,7 @@ function readLocalChats() {
 
 function cacheChats() {
     try {
-        const lightweightChats = chats.map((chat) => ({
+        const lightweightChats = chats.filter(c=>!c.pendingCreate).map((chat) => ({
             ...chat,
             messages: chat.messages.map((message) => ({
                 ...message,
@@ -2561,6 +2561,7 @@ async function regenerateResponse(chatId, targetMessageIndex) {
         controller: new AbortController(),
         continuation: false,
         regenerate: true,
+        quiet: !chat.messages[targetMessageIndex-1]?.attachments?.length && chat.messages[targetMessageIndex-1]?.text?.length<=140,
         targetMessageIndex,
         task: "thinking",
         label: "Генерирую новый вариант…",
@@ -3043,6 +3044,7 @@ function openChat(id, focusInput = true, { preservedFigures = null, skipRise = f
 }
 
 async function attachToLiveServerJob(chatId) {
+    if(document.documentElement.dataset.inlineChat)return; // Worker streams end with their request.
     if (!chatId || chatId === "incognito" || activeGenerations.has(chatId)) return;
     let live;
     try {
@@ -3379,6 +3381,10 @@ function showTyping(task, labelOverride = "", domains = []) {
         item.className = "message thinking-" + normalizedTask;
     }
 
+    if(getActiveJob()?.quiet){
+        item.classList.add("quiet-turn");
+        return;
+    }
     const statusPill = item.querySelector(".task-status");
     const icon = item.querySelector(".task-icon");
     updateSearchFavicons(statusPill, normalizedTask, domains);
@@ -3596,6 +3602,7 @@ async function sendMessage(raw) {
         chatId: existingChat?.id || "",
         controller: new AbortController(),
         writingStyle,
+        quiet: !writingStyle && !files.length && text.length<=140,
         optimisticUserMsg: { role: "user", text: visibleText, attachments: optimisticAttachments, ...(isVoiceInput ? { voiceInput: true } : {}) },
         continuation: false,
         task: "thinking",
@@ -3636,16 +3643,31 @@ async function sendMessage(raw) {
         voiceInput: isVoiceInput
     });
     showTyping(job.task, job.label);
+    const greeting=job.quiet && !isVoiceInput && !window.formaUser?.preferences?.writingStyle &&
+        window.formaSocialReply?.(text,window.formaGetLang?.() || document.documentElement.lang);
+    if(greeting){
+        // Paint the same deterministic social reply while the server saves the turn.
+        const preview=document.querySelector("#typing .live-response-preview");
+        if(preview){
+            job.localReply=greeting;
+            preview.textContent=greeting;
+            preview.hidden=false;
+            conversation.scrollTop=conversation.scrollHeight;
+        }
+    }
 
     let chatId = existingChat?.id || "";
     try {
+        const activeFilter = window.formaGetProjectFilter?.() || "";
+        job.createChat=Boolean(document.documentElement.dataset.inlineChat && !existingChat && !isIncogSend &&
+            !activeFilter && !writingStyle && !files.length && crypto.randomUUID);
         const [createdChat, encodedAttachments] = await Promise.all([
             isIncogSend
                 ? Promise.resolve(incognitoChat)
+                : job.createChat ? {id:crypto.randomUUID(),pendingCreate:true,messages:[],createdAt:Date.now(),updatedAt:Date.now()}
                 : (existingChat ? Promise.resolve(existingChat) : api("/api/chats", { method: "POST", body: "{}" })),
             outgoingFiles.length ? Promise.all(outgoingFiles.map(encodeAttachment)) : Promise.resolve([])
         ]);
-        const activeFilter = typeof window.formaGetProjectFilter === "function" ? window.formaGetProjectFilter() : "";
         if (!isIncogSend && !existingChat && createdChat && activeFilter && !window.formaUser?.isGuest) {
             try {
                 const assigned = await api("/api/chats/" + encodeURIComponent(createdChat.id), {
@@ -3681,6 +3703,18 @@ async function sendMessage(raw) {
     } catch (error) {
         if (pendingNewChatJob === job) pendingNewChatJob = null;
         if (chatId) activeGenerations.delete(chatId);
+        const pendingIndex=chats.findIndex(c=>c.id===chatId && c.pendingCreate);
+        if(pendingIndex>=0){
+            chats.splice(pendingIndex,1);
+            if(activeId===chatId){
+                activeId=null;
+                chatId="";
+                welcome.hidden=false;
+                messages.replaceChildren();
+                updateHeading();
+            }
+            cacheChats();
+        }
         renderHistory();
         syncSendState();
         if (activeId === chatId || (!chatId && activeId === null)) {
@@ -3722,6 +3756,7 @@ async function sendMessage(raw) {
 
 async function handleChatAbortStop({ chatId, message = "", partialText = "", continuation = false, incognito = false, optimisticAttachments = [], voiceInput = false }) {
     if (activeId === chatId) document.getElementById("typing")?.remove();
+    const createChat=!!getActiveJob(chatId)?.createChat;
     if (chatId) activeGenerations.delete(chatId);
     syncSendState();
     if (incognito || chatId === "incognito") {
@@ -3758,7 +3793,7 @@ async function handleChatAbortStop({ chatId, message = "", partialText = "", con
         try {
             const stopped = await api(`/api/chats/${chatId}/stop`, {
                 method: "POST",
-                body: JSON.stringify({ message, partialText, continuation, ...(voiceInput ? { voiceInput: true } : {}) })
+                body: JSON.stringify({ message, partialText, continuation, createChat, ...(voiceInput ? { voiceInput: true } : {}) })
             });
             if (stopped?.chat) {
                 const idx = chats.findIndex((c) => c.id === chatId);
@@ -3812,6 +3847,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
             body: JSON.stringify({
                 chatId,
                 message,
+                createChat: jobState.createChat,
                 writingStyle: jobState.writingStyle,
                 attachments,
                 continuation,
@@ -3823,7 +3859,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                 ...(regenerate ? { regenerate: true, targetMessageIndex } : {}),
                 ...(composerState.model ? { model: composerState.model } : {}),
                 ...(typeof composerState.webSearch === "boolean" ? { webSearch: composerState.webSearch } : {}),
-                ...(typeof composerState.showThinking === "boolean" ? { showThinking: composerState.showThinking } : {}),
+                ...(jobState.quiet ? {showThinking:false} : typeof composerState.showThinking === "boolean" ? { showThinking: composerState.showThinking } : {}),
                 ...(composerState.thinkingStrength ? { thinkingStrength: composerState.thinkingStrength } : {}),
                 ...(pendingVoiceLang ? { voiceLanguage: pendingVoiceLang } : {}),
                 ...(voiceInput ? { voiceInput: true } : {}),
@@ -3871,7 +3907,13 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
             if (preview.querySelector(".ag-generated-file-card:active, .code-card button:active, .message-attachment:active")) {
                 return;
             }
-            renderMarkdown(preview, jobState.streamedReply, {sources: jobState.sources});
+            if(window.formaUser?.isGuest || (jobState.quiet && !/[#*_~<>|`$\\[\]()]/.test(jobState.streamedReply))){
+                preview.textContent=jobState.streamedReply;
+                preview.style.whiteSpace="pre-wrap";
+            }else{
+                preview.style.whiteSpace="";
+                renderMarkdown(preview, jobState.streamedReply, {sources: jobState.sources});
+            }
             if (shouldFollow) conversation.scrollTop = conversation.scrollHeight;
         };
 
@@ -3912,7 +3954,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                             }
                         }
                     }
-                    if (eventName === "status" && payload.task) {
+                    if (eventName === "status" && payload.task && !jobState.quiet) {
                         const rawLabel = payload.label || "";
                         const tLabel = typeof window.formaT === "function" ? window.formaT(rawLabel) : rawLabel;
                         jobState.task = payload.task;
@@ -3924,7 +3966,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                             showTyping(payload.task, tLabel, jobState.domains);
                         }
                     }
-                    if (eventName === "thought" && typeof payload.text === "string" && !continuation) {
+                    if (eventName === "thought" && typeof payload.text === "string" && !continuation && !jobState.quiet) {
                         jobState.thoughts += payload.text;
                         if (payload.durationMs) jobState.thoughtDurationMs = payload.durationMs;
                         if (activeId === chatId) {
@@ -3957,6 +3999,10 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
                         }
                     }
                     if (eventName === "reply_ready" && typeof payload.reply === "string") {
+                        if(!continuation && !jobState.streamedReply && payload.reply){
+                            jobState.streamedReply=payload.reply;
+                            flushLivePreview();
+                        }
                         window.dispatchEvent(new CustomEvent("forma:reply-ready", { detail: { speechToken, text: payload.reply, chatId, incognito } }));
                     }
                     if (eventName === "final") finalData = payload;
@@ -4039,7 +4085,7 @@ async function requestChat(chatId, { message = "", attachments = [], continuatio
         setMode(responseData.mode, responseData.model);
     }
     window.dispatchEvent(new CustomEvent("forma:reply-complete", { detail: { speechToken, text: responseData.reply || "", chatId, incognito: false } }));
-    if (!responseData.styleControl && !continuation && !window.formaUser?.isGuest && !incognito && message) {
+    if (!jobState.localReply && !responseData.styleControl && !continuation && !window.formaUser?.isGuest && !incognito && message) {
         const currentMemory = localStorage.getItem(scopedStorageKey(memoryKey)) || "";
         fetch("/api/memory/synthesize", {
             method: "POST",

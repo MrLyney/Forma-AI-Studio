@@ -19,7 +19,7 @@ const nodeRows=[
     {version:"v12.9.0",date:"2026-02-15",lts:"Fixture"},
     {version:"v12.10.0",date:"2026-03-18",lts:"Fixture"},
     {version:"v13.0.0",date:"2026-02-01",lts:false},
-    {version:"v14.0.0",date:"2027-01-01",lts:"Future"}
+    {version:"v14.0.0",date:new Date(Date.now()+365*86400000).toISOString().slice(0,10),lts:"Future"}
 ];
 assert.match((await feed(q,nodeRows))[0].fact,/v12\.10\.0/);
 assert.match((await feed("latest Node.js",nodeRows))[0].fact,/v13\.0\.0/);

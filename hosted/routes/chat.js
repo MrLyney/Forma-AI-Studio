@@ -1,4 +1,5 @@
 import {encyclopedia} from "../services/retrieval.js";
+import {socialReply,directTask} from "../services/short-turn.js";
 import {referenceQuestion,instantAnswer,listContext,exampleRequest,boundedResearch,noEvidence} from "../services/quick-replies.js";
 import {sourcePlan,offlineRequest,selfContained,wantsCurrent} from "../services/research-policy.js";
 import {localRewrite,requestPolicy} from "../services/answer-quality.js";
@@ -362,7 +363,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         : (["auto", "quick", "extended", "deep"].includes(rawResearchMode)
             ? rawResearchMode
             : (req.user.preferences.researchMode || "auto"));
-    const showThinking = !req.user.isGuest && req.body?.showThinking === true;
+    const inlineChat=req.body?.createChat===true && !isIncognito && !isRegenerate && !isContinuation &&
+        !attachments.length && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(chatId);
+    const showRequested=!req.user.isGuest && req.body?.showThinking===true;
     const THINKING_BUDGETS = { eco: 0, low: 1024, medium: 4096, high: 8192, extra_high: 16384, ultra: 24576 };
     const rawStrength = typeof req.body?.thinkingStrength === "string" ? req.body.thinkingStrength.trim() : "";
     const requestedStrength = req.user.isGuest
@@ -380,7 +383,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
     let requestModel = fallbackModel;
     try {
 
-        const allChats = isIncognito ? [] : await loadChats(req.user.id);
+        const allChats = isIncognito || (inlineChat && !includeCrossChatMemory) ? [] : await loadChats(req.user.id);
+        const created=inlineChat ? {id:chatId,title:"Новый диалог",messages:[],createdAt:Date.now(),updatedAt:Date.now()} : null;
         const ephemeralHistory = isIncognito && Array.isArray(req.body?.history)
             ? req.body.history
                 .filter((m) => m && typeof m.text === "string" && (m.role === "user" || m.role === "assistant"))
@@ -389,7 +393,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             : [];
         const currentChat = isIncognito
             ? { id: chatId || "incognito", title: "Инкогнито", messages: ephemeralHistory, incognito: true }
-            : allChats.find((chat) => chat.id === chatId);
+            : created || allChats.find((chat) => chat.id === chatId);
         if (!currentChat) return res.status(404).json({ error: "Диалог не найден." });
         if (isRegenerate) {
             const targetAssistant = targetMessageIndex !== null ? currentChat.messages[targetMessageIndex] : null;
@@ -410,6 +414,8 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
         const webSearchMode = webSearchOverride !== null
             ? (webSearchOverride === true ? "on" : webSearchOverride === false ? "off" : webSearchOverride)
             : (req.user.preferences.webSearchEnabled === false ? "off" : "auto");
+        const quiet=!isContinuation && !effectiveUserAttachments.length && originalUserMessage.length<=140;
+        const showThinking=showRequested && !quiet;
         const requestedCodeLineCount = extractRequestedCodeLineCount(originalUserMessage);
         if (isContinuation && (lastMessage?.role !== "assistant" || lastMessage.incomplete !== true)) {
             return res.status(409).json({ error: "Для этого ответа продолжение недоступно." });
@@ -553,6 +559,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
             const sendEvent = (event, data) => {
                 if (clientAborted || res.destroyed || res.writableEnded) return false;
+                if(quiet && event==="status" && ["thinking","routing","writing","chat"].includes(data.task))return true;
                 return res.write(`event: ${event}\n` + `data: ${JSON.stringify(data)}\n\n`);
             };
             sendEvent("status", {
@@ -578,7 +585,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const failedLookup=previousReply?.role==="assistant" && /поисковый сервис временно недоступен|не удалось проверить|поиск не успел завершиться|не смог проверить ответ|в доступных источниках не нашёл|пошуковий сервіс тимчасово недоступний|пошук не встиг|не вдалося перевірити|timed out|search service is unavailable|couldn't verify/iu.test(previousReply.text);
             const searchExplanation=failedLookup && !hasImages && !effectiveUserAttachments.length &&
                 /^(?:в плане[ ,]+)?(?:почему|чому|why)(?:\s+(?:(?:(?:он|поиск|сервис|пошук|він)\s+)?(?:(?:тебе|тобі)\s+)?(?:не\s*доступ[а-яії]*|не работает|не ищет|не працює)|is (?:it|search) unavailable))?[?!. ]*$/iu.test(originalUserMessage.trim());
-            const instant=!isContinuation&&!effectiveUserAttachments.length&&!hasImages&&webSearchMode!=="on"
+            const personal=!isIncognito&&Boolean(styleInstruction(req.user.preferences.writingStyle));
+            const social=quiet&&!hasImages&&!personal&&!isRegenerate&&socialReply(originalUserMessage,voiceLanguage||uiLanguage);
+            const instant=social ? {reply:social,sources:[]} : !isContinuation&&!effectiveUserAttachments.length&&!hasImages&&webSearchMode!=="on"
                 ? instantAnswer(originalUserMessage,historySlice,responseLanguage,{
                     regenerate:isRegenerate,personal:!isIncognito&&Boolean(styleInstruction(req.user.preferences.writingStyle))
                 }):null;
@@ -586,14 +595,16 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const offline=offlineRequest(originalUserMessage);
             const directRequired=strictLookup(originalUserMessage);
             const liveLookup=(directRequired||wantsCurrent(originalUserMessage)) && webSearchMode!=="off" && !offline && !effectiveUserAttachments.length && !hasImages;
-            const briefFact=!liveLookup && referenceQuestion(originalUserMessage) && webSearchMode==="auto" &&
+            const direct=quiet && !hasImages && !liveLookup && !isRegenerate && webSearchMode!=="on" &&
+                !["extended","deep"].includes(requestedResearchMode) && directTask(originalUserMessage);
+            const briefFact=!direct && !liveLookup && referenceQuestion(originalUserMessage) && webSearchMode==="auto" &&
                 !effectiveUserAttachments.length && !isContinuation && !hasImages &&
                 !["deep","extended"].includes(requestedResearchMode) &&
                 !sourcePlan(originalUserMessage).some(p=>!["astronomy","art and culture","scientific literature"].includes(p.topic));
             const editing=webSearchMode!=="on" && (localRewrite(originalUserMessage)||selfContained(originalUserMessage));
             const imageOnly=hasImages && !requiresVisualSearch(originalUserMessage) && webSearchMode!=="on";
             const [searchDecision, weatherResult, availableModels] = await Promise.all([
-                !instant && !searchExplanation && !isContinuation
+                !instant && !direct && !searchExplanation && !isContinuation
                     ? imageOnly ? Promise.resolve({shouldSearch:false,mode:"none"}) : (briefFact || (liveLookup&&!editing)) ? Promise.resolve({shouldSearch:true,mode:"quick"}) : analyzeSearchNeed(originalUserMessage, {
                         webSearchMode,
                         llmService,
@@ -601,12 +612,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                         hasImages
                     })
                     : Promise.resolve({ shouldSearch: false, reason: "continuation", mode: "none" }),
-                !instant && !searchExplanation && !offline && !isContinuation && !imageOnly && !editing ? fetchLiveWeather(originalUserMessage) : Promise.resolve(null),
+                !instant && !direct && !searchExplanation && !offline && !isContinuation && !imageOnly && !editing ? fetchLiveWeather(originalUserMessage) : Promise.resolve(null),
                 !instant && requestedModel === "auto" ? llmService.getCachedAvailableModels() : Promise.resolve([])
             ]);
 
             const queryIntents = detectQueryIntents(originalUserMessage);
-            let searchRequest = !searchExplanation && !isRecallQuery && !instant && !weatherResult?.source && !offline && !imageOnly && searchDecision.reason!=="edit_existing_text" && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
+            let searchRequest = !direct && !searchExplanation && !isRecallQuery && !instant && !weatherResult?.source && !offline && !imageOnly && searchDecision.reason!=="edit_existing_text" && (searchDecision.shouldSearch || (queryIntents.isFactCheck && webSearchMode !== "off"));
             const effectiveResearchMode = req.user.isGuest
                 ? "quick"
                 : (requestedResearchMode !== "auto"
@@ -616,6 +627,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             const visualSearch = searchRequest && wantsVisualImages(originalUserMessage);
             const effectiveRequested = requestedModel || (prefModel === "auto" ? "auto" : fallbackModel);
             const routing = llmService.selectOptimalResources(originalUserMessage, attachments, availableModels, fallbackModel, effectiveRequested, requestedStrength, showThinking, { shoppingSearch });
+            if(requestedStrength==="auto" && (social || direct || (quiet && !searchRequest && routing.thinkingStrength==="low")))routing.thinkingStrength="eco";
             requestModel = routing.model;
             const thinkingStrength = routing.thinkingStrength;
 
@@ -655,6 +667,9 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                 ? `${contextualSystemPrompt}\n\nОГРАНИЧЕННЫЙ ГОСТЕВОЙ РЕЖИМ: отвечай только обычным связным текстом для непринуждённого диалога. Не создавай и не выдавай код, таблицы, списки, Markdown-разметку, JSON, схемы, инструкции по шагам, документы, файлы или другие структурированные материалы. Не используй заголовки, маркеры, нумерацию, обратные кавычки или программные примеры. Если пользователь просит что-либо из этого, коротко скажи, что эта функция доступна после входа в аккаунт. Правила о генерации кода, перечисленные выше, для гостевого режима не применяются.${searchRequest ? "\n\nДля этого запроса используй найденное в досье и Google Search, если он доступен. Дай краткое изложение найденного простым текстом и укажи URL источников без списков и Markdown." : ""}`
                 : contextualSystemPrompt + searchInstructions + (isIncognito ? "" : styleInstruction(req.user.preferences.writingStyle));
             requestSystemPrompt+="\n"+requestPolicy(originalUserMessage);
+            if(!personal && !hasImages && !effectiveUserAttachments.length && !isContinuation){
+                requestSystemPrompt+="\nLead with the answer. Match the requested length and format. For a simple question use one short paragraph, no heading, filler, repeated question or generic closing. In longer answers group related facts into short paragraphs. Use lists for steps, tables for comparisons and bold sparingly. Separate observations from interpretations. Keep uncertainty next to the relevant claim.";
+            }
             if(offline || (!searchRequest && !weatherResult?.source && wantsCurrent(originalUserMessage) && !editing)){
                 requestSystemPrompt+="\nNo live verification was performed. Do not present current facts, rates or releases as verified. Respect user-provided documents and distinguish their date from today. If current data is required, state this limitation briefly.";
             }
@@ -807,7 +822,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
             }
             const titlePrompt = message || attachments.map((attachment) => attachment.name).join(", ");
             const autoTitle = isFirstMessage && currentChat.title === "Новый диалог";
-            const heading = titleStream(autoTitle);
+            const heading = titleStream(autoTitle && !quiet);
             const userInstruction = (originalUserMessage || (responseLanguage === "en"
                 ? "Analyze the attached files and images. Describe their contents and help with the task."
                 : "Проанализируй прикреплённые файлы и изображения. Опиши, что в них содержится, и помоги с задачей.")) + (responseLanguage === "en" ? "\n\n[Respond strictly in English]" : "");
@@ -1071,7 +1086,7 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     return llmService.openChatStream({
                     model: targetModel, signal:controller.signal,
                     contents: generationContents,
-                    systemInstruction: requestSystemPrompt + (autoTitle ? titleInstruction : ""),
+                    systemInstruction: requestSystemPrompt + (autoTitle && !quiet ? titleInstruction : ""),
                     thinkingConfig: resolveThinkingConfig(targetModel, thinkingMode),
                     useGoogleSearch: Boolean(useGoogleSearch && tryGoogleSearch),
                     useUrlContext: Boolean(!twoStageWriterUsed && useUrlContext && tryUrlContext),
@@ -1463,6 +1478,10 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
 
             const uploadedImageUrls = await persistUploadedImages(attachments);
             const updatedChat = await updateChats(req.user.id, (chats) => {
+                if(created){
+                    if(chats.some(item=>item.id===chatId))return null;
+                    chats.unshift({...created,messages:[]});
+                }
                 const chat = chats.find((item) => item.id === chatId);
                 if (!chat) return null;
                 if (isContinuation) {

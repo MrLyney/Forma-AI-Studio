@@ -601,7 +601,7 @@ async function recoverSearch(opts,full,current){
         const candidates=extra.filter(u=>!pages.some(p=>p.url===u.url));
         return readLeads(alternate,candidates,current);
     })().catch(()=>[]);
-    const hedge=terms.length?setTimeout(startAlternate,full?1300:850):null;
+    const hedge=terms.length?setTimeout(startAlternate,full?650:450):null;
     try{
         let grounded;
         try{

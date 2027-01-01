@@ -4788,7 +4788,7 @@ const page = `<!doctype html>
 <link rel="stylesheet" href="/static/styles/pinned.css?v=250">
 <link rel="stylesheet" href="/static/styles/caret.css?v=250">
 <link rel="stylesheet" href="/static/styles/layout.css?v=250">
-<link rel="stylesheet" href="/static/styles/live-generation.css?v=251">
+<link rel="stylesheet" href="/static/styles/live-generation.css?v=270">
 <link rel="stylesheet" href="/static/styles/code-tools.css?v=250">
 <link rel="stylesheet" href="/static/styles/attachments.css?v=250">
 <style>
@@ -4813,9 +4813,9 @@ html[data-theme="dark"] .memory-actions button:hover{filter:brightness(1.18)}
 <style>
 .chat-action,.chat-action:hover,.chat-action:focus-visible{background:transparent!important;color:#fff!important;border-color:transparent}.chat-action:hover{opacity:.72}.chat-action:focus-visible{outline:2px solid #fff;outline-offset:1px}
 </style>
-<link rel="stylesheet" href="/static/styles/accounts.css?v=256">
+<link rel="stylesheet" href="/static/styles/accounts.css?v=270">
 <link rel="stylesheet" href="/static/styles/scrollbars.css?v=250">
-<link rel="stylesheet" href="/static/styles/theme-polish.css?v=255">
+<link rel="stylesheet" href="/static/styles/theme-polish.css?v=270">
 <link rel="stylesheet" href="/static/styles/v2-features.css?v=250">
 </head>
 <body>
@@ -5596,12 +5596,12 @@ document.getElementById("memoryForm").addEventListener("submit", (event) => {
 <script src="/static/scripts/settings.js?v=250" defer></script>
 <script type="module" src="/static/scripts/settings-neural-3d.js?v=250" defer></script>
 <link rel="stylesheet" href="/static/styles/workspace70.css?v=262">
-<script src="/static/scripts/mini-chat.js?v=250" defer></script>
+<script src="/static/scripts/mini-chat.js?v=270" defer></script>
 <script src="/static/scripts/profile70.js?v=261" defer></script>
 <script src="/static/scripts/accounts.js?v=267" defer></script>
 <script src="/static/scripts/diagrams.js?v=250" defer></script>
 <script src="/static/scripts/writing-style.js?v=250" defer></script>
-<script src="/static/scripts/gemini-client.js?v=260" defer></script>
+<script src="/static/scripts/gemini-client.js?v=270" defer></script>
 <script src="/static/scripts/canvas-ai.js?v=252" defer></script>
 <script src="/static/scripts/workspace-tools.js?v=251" defer></script>
 <script src="/static/scripts/ui-controls.js?v=251" defer></script>

@@ -775,7 +775,7 @@ export async function runDeepResearch(query, {
             const isVid = im?.mediaType === "video" || Boolean(im?.videoUrl || im?.embedUrl);
             return !isVid || im.isStoreTrailer;
         });
-    } else if (!hasAnyVerifiedTrailer && isGameTopic) {
+    } else if (!hasAnyVerifiedTrailer && isGameTopic && /(?:trailer|gameplay|youtube|video|трейлер|геймпл|видео|відео)/iu.test(cleanQuery)) {
         const trailerSubject = extractSteamTargetTitle(effectiveQuery) || plannedQueries[0] || effectiveQuery;
         const ytTrailers = await searchYouTubeTrailers(trailerSubject, { limit: 1 }).catch(() => []);
         for (const t of ytTrailers) citations.addImage(t);

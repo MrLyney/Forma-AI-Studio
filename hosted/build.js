@@ -18,8 +18,13 @@ function add(path,data) {
     assets[path]={size:data.length,mime:mime+(gz?"; charset=utf-8":""),gz,base64:(gz?gzipSync(data):data).toString("base64")};
 }
 function file(path,src){add(path,fs.readFileSync(src))}
-const html=read("views/index.html").replace(/(src="\/static\/(?:accounts|settings|gemini-client)\.js\?v=\d+)"/g,'$1-forma160b"');add("/",html);
+const html=read("views/index.html").replace('<html lang="ru">','<html lang="ru" data-inline-chat="1">').replace(/(src="\/static\/(?:accounts|settings|gemini-client)\.js\?v=\d+)"/g,'$1-forma160b"');add("/",html);
 for(const name of fs.readdirSync("public",{recursive:true}).filter(x=>fs.statSync("public/"+x).isFile())){
+    if(name==="scripts/gemini-client.js"){
+        const helpers=await build({stdin:{contents:'import {socialReply} from "./services/short-turn.js"; window.formaSocialReply=socialReply;',resolveDir:resolve(".")},bundle:true,write:false,format:"iife"});
+        add("/static/"+name,Buffer.concat([helpers.outputFiles[0].contents,fs.readFileSync("public/"+name)]));
+        continue;
+    }
     if(!["brand.css","brand.js","nova.svg"].includes(name))file("/static/"+name,"public/"+name);
 }
 const labels=JSON.stringify(collectLabels(html,"public"));
