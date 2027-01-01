@@ -16,11 +16,33 @@ export function listContext(text,history=[]){
     }
     return "";
 }
+// Keep simple calculations exact. Ambiguous notation and non-terminating
+// fractions go through the usual answer path instead of silently rounding.
+function arithmeticReply(q,lang){
+    if(q.length>80)return null;
+    const raw=q.replace(/^(?:сколько(?: будет)?|посчитай|вычисли|скільки(?: буде)?|обчисли|what is|calculate)\s+/iu,"").replace(/\s*[=?]$/,"");
+    const m=raw.match(/^(-?\d{1,12}(?:[.,]\d{1,2})?)\s*([+−*×/÷-]|%\s*(?:от|від|of)\s+)\s*(-?\d{1,12}(?:[.,]\d{1,2})?)$/iu);
+    if(!m||/^\d{4}\s*-\s*\d{4}$/.test(raw))return null;
+    const cents=n=>{
+        const [whole,dec=""]=n.split(/[.,]/);
+        return BigInt(whole+dec.padEnd(2,"0"));
+    };
+    const a=cents(m[1]),b=cents(m[3]),op=m[2][0];
+    const scale=1000000n;
+    if((op==="/"||op==="÷")&&(!b||a*scale%b))return null;
+    const result=op==="+"?(a+b)*10000n:op==="-"||op==="−"?(a-b)*10000n:
+        op==="%"?a*b:op==="*"||op==="×"?a*b*100n:a*scale/b;
+    const digits=String(result<0n?-result:result).padStart(7,"0");
+    const fraction=digits.slice(-6).replace(/0+$/,"");
+    return (result<0n?"-":"")+digits.slice(0,-6)+(fraction?(lang==="en"?".":",")+fraction:"");
+}
 export function instantAnswer(text,history,lang,{regenerate=false,personal=false}={}){
     const q=text.trim();
     if(!regenerate&&!personal&&/^(?:привет|приветик|здравствуй(?:те)?|добрый день|доброе утро|добрый вечер|привіт|вітаю|hello|hi|hey)[.!\s👋🙂]*$/iu.test(q)){
         return {reply:lang==="uk"?"Привіт!":lang==="en"?"Hi!":"Привет!",sources:[]};
     }
+    const number=!personal&&!regenerate&&arithmeticReply(q,lang);
+    if(number)return {reply:number,sources:[]};
     const previous=listContext(q,history);
     const subject=topic.test(q)?q:previous;
     if(!topic.test(subject)||!enumerate.test(q)||narrow.test(q+" "+subject)||/\d|https?:|[{}]/i.test(q))return null;

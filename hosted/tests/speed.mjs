@@ -56,3 +56,21 @@ assert(searchSignals("А сколько у него спутников?",earlier
 assert(searchSignals("Ты перепутал",earlier).correction);
 assert(!instantAnswer("Перечисли все преимущества языков программирования",[],"ru"));
 console.log("PASS independent acronym questions and genuine corrections");
+
+for(const [input,expected] of [["Сколько будет 12 + 30?","42"],["15% от 1299","194,85"],["0.1+0.2","0,3"],["-4 × -5","20"],["0 / 2","0"],["2÷8","0,25"],["1 - 5","-4"],["2,05 * 0,25","0,5125"]]){
+    assert.equal(instantAnswer(input,[],"ru")?.reply,expected,input);
+}
+for(const input of ["1/0","2/3","2025-2026","2+2 объясни решение","2+2 найди в интернете","10%","-3^2","1,000+1"])
+    assert.equal(instantAnswer(input,[],"ru"),null,input);
+const {composeSections:compose}=await import("../services/evidence.js");
+const source={url:"https://science.nasa.gov/",domain:"science.nasa.gov",facts:["Mars and Venus"]};
+assert.equal(compose(["- Mars","- Venus"].map(text=>({text,ids:[1]})),[source]).reply,"- Mars [1]\n- Venus [1]");
+const partial=text=>shortReference({...opts,service:{generateEvidence:async()=>({text,candidates:[{groundingMetadata:{
+    groundingSupports:[{segment:{text:sentence},groundingChunkIndices:[0]}],
+    groundingChunks:[{web:{uri:source.url}}]
+}}]})}});
+assert.equal(await partial("Неверно, что "+sentence),null);
+assert.equal((await partial(sentence+" Ещё одно утверждение.")).reply,sentence+" [1]");
+console.log("PASS decimal arithmetic, compact lists and incomplete citations");
+const numeric={...source,facts:["12 месяцев в году."]};
+assert.equal(compose([{text:numeric.facts[0],ids:[1]}],[numeric],{guest:true}).reply,"12 месяцев в году. [1]");

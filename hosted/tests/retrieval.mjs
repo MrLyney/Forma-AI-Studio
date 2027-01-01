@@ -198,3 +198,17 @@ assert(targets(metrics,searchSignals(metrics)).every(x=>x.url?.startsWith("https
 assert.deepEqual(comparison("Compare the performance of Node.js and Python. Explain the differences."),["Node.js","Python"]);
 assert.deepEqual(comparison("Сравни механики Rust и DayZ"),["Rust","DayZ"]);
 console.log("PASS leading criteria, units, version names and multiple sentences");
+
+const slowGoogle=harness("Сравни Липа и Ромашка",new Promise(()=>{}));
+const started=performance.now();
+let cancelled=false;
+const original=slowGoogle.service.generateEvidence;
+slowGoogle.service.generateEvidence=async request=>{
+    if(request.config.tools)request.config.abortSignal.addEventListener("abort",()=>cancelled=true);
+    return original(request);
+};
+const earlyResult=await boundedResearch(slowGoogle,freshSearch,3500);
+assert.equal(earlyResult?.sources.length,2);
+assert.deepEqual(calls,["google","writer"]);
+assert(cancelled);
+console.log("Verified alternate pages with stalled Google:",Math.round(performance.now()-started),"ms");
