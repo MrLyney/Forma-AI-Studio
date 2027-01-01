@@ -4435,7 +4435,12 @@ app.post("/api/chat", aiRateLimit, async (req, res) => {
                     new Promise((resolve) => setTimeout(() => resolve(null), 4_900))
                 ]).catch(() => null);
                 if (revised?.revisedReply) {
-                    reply = revised.revisedReply;
+                    const draftImgCount = (reply.match(/!\[[^\]]*\]\([^)]+\)/g) || []).length;
+                    const revisedImgCount = (revised.revisedReply.match(/!\[[^\]]*\]\([^)]+\)/g) || []).length;
+                    const minAcceptedLen = reply.length >= 600 ? Math.floor(reply.length * 0.65) : 80;
+                    if (revised.revisedReply.length >= minAcceptedLen && revisedImgCount >= draftImgCount) {
+                        reply = revised.revisedReply;
+                    }
                 }
             }
             const rawCitationExport = citationRegistry.exportPublicResults({

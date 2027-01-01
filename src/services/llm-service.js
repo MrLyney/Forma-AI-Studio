@@ -1537,7 +1537,8 @@ ${String(draftReply).slice(0, 8000)}
 
 ПРАВИЛА:
 - Если черновик в целом точный и без серьёзных изъянов — верни {"hasCriticalIssue":false,"flawSummary":"","revisedReply":""}.
-- Меняй ответ ТОЛЬКО при реальном косяке (не переписывай стиль просто ради переписывания и НЕ выдумывай новые URL/цифры, которых нет в источниках).`;
+- Меняй ответ ТОЛЬКО при реальном косяке (не переписывай стиль просто ради переписывания и НЕ выдумывай новые URL/цифры, которых нет в источниках).
+- ОБЯЗАТЕЛЬНО сохраняй весь объём, структуру, списки, таблицы и все Markdown-изображения (![...](...)) исходного черновика — никогда не сжимай длинный ответ в короткую сводку.`;
 
         try {
             const response = await runWithKeyPool((c) => c.models.generateContent({
@@ -1552,10 +1553,14 @@ ${String(draftReply).slice(0, 8000)}
                 }
             }), { signal: abortSignal });
             const parsed = JSON.parse(String(response?.text || "{}"));
-            if (parsed?.hasCriticalIssue === true && typeof parsed.revisedReply === "string" && parsed.revisedReply.trim().length >= 80) {
+            const revisedText = typeof parsed?.revisedReply === "string" ? parsed.revisedReply.trim() : "";
+            const draftImgCount = (draftReply.match(/!\[[^\]]*\]\([^)]+\)/g) || []).length;
+            const revisedImgCount = (revisedText.match(/!\[[^\]]*\]\([^)]+\)/g) || []).length;
+            const minAcceptedLen = draftReply.length >= 600 ? Math.floor(draftReply.length * 0.65) : 80;
+            if (parsed?.hasCriticalIssue === true && revisedText.length >= minAcceptedLen && revisedImgCount >= draftImgCount) {
                 return {
                     flawSummary: String(parsed.flawSummary || "").trim(),
-                    revisedReply: parsed.revisedReply.trim()
+                    revisedReply: revisedText
                 };
             }
             return null;
