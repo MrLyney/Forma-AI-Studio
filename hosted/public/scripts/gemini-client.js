@@ -828,10 +828,10 @@ function linkifyPlainUrlsAndCitations(block, sources = [], { maxInlineCitations 
                         if (!safeHref || globalSeen.has(safeHref)) return;
                         globalSeen.add(safeHref);
                         state.count += 1;
-                        const displayLabel = isCompactCtx ? `[${n}]` : formatCitationSourceLabel(src);
+                        const displayLabel = formatCitationSourceLabel(src);
                         if (pillCount > 0) group.appendChild(document.createTextNode(" "));
                         const labelTitle = [src.title, src.domain].filter(Boolean).join(" — ");
-                        group.appendChild(createExternalLink(safeHref, displayLabel, isCompactCtx ? "citation-link is-compact" : "citation-link", labelTitle, { withIcon: !isCompactCtx, source: src }));
+                        group.appendChild(createExternalLink(safeHref, displayLabel, isCompactCtx ? "citation-link is-compact" : "citation-link", labelTitle, { withIcon: true, source: src }));
                         pillCount++;
                     });
                     if (pillCount > 0) {
@@ -1295,7 +1295,7 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
     const citationContext = extraContext?.citationContext || { seenUrls: new Set(), count: 0, maxInlineCitations: 3 };
     const inlineSeenUrls = citationContext.seenUrls;
     const inlineCitationState = citationContext;
-    const MAX_INLINE_CITATIONS = citationContext.maxInlineCitations || 3;
+    const MAX_INLINE_CITATIONS = citationContext.maxInlineCitations || 10;
     [...root.querySelectorAll("a")].forEach((anchor) => {
         if (anchor.closest("pre, code, .code-card")) return;
         const rawHref = anchor.getAttribute("href") || anchor.href || "";
@@ -1360,6 +1360,23 @@ function upgradeMarkdownBlock(block, reusableFigures, sources = [], mathSegments
         anchor.target = "_blank";
         anchor.rel = "noopener noreferrer";
         anchor.classList.add("message-link");
+    });
+    // Merge standalone <p><figure class="is-mini"></figure></p> into an immediately following <li> or <p> so mini-cards never detach
+    root.querySelectorAll("p").forEach((p) => {
+        const fig = p.querySelector(":scope > .inline-response-figure.is-mini");
+        if (!fig) return;
+        const clone = p.cloneNode(true);
+        clone.querySelectorAll(".inline-response-figure, img").forEach((n) => n.remove());
+        if (clone.textContent.trim()) return;
+        const next = p.nextElementSibling;
+        if (!next) return;
+        if ((next.tagName === "UL" || next.tagName === "OL") && next.firstElementChild?.tagName === "LI" && !next.firstElementChild.querySelector(".inline-response-figure, img")) {
+            next.firstElementChild.insertBefore(fig, next.firstElementChild.firstChild);
+            p.remove();
+        } else if (next.tagName === "P" && !next.querySelector(".inline-response-figure, img") && next.textContent.trim()) {
+            next.insertBefore(fig, next.firstChild);
+            p.remove();
+        }
     });
     root.querySelectorAll("li, p").forEach((container) => {
         const media = container.querySelector(":scope > .inline-response-figure, :scope > p > .inline-response-figure, :scope > img, :scope > p > img");

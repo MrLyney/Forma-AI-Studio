@@ -2528,7 +2528,7 @@ export async function resolveInlineImages(text, groundedResults) {
     const hasGamingSources = (groundedResults?.sources || []).some((s) =>
         s?.sourceType === "gaming" || /steam|itch\.io|stopgame|igdb|mobygames|speedrun/i.test(s?.domain || "")
     ) || (groundedResults?.images || []).some((i) => /steamstatic|itch\.img|fastly\.steam/i.test(i?.url || ""));
-    const replacements = await Promise.all(matches.slice(0, 4).map(async (m) => {
+    const replacements = await Promise.all(matches.slice(0, 8).map(async (m) => {
         const fullMatch = m[0];
         const alt = m[1].trim();
         const searchTerm = m[3].trim() || alt;
