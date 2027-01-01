@@ -518,8 +518,8 @@ export function createLlmService({
             tier = "low";
             reason = "Быстрая задача по коду";
         } else if (searchRequest && !isComplexEngineering && !hasRichOrMultiFiles) {
-            tier = "medium";
-            reason = "Веб-поиск и точный синтез по источникам";
+            tier = "low";
+            reason = "Быстрый веб-поиск и точный синтез по источникам";
         } else if (hasRichOrMultiFiles || isComplexEngineering || text.length > 480) {
             tier = hasRichOrMultiFiles || text.length > 900 ? "extra_high" : "high";
             reason = "Сложная техническая задача — усиленный анализ";
